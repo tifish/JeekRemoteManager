@@ -219,9 +219,10 @@ public sealed class AuditRegressionTests
                 Assert.Equal("pong", okResp["result"]?["content"]?[0]?["text"]?.GetValue<string>());
                 Assert.Null(okResp["result"]?["isError"]);
 
+                var nextId = 2;
                 foreach (var blocked in new[] { "describe", "get_value", "set_value", "invoke", "list_members", "read_logs" })
                 {
-                    var resp = await CallAsync(2, blocked);
+                    var resp = await CallAsync(nextId++, blocked);
                     Assert.True(resp["result"]?["isError"]?.GetValue<bool>() == true, $"{blocked} should be rejected");
                     Assert.Contains("Unknown tool", resp["result"]?["content"]?[0]?["text"]?.GetValue<string>() ?? "");
                 }
