@@ -42,14 +42,22 @@ public partial class MainWindow
             return false;
         }
 
-        var visibleNodes = FlattenVisibleTreeNodes(vm.Nodes).ToList();
+        var visibleNodes = vm.VisibleNodes;
         if (visibleNodes.Count == 0)
             return false;
 
         var currentIndex = FindVisibleTreeNodeIndex(visibleNodes, vm.SelectedNode);
         if (currentIndex < 0)
-            currentIndex = visibleNodes.FindIndex(n =>
-                !n.IsRecent && PathEquals(_pendingTreeFocusPath, n.FullPath));
+        {
+            for (var i = 0; i < visibleNodes.Count; i++)
+            {
+                if (!visibleNodes[i].IsRecent && PathEquals(_pendingTreeFocusPath, visibleNodes[i].FullPath))
+                {
+                    currentIndex = i;
+                    break;
+                }
+            }
+        }
         if (currentIndex < 0)
             currentIndex = 0;
 
@@ -65,6 +73,7 @@ public partial class MainWindow
         };
 
         vm.SelectedNode = visibleNodes[nextIndex];
+        Tree.ScrollIntoView(vm.SelectedNode);
         TrackPendingTreeFocusRestore(vm.SelectedNode);
         e.Handled = true;
         return true;
@@ -114,22 +123,8 @@ public partial class MainWindow
         return -1;
     }
 
-    private static System.Collections.Generic.IEnumerable<TreeNodeViewModel> FlattenVisibleTreeNodes(
-        System.Collections.Generic.IEnumerable<TreeNodeViewModel> nodes)
-    {
-        foreach (var node in nodes)
-        {
-            yield return node;
-            if (!node.IsExpanded)
-                continue;
-
-            foreach (var child in FlattenVisibleTreeNodes(node.Children))
-                yield return child;
-        }
-    }
-
     /// <summary>
-    /// Focuses the TreeViewItem container of the current selection so subsequent
+    /// Focuses the ListBoxItem container of the current selection so subsequent
     /// keystrokes (Enter, F2, Delete, Ctrl+C/X/V) hit the new item.
     /// </summary>
     private void FocusSelectedTreeItem()
@@ -138,16 +133,21 @@ public partial class MainWindow
         FocusTreeItem(item);
     }
 
+    private long _treeFocusRequestId;
+
     private void FocusTreeItem(TreeNodeViewModel? node)
     {
-        FocusTreeItem(node, attemptsRemaining: 4);
+        FocusTreeItem(node, ++_treeFocusRequestId, attemptsRemaining: 4);
     }
 
-    private void FocusTreeItem(TreeNodeViewModel? node, int attemptsRemaining)
+    private void FocusTreeItem(TreeNodeViewModel? node, long requestId, int attemptsRemaining)
     {
-        // Defer until after the TreeView has materialised the container.
+        // Defer until after the virtualized ListBox has realized the container.
         Dispatcher.UIThread.Post(() =>
         {
+            if (requestId != _treeFocusRequestId)
+                return;
+
             var item = node ?? Tree.SelectedItem as TreeNodeViewModel;
             // A queued restore from the previous action must not take focus away
             // after F2 has already opened the inline editor.
@@ -161,17 +161,16 @@ public partial class MainWindow
                     return;
                 }
 
-                var container = FindTreeViewItem(Tree, item);
-                if (container != null)
-                {
-                    container.Focus();
+                Tree.ScrollIntoView(item);
+                Tree.UpdateLayout();
+                var container = FindTreeItemContainer(Tree, item);
+                if (container != null && container.Focus())
                     return;
-                }
             }
 
             if (attemptsRemaining > 0)
             {
-                FocusTreeItem(node, attemptsRemaining - 1);
+                FocusTreeItem(node, requestId, attemptsRemaining - 1);
                 return;
             }
 
@@ -224,32 +223,40 @@ public partial class MainWindow
         _pendingTreeFocusClearTimer?.Stop();
     }
 
-    private static TreeViewItem? FindTreeViewItem(ItemsControl items, object data)
-    {
-        foreach (var visual in items.GetVisualDescendants())
-        {
-            if (visual is TreeViewItem tvi && ReferenceEquals(tvi.DataContext, data))
-                return tvi;
-        }
-        return null;
-    }
+    private static ListBoxItem? FindTreeItemContainer(ListBox tree, object data) =>
+        tree.ContainerFromItem(data) as ListBoxItem;
 
-    private void FocusTreeNameEditor(TreeNodeViewModel node)
+    private void FocusTreeNameEditor(TreeNodeViewModel node) =>
+        FocusTreeNameEditor(node, attemptsRemaining: 4);
+
+    private void FocusTreeNameEditor(TreeNodeViewModel node, int attemptsRemaining)
     {
         Dispatcher.UIThread.Post(() =>
         {
             if (!node.IsNameEditing)
                 return;
-            foreach (var visual in Tree.GetVisualDescendants())
+
+            Tree.ScrollIntoView(node);
+            Tree.UpdateLayout();
+            if (FindTreeItemContainer(Tree, node) is { } container)
             {
-                if (visual is TextBox editor
-                    && editor.Classes.Contains("tree-name-editor")
-                    && ReferenceEquals(editor.DataContext, node))
+                foreach (var visual in container.GetVisualDescendants())
                 {
-                    editor.Focus();
-                    editor.SelectAll();
-                    return;
+                    if (visual is TextBox editor
+                        && editor.Classes.Contains("tree-name-editor")
+                        && ReferenceEquals(editor.DataContext, node))
+                    {
+                        editor.Focus();
+                        editor.SelectAll();
+                        return;
+                    }
                 }
+            }
+
+            if (attemptsRemaining > 0)
+            {
+                FocusTreeNameEditor(node, attemptsRemaining - 1);
+                return;
             }
 
             FocusSelectedTreeItem();
@@ -311,11 +318,50 @@ public partial class MainWindow
             return;
         }
 
+        if (e.KeyModifiers == KeyModifiers.None && vm.SelectedNode is { } selected)
+        {
+            if (e.Key == Key.Right)
+            {
+                if (selected.IsFolder)
+                {
+                    if (!selected.IsExpanded)
+                    {
+                        selected.IsExpanded = true;
+                        e.Handled = true;
+                        return;
+                    }
+
+                    if (selected.Children.Count > 0)
+                    {
+                        SelectAndFocusTreeNode(vm, selected.Children[0]);
+                        e.Handled = true;
+                        return;
+                    }
+                }
+            }
+            else if (e.Key == Key.Left)
+            {
+                if (selected.IsFolder && selected.IsExpanded)
+                {
+                    selected.IsExpanded = false;
+                    e.Handled = true;
+                    return;
+                }
+
+                if (selected.Parent is { } parent)
+                {
+                    SelectAndFocusTreeNode(vm, parent);
+                    e.Handled = true;
+                    return;
+                }
+            }
+        }
+
         // Ctrl+A selects every visible regular node (Recent shadows excluded —
         // they are shortcuts, not batch-operation targets).
         if (e.Key == Key.A && e.KeyModifiers.HasFlag(KeyModifiers.Control))
         {
-            var all = FlattenVisibleTreeNodes(vm.Nodes).Where(n => !n.IsRecent).ToList();
+            var all = vm.VisibleNodes.Where(n => !n.IsRecent).ToList();
             if (all.Count > 0 && Tree.SelectedItems is { } items)
             {
                 _suppressTreeSelectionSync = true;
@@ -333,6 +379,13 @@ public partial class MainWindow
             }
             e.Handled = true;
         }
+    }
+
+    private void SelectAndFocusTreeNode(MainWindowViewModel vm, TreeNodeViewModel target)
+    {
+        vm.SelectedNode = target;
+        Tree.ScrollIntoView(target);
+        FocusTreeItem(target);
     }
 
     private bool HandleTreeNameEditorKey(MainWindowViewModel vm, TreeNodeViewModel node, Key key)
@@ -366,7 +419,7 @@ public partial class MainWindow
             return;
 
         var hitItem = e.Source is Visual source
-            ? source.FindAncestorOfType<TreeViewItem>(includeSelf: true)
+            ? source.FindAncestorOfType<ListBoxItem>(includeSelf: true)
             : null;
 
         if (hitItem?.DataContext is TreeNodeViewModel { IsFolder: true } folder)
@@ -450,7 +503,7 @@ public partial class MainWindow
         }
 
         var hitItem = e.Source is Visual pressSource
-            ? pressSource.FindAncestorOfType<TreeViewItem>(includeSelf: true)
+            ? pressSource.FindAncestorOfType<ListBoxItem>(includeSelf: true)
             : null;
         var hitNode = hitItem?.DataContext as TreeNodeViewModel;
 
@@ -626,7 +679,7 @@ public partial class MainWindow
             {
                 CollapseSelectionTo(clicked);
                 if (deferredClick is not null)
-                    FindTreeViewItem(Tree, clicked)?.Focus();
+                    FindTreeItemContainer(Tree, clicked)?.Focus();
             }
             return;
         }
@@ -711,7 +764,7 @@ public partial class MainWindow
 
         TreeNodeViewModel? targetFolder = null;
         var hit = Tree.InputHitTest(position) as Visual;
-        var item = hit?.FindAncestorOfType<TreeViewItem>(includeSelf: true);
+        var item = hit?.FindAncestorOfType<ListBoxItem>(includeSelf: true);
         if (item?.DataContext is TreeNodeViewModel node)
         {
             if (node.IsRecent)
@@ -768,7 +821,7 @@ public partial class MainWindow
 
     private bool IsTreeSource(object? source) =>
         source is Visual visual
-        && visual.FindAncestorOfType<TreeView>(includeSelf: true) is { } tree
+        && visual.FindAncestorOfType<ListBox>(includeSelf: true) is { } tree
         && ReferenceEquals(tree, Tree);
 
     private static bool TryGetTreeNameEditorNode(object? source, out TreeNodeViewModel? node)
@@ -809,7 +862,7 @@ public partial class MainWindow
             return false;
 
         var item = e.Source is Visual source
-            ? source.FindAncestorOfType<TreeViewItem>(includeSelf: true)
+            ? source.FindAncestorOfType<ListBoxItem>(includeSelf: true)
             : null;
 
         if (item?.DataContext is not TreeNodeViewModel { IsFolder: true } node)

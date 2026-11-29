@@ -441,28 +441,27 @@
                         </Grid>
                     </Border>
 
-                    <TreeView x:Name="Tree"
-                              Margin="6,6,6,6"
-                              ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                              ItemsSource="{Binding Nodes}"
-                              SelectionMode="Multiple"
-                              SelectedItem="{Binding SelectedNode, Mode=TwoWay}">
-                        <TreeView.Styles>
-                            <!-- Keep each item's expand/collapse state bound to its view model
-                                 so it can be preserved across tree reloads. -->
-                            <Style Selector="TreeViewItem" x:DataType="vm:TreeNodeViewModel">
-                                <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
-                            </Style>
-                        </TreeView.Styles>
-                        <TreeView.KeyBindings>
+                    <ListBox x:Name="Tree"
+                             Classes="connection-tree"
+                             Margin="6,6,6,6"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             ItemsSource="{Binding VisibleNodes}"
+                             SelectionMode="Multiple"
+                             SelectedItem="{Binding SelectedNode, Mode=TwoWay}">
+                        <ListBox.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <VirtualizingStackPanel />
+                            </ItemsPanelTemplate>
+                        </ListBox.ItemsPanel>
+                        <ListBox.KeyBindings>
                             <KeyBinding Gesture="Ctrl+C" Command="{Binding CopyCommand}" />
                             <KeyBinding Gesture="Ctrl+X" Command="{Binding CutCommand}" />
                             <KeyBinding Gesture="Ctrl+V" Command="{Binding PasteCommand}" />
                             <KeyBinding Gesture="F2" Command="{Binding RenameCommand}" />
                             <KeyBinding Gesture="Delete" Command="{Binding DeleteCommand}" />
                             <KeyBinding Gesture="Escape" Command="{Binding ClearSelectionCommand}" />
-                        </TreeView.KeyBindings>
-                        <TreeView.ContextMenu>
+                        </ListBox.KeyBindings>
+                        <ListBox.ContextMenu>
                             <ContextMenu>
                                 <MenuItem Header="{l:Localize Connect}" Command="{Binding ConnectCommand}"
                                           IsVisible="{Binding !IsRecentGroupContext}">
@@ -603,14 +602,33 @@
                                     </MenuItem.Icon>
                                 </MenuItem>
                             </ContextMenu>
-                        </TreeView.ContextMenu>
-                        <TreeView.ItemTemplate>
-                            <TreeDataTemplate ItemsSource="{Binding Children}" x:DataType="vm:TreeNodeViewModel">
+                        </ListBox.ContextMenu>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:TreeNodeViewModel">
                                 <Border Classes="tree-row" Opacity="{Binding NodeOpacity}"
                                         Classes.drag-over="{Binding IsDragOver}"
                                         ToolTip.Tip="{Binding DisplayName}">
-                                    <Grid ColumnDefinitions="24,*" ColumnSpacing="8">
-                                        <Border Grid.Column="0"
+                                    <Grid Margin="{Binding IndentMargin}" ColumnDefinitions="18,24,*" ColumnSpacing="6">
+                                        <ToggleButton Grid.Column="0"
+                                                      Classes="tree-expander"
+                                                      IsChecked="{Binding IsExpanded, Mode=OneWay}"
+                                                      IsVisible="{Binding ShowExpander}"
+                                                      IsTabStop="False"
+                                                      Focusable="False"
+                                                      VerticalAlignment="Center"
+                                                      HorizontalAlignment="Center">
+                                            <Path Classes="tree-expander-chevron"
+                                                  Data="M 0 0 L 4 4 L 0 8"
+                                                  Width="4"
+                                                  Height="8"
+                                                  Stroke="{DynamicResource TextMutedBrush}"
+                                                  StrokeThickness="1.5"
+                                                  StrokeLineCap="Round"
+                                                  StrokeJoin="Round"
+                                                  HorizontalAlignment="Center"
+                                                  VerticalAlignment="Center" />
+                                        </ToggleButton>
+                                        <Border Grid.Column="1"
                                                 Classes="connection-icon-badge"
                                                 Classes.ssh-connection-icon="{Binding IsSshConnection}">
                                             <TextBlock Classes="connection-icon emoji"
@@ -619,12 +637,12 @@
                                                        HorizontalAlignment="Center"
                                                        VerticalAlignment="Center" />
                                         </Border>
-                                        <TextBlock Grid.Column="1"
+                                        <TextBlock Grid.Column="2"
                                                    Text="{Binding DisplayName}"
                                                    TextTrimming="CharacterEllipsis"
                                                    VerticalAlignment="Center"
                                                    IsVisible="{Binding !IsNameEditing}" />
-                                        <TextBox Grid.Column="1"
+                                        <TextBox Grid.Column="2"
                                                  Classes="tree-name-editor"
                                                  Text="{Binding EditName, Mode=TwoWay}"
                                                  IsVisible="{Binding IsNameEditing}"
@@ -632,9 +650,9 @@
                                                  LostFocus="OnTreeNameEditorLostFocus" />
                                     </Grid>
                                 </Border>
-                            </TreeDataTemplate>
-                        </TreeView.ItemTemplate>
-                    </TreeView>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
                 </DockPanel>
             </Border>
 

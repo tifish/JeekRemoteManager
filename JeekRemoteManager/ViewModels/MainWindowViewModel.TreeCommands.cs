@@ -263,9 +263,20 @@ public partial class MainWindowViewModel
             if (oldIndex >= 0)
                 Nodes.RemoveAt(oldIndex);
         }
+        while (VisibleNodes.Count > 0 && VisibleNodes[0].IsRecent)
+            VisibleNodes.RemoveAt(0);
+
         _recentGroup = newGroup;
         if (newGroup != null)
+        {
             Nodes.Insert(0, newGroup);
+            VisibleNodes.Insert(0, newGroup);
+            if (newGroup.IsExpanded)
+            {
+                for (var i = 0; i < newGroup.Children.Count; i++)
+                    VisibleNodes.Insert(1 + i, newGroup.Children[i]);
+            }
+        }
     }
 
     /// <summary>

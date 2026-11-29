@@ -92,9 +92,30 @@ public class Connection
     /// </summary>
     public string LoginCommands { get; set; } = "";
 
-    /// <summary>The shared template resolved by ConnectionStore; never serialized.</summary>
+    private BastionLoginProfile? _resolvedBastionProfile;
+    private volatile bool _bastionProfileResolved;
+
+    // The active bastion template store is attached when the connection is loaded so
+    // template resolution (which hashes decrypted credentials) runs on demand rather
+    // than for every connection during tree load.
+    internal Services.BastionLoginProfileStore? BastionProfiles { get; set; }
+
+    /// <summary>The shared template resolved lazily from <see cref="BastionProfiles"/>; never serialized.</summary>
     [JsonIgnore]
-    public BastionLoginProfile? ResolvedBastionProfile { get; set; }
+    public BastionLoginProfile? ResolvedBastionProfile
+    {
+        get
+        {
+            if (!_bastionProfileResolved && BastionProfiles is { } profiles)
+                profiles.Resolve(this);
+            return _resolvedBastionProfile;
+        }
+        set
+        {
+            _resolvedBastionProfile = value;
+            _bastionProfileResolved = true;
+        }
+    }
 
     /// <summary>
     /// The expanded workflow used by terminals, monitors, and the session pool.
@@ -105,13 +126,18 @@ public class Connection
     public string EffectiveLoginCommands =>
         TryResolveLoginCommands(out var commands, out _) ? commands : "";
 
-    public bool TryResolveLoginCommands(out string commands, out string error) =>
-        Services.LoginCommandSequence.TryResolve(
+    public bool TryResolveLoginCommands(out string commands, out string error)
+    {
+        var template = Services.LoginCommandSequence.ContainsTemplateDirective(LoginCommands)
+            ? ResolvedBastionProfile
+            : null;
+        return Services.LoginCommandSequence.TryResolve(
             LoginCommands,
-            ResolvedBastionProfile,
+            template,
             this,
             out commands,
             out error);
+    }
 
     [JsonIgnore]
     public bool UsesBastionProfile =>

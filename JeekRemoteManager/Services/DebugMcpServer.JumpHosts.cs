@@ -87,7 +87,7 @@ internal static partial class DebugMcpServer
                 Check("outsideDropPreservesSelection", ReferenceEquals(editor, state.Vm.Editor) && editor.JumpHostConnectionId == "");
                 state.Window.DebugDragTreeNode(Node("jump"), default, move: false);
                 Check("plainClickSelects", state.Vm.SelectedNode == Node("jump"));
-                Check("plainClickFocuses", state.Window.GetVisualDescendants().OfType<TreeViewItem>()
+                Check("plainClickFocuses", state.Window.GetVisualDescendants().OfType<ListBoxItem>()
                     .Any(item => ReferenceEquals(item.DataContext, Node("jump")) && item.IsFocused));
                 state.Vm.SelectedNode = Node("vnc");
                 return true;

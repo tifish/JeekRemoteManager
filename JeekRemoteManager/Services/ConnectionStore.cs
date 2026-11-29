@@ -449,7 +449,7 @@ public class ConnectionStore
         // fingerprints the tree after reading it anyway.
         if (EnsureConnectionId(connection))
             WriteInPlace(connection, filePath);
-        BastionProfiles.Resolve(connection);
+        connection.BastionProfiles = BastionProfiles;
         connection.SshMfaProfiles = SshMfaProfiles;
         return connection;
     }

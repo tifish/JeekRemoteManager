@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using Avalonia;
 using CommunityToolkit.Mvvm.ComponentModel;
 using JeekRemoteManager.Models;
 
@@ -10,6 +11,8 @@ namespace JeekRemoteManager.ViewModels;
 /// </summary>
 public partial class TreeNodeViewModel : ViewModelBase
 {
+    private const double IndentPixelsPerLevel = 16;
+
     public TreeNodeViewModel(string fullPath, bool isFolder, Connection? connection = null)
     {
         FullPath = fullPath;
@@ -20,11 +23,21 @@ public partial class TreeNodeViewModel : ViewModelBase
             _name = System.IO.Path.GetFileName(fullPath.TrimEnd(System.IO.Path.DirectorySeparatorChar));
         _editName = _name;
         _shortName = connection?.ShortName ?? "";
+        Children.CollectionChanged += (_, _) => OnPropertyChanged(nameof(ShowExpander));
     }
 
     public bool IsFolder { get; }
 
     public bool IsConnection => !IsFolder;
+
+    /// <summary>Nesting level in the connection tree (0 for top-level nodes).</summary>
+    public int Depth { get; set; }
+
+    /// <summary>Left indentation for the flattened virtualized tree row.</summary>
+    public Thickness IndentMargin => new(Depth * IndentPixelsPerLevel, 0, 0, 0);
+
+    /// <summary>True when this row should display an expand/collapse chevron.</summary>
+    public bool ShowExpander => IsFolder && Children.Count > 0;
 
     /// <summary>
     /// True for the synthetic "Recent" group and the connection nodes it contains.

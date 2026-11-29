@@ -131,6 +131,12 @@ public partial class MainWindowViewModel : ViewModelBase
     /// <summary>Top-level nodes (the contents of the root connections folder).</summary>
     public ObservableCollection<TreeNodeViewModel> Nodes { get; } = new();
 
+    /// <summary>
+    /// Flattened view of currently expanded nodes, bound to the virtualized connection
+    /// list so only the rows inside the viewport are realized as visual containers.
+    /// </summary>
+    public BulkObservableCollection<TreeNodeViewModel> VisibleNodes { get; } = new();
+
     public ObservableCollection<RemoteScriptSuite> ScriptSuites { get; } = new();
 
     public string ScriptsRootPath => _scriptStore.RootPath;

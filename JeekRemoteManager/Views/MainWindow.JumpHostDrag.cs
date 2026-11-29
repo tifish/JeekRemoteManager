@@ -19,14 +19,51 @@ public partial class MainWindow
     {
         zone = null!;
         editor = null!;
-        var hit = this.InputHitTest(position) as Visual;
-        var target = hit?.GetVisualAncestors().Prepend(hit).OfType<Border>()
-            .FirstOrDefault(border => Equals(border.Tag, "jump-host-drop"));
-        if (target?.DataContext is not IJumpHostDropTarget targetEditor || !target.IsEffectivelyVisible)
+        foreach (var candidate in this.GetVisualDescendants().OfType<Border>())
+        {
+            if (!Equals(candidate.Tag, "jump-host-drop")
+                || candidate.DataContext is not IJumpHostDropTarget targetEditor
+                || !candidate.IsEffectivelyVisible
+                || !IsPointInsideClippedVisual(candidate, position))
+            {
+                continue;
+            }
+
+            zone = candidate;
+            editor = targetEditor;
+            return true;
+        }
+
+        return false;
+    }
+
+    private bool IsPointInsideClippedVisual(Visual target, Point windowPoint)
+    {
+        if (target.Bounds.Width <= 0 || target.Bounds.Height <= 0)
             return false;
-        zone = target;
-        editor = targetEditor;
-        return true;
+
+        var topLeft = target.TranslatePoint(default, this);
+        if (topLeft is null)
+            return false;
+
+        var rect = new Rect(topLeft.Value, target.Bounds.Size);
+        for (var ancestor = target.GetVisualParent();
+             ancestor is not null && !ReferenceEquals(ancestor, this);
+             ancestor = ancestor.GetVisualParent())
+        {
+            if (!ancestor.ClipToBounds)
+                continue;
+
+            var ancestorTopLeft = ancestor.TranslatePoint(default, this);
+            if (ancestorTopLeft is null)
+                return false;
+
+            rect = rect.Intersect(new Rect(ancestorTopLeft.Value, ancestor.Bounds.Size));
+            if (rect.Width <= 0 || rect.Height <= 0)
+                return false;
+        }
+
+        return rect.Contains(windowPoint);
     }
 
     private string ValidateJumpHostNodes(IJumpHostDropTarget editor, IReadOnlyList<TreeNodeViewModel> sources, out string path)
@@ -81,8 +118,11 @@ public partial class MainWindow
     internal (bool EditorPreserved, bool ValidHighlight, bool InvalidHighlight) DebugDragTreeNode(
         TreeNodeViewModel source, Point destination, bool move = true, bool expander = false)
     {
-        var item = Tree.GetVisualDescendants().OfType<TreeViewItem>()
-            .First(control => ReferenceEquals(control.DataContext, source));
+        Tree.ScrollIntoView(source);
+        Tree.UpdateLayout();
+        var item = Tree.ContainerFromItem(source) as ListBoxItem
+            ?? Tree.GetVisualDescendants().OfType<ListBoxItem>()
+                .First(control => ReferenceEquals(control.DataContext, source));
         var eventSource = expander ? (Control)item.GetVisualDescendants().OfType<ToggleButton>().First() : item;
         var start = eventSource.TranslatePoint(new Point(12, eventSource.Bounds.Height / 2), this)!.Value;
         using var pointer = new Pointer(Pointer.GetNextFreeId(), PointerType.Mouse, true);

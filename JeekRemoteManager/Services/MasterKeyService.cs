@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
 using JeekTools;
 
 namespace JeekRemoteManager.Services;
@@ -35,13 +37,41 @@ public sealed class MasterKeyService
 
     /// <summary>
     /// Decryption keys derived from the active master secret, keyed by the blob's own
-    /// salt. Every blob carries its own random salt, so the same blob always derives the
-    /// same key — and showing a connection in the tree decrypts its password (and
-    /// passphrase) again each time, which meant a fresh 210k-iteration derivation per
-    /// click.
+    /// salt and evicted least-recently-used. Every blob carries its own random salt, so
+    /// the same blob always derives the same key — and showing a connection in the tree
+    /// decrypts its password (and passphrase) again each time, which meant a fresh
+    /// 210k-iteration derivation per click.
     /// </summary>
-    private readonly Dictionary<string, byte[]> _blobKeyCache = new(StringComparer.Ordinal);
-    private const int MaxCachedBlobKeys = 512;
+    private readonly Dictionary<string, LinkedListNode<(string SaltId, byte[] Key)>> _blobKeyCache =
+        new(StringComparer.Ordinal);
+    private readonly LinkedList<(string SaltId, byte[] Key)> _blobKeyLru = new();
+    private readonly int _maxCachedBlobKeys;
+    private long _blobKeyDerivations;
+
+    /// <summary>Default LRU capacity for derived blob decryption keys (~600 KB at full capacity).</summary>
+    public const int DefaultMaxCachedBlobKeys = 4096;
+
+    public MasterKeyService() : this(DefaultMaxCachedBlobKeys)
+    {
+    }
+
+    internal MasterKeyService(int maxCachedBlobKeys)
+    {
+        _maxCachedBlobKeys = Math.Max(1, maxCachedBlobKeys);
+    }
+
+    /// <summary>PBKDF2 derivations performed on cache misses, exposed for tests and Debug MCP.</summary>
+    internal long BlobKeyDerivationsForDebug => Interlocked.Read(ref _blobKeyDerivations);
+
+    /// <summary>Number of derived blob keys currently cached, exposed for tests and Debug MCP.</summary>
+    internal int CachedBlobKeyCountForDebug
+    {
+        get
+        {
+            lock (_secretGate)
+                return _blobKeyCache.Count;
+        }
+    }
 
     /// <summary>
     /// Guards the master secret and the derived keys together.
@@ -267,8 +297,9 @@ public sealed class MasterKeyService
     /// <summary>Caller must hold <see cref="_secretGate"/>.</summary>
     private void ClearBlobKeyCacheLocked()
     {
-        foreach (var key in _blobKeyCache.Values)
-            CryptographicOperations.ZeroMemory(key);
+        foreach (var entry in _blobKeyLru)
+            CryptographicOperations.ZeroMemory(entry.Key);
+        _blobKeyLru.Clear();
         _blobKeyCache.Clear();
     }
 
@@ -289,21 +320,38 @@ public sealed class MasterKeyService
         var saltId = Convert.ToHexString(blob.AsSpan(0, SaltSize));
         lock (_secretGate)
         {
-            if (!_blobKeyCache.TryGetValue(saltId, out var key))
+            byte[] key;
+            if (_blobKeyCache.TryGetValue(saltId, out var node))
+            {
+                if (!ReferenceEquals(node, _blobKeyLru.First))
+                {
+                    _blobKeyLru.Remove(node);
+                    _blobKeyLru.AddFirst(node);
+                }
+                key = node.Value.Key;
+            }
+            else
             {
                 if (_masterSecret is null)
                     return false;
-
-                // Bounded so a long session cannot grow it without limit. In practice it
-                // holds one entry per stored secret, far below the cap.
-                if (_blobKeyCache.Count >= MaxCachedBlobKeys)
-                    ClearBlobKeyCacheLocked();
 
                 // Deriving under the lock costs a cold caller the wait, but it is what
                 // makes wiping safe, and two callers after the same blob now share one
                 // derivation instead of racing to do it twice.
                 key = DeriveBlobKey(_masterSecret, blob.AsSpan(0, SaltSize));
-                _blobKeyCache[saltId] = key;
+                Interlocked.Increment(ref _blobKeyDerivations);
+
+                // Evict only the least-recently-used key (and wipe it) so exceeding the
+                // cap degrades gradually instead of discarding the whole working set.
+                while (_blobKeyCache.Count >= _maxCachedBlobKeys && _blobKeyLru.Last is { } oldest)
+                {
+                    _blobKeyLru.RemoveLast();
+                    _blobKeyCache.Remove(oldest.Value.SaltId);
+                    CryptographicOperations.ZeroMemory(oldest.Value.Key);
+                }
+
+                var inserted = _blobKeyLru.AddFirst((saltId, key));
+                _blobKeyCache[saltId] = inserted;
             }
 
             return TryDecryptBlobWithKey(blob, key, out clear);

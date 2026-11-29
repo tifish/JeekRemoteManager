@@ -207,7 +207,7 @@ public partial class MainWindowViewModel
             Nodes.Add(recentGroup);
         }
 
-        BuildChildren(snapshot, parent: null, Nodes);
+        BuildChildren(snapshot, parent: null, Nodes, depth: 0);
 
         // Re-apply the "cut" dimming to the source nodes so it survives reloads.
         if (_clipboardIsCut)
@@ -220,24 +220,86 @@ public partial class MainWindowViewModel
             }
         }
 
+        TreeNodeViewModel? targetNode = null;
         if (selectPath != null)
         {
-            var node = FindNode(Nodes, selectPath);
-            if (node != null)
+            targetNode = FindNode(Nodes, selectPath);
+            if (targetNode != null)
+                ExpandAncestors(targetNode); // reveal it before flattening
+        }
+
+        VisibleNodes.ReplaceAll(BuildVisibleNodeList());
+
+        if (selectPath != null)
+        {
+            if (targetNode != null)
             {
-                ExpandAncestors(node); // reveal it
-                SelectedNode = node;
+                SelectedNode = targetNode;
 
                 // When ReloadTree was triggered by a user action (paste, new, rename,
                 // refresh), put keyboard focus on the tree so the new item is ready
                 // to receive Enter/F2/Delete/Ctrl+C etc.
                 if (focusSelection)
-                    RequestTreeFocus(node);
+                    RequestTreeFocus(targetNode);
             }
             else
             {
                 SelectedNode = null;
             }
+        }
+    }
+
+    private List<TreeNodeViewModel> BuildVisibleNodeList()
+    {
+        var list = new List<TreeNodeViewModel>();
+        foreach (var node in Nodes)
+        {
+            list.Add(node);
+            if (node.IsExpanded)
+                AppendVisibleDescendants(node, list);
+        }
+
+        return list;
+    }
+
+    private static void AppendVisibleDescendants(TreeNodeViewModel folder, List<TreeNodeViewModel> target)
+    {
+        foreach (var child in folder.Children)
+        {
+            target.Add(child);
+            if (child.IsFolder && child.IsExpanded)
+                AppendVisibleDescendants(child, target);
+        }
+    }
+
+    /// <summary>
+    /// Incrementally inserts or removes a toggled folder's visible descendants in
+    /// <see cref="VisibleNodes"/> so expanding/collapsing preserves scroll position and
+    /// unrelated selections without resetting the virtualized list.
+    /// </summary>
+    private void SyncFolderVisibleChildren(TreeNodeViewModel folder)
+    {
+        if (_rebuildingTree)
+            return;
+
+        var index = VisibleNodes.IndexOf(folder);
+        if (index < 0)
+            return;
+
+        if (folder.IsExpanded)
+        {
+            if (index + 1 < VisibleNodes.Count && VisibleNodes[index + 1].Depth > folder.Depth)
+                return;
+
+            var descendants = new List<TreeNodeViewModel>();
+            AppendVisibleDescendants(folder, descendants);
+            for (var i = 0; i < descendants.Count; i++)
+                VisibleNodes.Insert(index + 1 + i, descendants[i]);
+        }
+        else
+        {
+            while (index + 1 < VisibleNodes.Count && VisibleNodes[index + 1].Depth > folder.Depth)
+                VisibleNodes.RemoveAt(index + 1);
         }
     }
 
@@ -404,19 +466,23 @@ public partial class MainWindowViewModel
         {
             IsRecent = true,
             Name = L("RecentGroup"),
+            Depth = 0,
         };
         group.IsExpanded = _settings.Settings.RecentExpanded;
         foreach (var c in children)
         {
             c.Parent = group;
+            c.Depth = 1;
             group.Children.Add(c);
         }
 
-        // Persist the user's open/closed preference for the group.
+        // Persist the user's open/closed preference for the group and keep the
+        // flattened list in sync.
         group.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName != nameof(TreeNodeViewModel.IsExpanded))
                 return;
+            SyncFolderVisibleChildren(group);
             if (_settings.Settings.RecentExpanded == group.IsExpanded)
                 return;
             _settings.Settings.RecentExpanded = group.IsExpanded;
@@ -457,18 +523,19 @@ public partial class MainWindowViewModel
     private void BuildChildren(
         ConnectionFolderSnapshot folder,
         TreeNodeViewModel? parent,
-        ObservableCollection<TreeNodeViewModel> target)
+        ObservableCollection<TreeNodeViewModel> target,
+        int depth)
     {
         foreach (var directory in folder.Folders)
         {
-            var node = new TreeNodeViewModel(directory.Path, isFolder: true) { Parent = parent };
-            BuildChildren(directory, node, node.Children);
+            var node = new TreeNodeViewModel(directory.Path, isFolder: true) { Parent = parent, Depth = depth };
+            BuildChildren(directory, node, node.Children, depth + 1);
             ApplyPersistedExpansion(node);
             target.Add(node);
         }
 
         foreach (var (file, connection) in folder.Connections)
-            target.Add(new TreeNodeViewModel(file, isFolder: false, connection) { Parent = parent });
+            target.Add(new TreeNodeViewModel(file, isFolder: false, connection) { Parent = parent, Depth = depth });
     }
 
     /// <summary>
@@ -491,6 +558,7 @@ public partial class MainWindowViewModel
         if (sender is not TreeNodeViewModel { IsFolder: true, IsRecent: false } node)
             return;
         UpdateFolderExpansionState(node);
+        SyncFolderVisibleChildren(node);
     }
 
     private bool IsFolderCollapsed(string fullPath) =>

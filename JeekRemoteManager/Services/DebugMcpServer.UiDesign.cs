@@ -172,7 +172,7 @@ internal static partial class DebugMcpServer
                 Record(dangerStyled, $"dangerButtonForeground={dangerButton.Foreground}");
 
                 // Live MainWindow sidebar horizontal scrollbar hygiene.
-                var mainTree = main.FindControl<TreeView>("Tree");
+                var mainTree = main.FindControl<ListBox>("Tree");
                 var mainTreeScroll = mainTree?.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
                 var mainTreeHBar = mainTreeScroll?.GetVisualDescendants().OfType<ScrollBar>()
                     .FirstOrDefault(bar => bar.Orientation == Orientation.Horizontal);
@@ -239,7 +239,7 @@ internal static partial class DebugMcpServer
                     $"emptyStateActionVisible={emptyBtn?.IsEffectivelyVisible}");
 
                 // Tree horizontal scrollbar stays disabled & hidden even with an 80-char connection name.
-                var tree = window.FindControl<TreeView>("Tree");
+                var tree = window.FindControl<ListBox>("Tree");
                 var treeHBar = tree?.GetVisualDescendants().OfType<ScrollBar>()
                     .FirstOrDefault(bar => bar.Orientation == Orientation.Horizontal);
                 Record(treeHBar?.IsVisible != true,

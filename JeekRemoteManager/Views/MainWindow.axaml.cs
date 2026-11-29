@@ -846,7 +846,7 @@ public partial class MainWindow : Window
         }
 
         var target = Tree.SelectedItem is { } selected
-            ? (Control?)FindTreeViewItem(Tree, selected) ?? Tree
+            ? (Control?)FindTreeItemContainer(Tree, selected) ?? Tree
             : Tree;
         Dispatcher.UIThread.Post(() => flyout.ShowAt(target));
     }

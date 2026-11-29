@@ -119,8 +119,8 @@ internal static partial class DebugMcpServer
 
         void SelectNodes(params TreeNodeViewModel[] nodes)
         {
-            var tree = state.Window.FindControl<TreeView>("Tree")!;
-            tree.SelectedItems.Clear();
+            var tree = state.Window.FindControl<ListBox>("Tree")!;
+            tree.SelectedItems!.Clear();
             foreach (var n in nodes)
                 tree.SelectedItems.Add(n);
             state.Vm.SetSelectedNodes(nodes);
