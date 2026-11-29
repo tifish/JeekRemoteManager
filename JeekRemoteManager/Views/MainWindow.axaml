@@ -1225,11 +1225,10 @@
                             </StackPanel>
                         </Border>
                     </TabItem.Header>
-                    <Border BorderBrush="{DynamicResource DividerBrush}"
+                    <Border x:Name="GlobalAgentHost"
+                            BorderBrush="{DynamicResource DividerBrush}"
                             BorderThickness="0,1,0,0"
-                            Margin="0,4,0,0">
-                        <views:AgentCliPanelView x:Name="GlobalAgentPanel" />
-                    </Border>
+                            Margin="0,4,0,0" />
                 </TabItem>
             </TabControl>
             </Grid>

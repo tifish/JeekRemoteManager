@@ -20,9 +20,9 @@ namespace JeekRemoteManager.Controls;
 /// </summary>
 public sealed class LoginCommandsTextBox : TextBox
 {
-    private readonly ListBox _completionList;
-    private readonly Border _completionBorder;
-    private readonly Popup _completionPopup;
+    private ListBox? _completionList;
+    private Border? _completionBorder;
+    private Popup? _completionPopup;
 
     private LoginCommandCompletion[] _matches = [];
     private int _completionStart = -1;
@@ -42,32 +42,43 @@ public sealed class LoginCommandsTextBox : TextBox
 
     protected override Type StyleKeyOverride => typeof(TextBox);
 
-    public bool IsDirectiveCompletionOpen => _completionPopup.IsOpen;
+    public bool IsDirectiveCompletionOpen => _completionPopup?.IsOpen == true;
 
-    public bool IsDirectiveCompletionUsingOverlayLayer => _completionPopup.IsUsingOverlayLayer;
+    public bool IsDirectiveCompletionUsingOverlayLayer => _completionPopup?.IsUsingOverlayLayer == true;
 
-    public bool HasDirectiveCompletionBackground => _completionBorder.Background is not null;
+    public bool HasDirectiveCompletionBackground => _completionBorder?.Background is not null;
 
-    public Rect DirectiveCompletionBounds => _completionBorder.Bounds;
+    public Rect DirectiveCompletionBounds => _completionBorder?.Bounds ?? default;
 
     public int DirectiveCompletionRenderedItemCount =>
-        _completionList.GetVisualDescendants()
+        _completionList?.GetVisualDescendants()
             .OfType<TextBlock>()
-            .Count(text => !string.IsNullOrEmpty(text.Text) && text.Bounds.Width > 0);
+            .Count(text => !string.IsNullOrEmpty(text.Text) && text.Bounds.Width > 0) ?? 0;
 
     public string DirectiveCompletionRenderedItems =>
-        string.Join(
-            " | ",
-            _completionList.GetVisualDescendants()
-                .OfType<TextBlock>()
-                .Where(text => !string.IsNullOrEmpty(text.Text))
-                .Select(text => $"{text.Text}:{text.Foreground}"));
+        _completionList is null
+            ? ""
+            : string.Join(
+                " | ",
+                _completionList.GetVisualDescendants()
+                    .OfType<TextBlock>()
+                    .Where(text => !string.IsNullOrEmpty(text.Text))
+                    .Select(text => $"{text.Text}:{text.Foreground}"));
 
     public string[] DirectiveCompletionItems =>
         _matches.Select(item => item.DisplayText).ToArray();
 
     public LoginCommandsTextBox()
     {
+        TextChanged += OnEditorTextChanged;
+        LostFocus += OnEditorLostFocus;
+    }
+
+    private void EnsureCompletionPopup()
+    {
+        if (_completionPopup is not null)
+            return;
+
         _completionList = new ListBox
         {
             MinWidth = 220,
@@ -79,7 +90,7 @@ public sealed class LoginCommandsTextBox : TextBox
         };
         _completionList.PointerReleased += OnCompletionPointerReleased;
 
-        _completionBorder = CreatePopupBorder();
+        _completionBorder = CreatePopupBorder(_completionList);
         _completionPopup = new Popup
         {
             PlacementTarget = this,
@@ -91,12 +102,9 @@ public sealed class LoginCommandsTextBox : TextBox
             Child = _completionBorder,
         };
         LogicalChildren.Add(_completionPopup);
-
-        TextChanged += OnEditorTextChanged;
-        LostFocus += OnEditorLostFocus;
     }
 
-    private Border CreatePopupBorder()
+    private static Border CreatePopupBorder(ListBox completionList)
     {
         var border = new Border
         {
@@ -110,7 +118,7 @@ public sealed class LoginCommandsTextBox : TextBox
                     OffsetY = 4,
                     Color = Color.FromArgb(44, 0, 0, 0),
                 }),
-            Child = _completionList,
+            Child = completionList,
         };
         return border;
     }
@@ -121,8 +129,8 @@ public sealed class LoginCommandsTextBox : TextBox
     /// </summary>
     public bool AcceptDirectiveCompletion()
     {
-        if (!_completionPopup.IsOpen
-            || _completionList.SelectedItem is not LoginCommandCompletion selected
+        if (_completionPopup?.IsOpen != true
+            || _completionList?.SelectedItem is not LoginCommandCompletion selected
             || _completionStart < 0
             || _completionEnd < _completionStart)
         {
@@ -155,7 +163,7 @@ public sealed class LoginCommandsTextBox : TextBox
 
     protected override void OnKeyDown(KeyEventArgs e)
     {
-        if (_completionPopup.IsOpen)
+        if (_completionPopup?.IsOpen == true)
         {
             switch (e.Key)
             {
@@ -202,7 +210,7 @@ public sealed class LoginCommandsTextBox : TextBox
 
         // Arrow-key navigation never opens the list. Other caret moves only refresh when
         // the popup is already open (e.g. mouse click inside the current # token).
-        if (_navigationCaretMove || _completionPopup.IsOpen)
+        if (_navigationCaretMove || _completionPopup?.IsOpen == true)
             UpdateCompletion(allowOpen: false);
     }
 
@@ -226,7 +234,7 @@ public sealed class LoginCommandsTextBox : TextBox
 
     private void OnEditorLostFocus(object? sender, RoutedEventArgs e)
     {
-        if (!_completionList.IsKeyboardFocusWithin)
+        if (_completionList?.IsKeyboardFocusWithin != true)
             CloseCompletion();
     }
 
@@ -269,21 +277,25 @@ public sealed class LoginCommandsTextBox : TextBox
             return;
         }
 
-        if (!allowOpen && !_completionPopup.IsOpen)
+        if (!allowOpen && _completionPopup?.IsOpen != true)
             return;
 
+        EnsureCompletionPopup();
         _matches = matches;
         _completionStart = start;
         _completionEnd = end;
         ApplyPopupTheme();
-        _completionList.ItemsSource = _matches;
+        _completionList!.ItemsSource = _matches;
         if (_completionList.SelectedIndex < 0 || _completionList.SelectedIndex >= _matches.Length)
             _completionList.SelectedIndex = 0;
-        _completionPopup.IsOpen = true;
+        _completionPopup!.IsOpen = true;
     }
 
     private void ApplyPopupTheme()
     {
+        if (_completionBorder is null || _completionList is null)
+            return;
+
         if (this.TryFindResource("PopupSurfaceBrush", out var surface)
             && surface is IBrush surfaceBrush)
         {
@@ -321,8 +333,8 @@ public sealed class LoginCommandsTextBox : TextBox
         new TextBlock
         {
             Text = item?.DisplayText ?? "",
-            Foreground = _completionList.Foreground,
-            FontFamily = _completionList.FontFamily,
+            Foreground = _completionList?.Foreground ?? Foreground,
+            FontFamily = _completionList?.FontFamily ?? FontFamily,
             Padding = new Thickness(10, 6),
             VerticalAlignment = VerticalAlignment.Center,
         };
@@ -368,7 +380,7 @@ public sealed class LoginCommandsTextBox : TextBox
 
     private void MoveSelection(int delta)
     {
-        if (_matches.Length == 0)
+        if (_matches.Length == 0 || _completionList is null)
             return;
 
         var index = Math.Max(0, _completionList.SelectedIndex);
@@ -379,7 +391,7 @@ public sealed class LoginCommandsTextBox : TextBox
 
     private void OnCompletionPointerReleased(object? sender, PointerReleasedEventArgs e)
     {
-        if (_completionList.SelectedItem is not null)
+        if (_completionList?.SelectedItem is not null)
         {
             AcceptDirectiveCompletion();
             e.Handled = true;
@@ -388,10 +400,12 @@ public sealed class LoginCommandsTextBox : TextBox
 
     private void CloseCompletion()
     {
-        _completionPopup.IsOpen = false;
+        if (_completionPopup is not null)
+            _completionPopup.IsOpen = false;
         _completionStart = -1;
         _completionEnd = -1;
         _matches = [];
-        _completionList.ItemsSource = null;
+        if (_completionList is not null)
+            _completionList.ItemsSource = null;
     }
 }

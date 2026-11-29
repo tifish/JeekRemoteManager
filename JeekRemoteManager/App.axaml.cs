@@ -29,32 +29,28 @@ public partial class App : Application
     /// <summary>Current worktree/process identity, exposed for Debug MCP and SmokeTest.</summary>
     public DebugInstanceInfo DebugInstanceInfo => DebugInstanceContext.Info;
 
+    /// <summary>Wall-clock startup milestone breakdown, exposed for Debug MCP.</summary>
+    public string StartupTimingSummary => StartupTiming.FormatSummary();
+
     public override void Initialize()
     {
+        StartupTiming.Mark("app_init_start");
         AvaloniaXamlLoader.Load(this);
+        StartupTiming.Mark("app_xaml_loaded");
         PasswordImeGuard.Install();
         ScrollBarAutoHideGuard.Install();
     }
 
     public override void OnFrameworkInitializationCompleted()
     {
+        StartupTiming.Mark("framework_init_start");
         Localizer.SetLocalizer(
             new TabLocalizer(Path.Combine(AppContext.BaseDirectory, "Data", "Languages.tab"))
         );
+        StartupTiming.Mark("localizer_loaded");
 
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            try
-            {
-                McpAdapterRegistration.RegisterCurrentInstance();
-            }
-            catch (Exception ex)
-            {
-                // The GUI remains usable, but generated agent configs will report the missing
-                // fixed adapter through the Debug MCP verification tool.
-                Log.ZLogWarning(ex, $"Could not register the fixed MCP adapter");
-            }
-
             // Closing the main window only hides it to the tray; exit happens
             // via the tray's Exit menu.
             desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
@@ -75,7 +71,24 @@ public partial class App : Application
                 }
             };
 
+            // Refresh the per-user MCP adapter and HKCU route off the UI thread so
+            // file/mutex/registry work never delays the main window.
+            _ = Task.Run(() =>
+            {
+                try
+                {
+                    McpAdapterRegistration.RegisterCurrentInstance();
+                }
+                catch (Exception ex)
+                {
+                    // The GUI remains usable, but generated agent configs will report the missing
+                    // fixed adapter through the Debug MCP verification tool.
+                    Log.ZLogWarning(ex, $"Could not register the fixed MCP adapter");
+                }
+            });
+
             var settings = new SettingsService();
+            StartupTiming.Mark("settings_loaded");
             DebugInstanceContext.SetConfigRoot(settings.ResolveConfigRoot());
             var store = new ConnectionStore(settings.ResolveConnectionsRoot());
             var launcher = new ConnectionLauncher();
@@ -84,6 +97,7 @@ public partial class App : Application
 
             ApplyStoredLanguage(settings);
             ApplyStoredTheme(settings);
+            StartupTiming.Mark("theme_language_applied");
 
             // Debug surface (all builds), on its own pipe, separate from the product surface.
             DebugMcpServer.Start();
@@ -94,6 +108,7 @@ public partial class App : Application
             // awaiting_user until it is up.
             ProductMcpServer.Start();
             desktop.Exit += (_, _) => ProductMcpServer.Stop();
+            StartupTiming.Mark("mcp_servers_started");
 
             // Gate the main window behind the master-password setup/unlock flow.
             _ = StartupAsync(desktop, settings, store, launcher, master);
@@ -137,13 +152,41 @@ public partial class App : Application
         ConnectionLauncher launcher,
         MasterKeyService master)
     {
+        var scriptStore = new RemoteScriptStore(settings.ResolveScriptsRoot());
+        var preferredPath = settings.Settings.LastSelectedConnectionPath;
         var unlocked = master.TryUnlockFromCache();
-        if (unlocked && !UnlockedKeyCanReadStoredPasswords(store, master))
+        StartupTiming.Mark("master_cache_unprotected");
+
+        MainWindow? window = null;
+        IReadOnlyList<RemoteScriptSuite>? preloadedScripts = null;
+        ConnectionFolderSnapshot? preloadedSnapshot = null;
+
+        if (unlocked)
         {
-            master.Lock();
-            MasterKeyService.ClearCache();
-            unlocked = false;
+            // Overlap disk I/O + PBKDF2 cache validation off the UI thread with MainWindow
+            // construction so neither blocks the other on the cold startup critical path.
+            var preloadTask = Task.Run(() =>
+            {
+                var scripts = scriptStore.LoadAll();
+                var snapshot = store.ReadTree();
+                var canRead = UnlockedKeyCanReadStoredPasswords(store, snapshot, preferredPath, master);
+                return (scripts, snapshot, canRead);
+            });
+
+            window = new MainWindow();
+            StartupTiming.Mark("window_ctor_done");
+
+            var preload = await preloadTask;
+            preloadedScripts = preload.scripts;
+            preloadedSnapshot = preload.snapshot;
+            if (!preload.canRead)
+            {
+                master.Lock();
+                MasterKeyService.ClearCache();
+                unlocked = false;
+            }
         }
+        StartupTiming.Mark("master_unlock_verified");
 
         if (!unlocked)
         {
@@ -172,43 +215,71 @@ public partial class App : Application
             return;
         }
 
-        var vm = new MainWindowViewModel(store, launcher, settings);
-        var window = new MainWindow
+        var vm = new MainWindowViewModel(
+            store,
+            launcher,
+            settings,
+            scriptStore,
+            preloadedScripts,
+            preloadedSnapshot);
+        StartupTiming.Mark("vm_created");
+        if (window is null)
         {
-            DataContext = vm,
-        };
+            window = new MainWindow();
+            StartupTiming.Mark("window_ctor_done");
+        }
+        window.DataContext = vm;
+        StartupTiming.Mark("window_datacontext_done");
         window.Closing += OnMainWindowClosing;
         desktop.MainWindow = window;
         window.EnsureWindowPositionOnScreen();
+        window.Opened += (_, _) => StartupTiming.Mark("window_opened");
         window.Show();
+        StartupTiming.Mark("window_show_returned");
 
         _vm = vm;
         BuildTrayMenu();
+        StartupTiming.Mark("tray_icon_ready");
         Program.ActivationRequested += ShowMainWindow;
 
         // Rebuild the tray menu on language change so its localized labels
         // stay current.
         Localizer.LanguageChanged += (_, _) => BuildTrayMenu();
 
+        Dispatcher.UIThread.Post(() => StartupTiming.Mark("first_render_pass"), DispatcherPriority.Render);
+        Dispatcher.UIThread.Post(() =>
+        {
+            StartupTiming.Mark("first_loaded_idle");
+            Log.ZLogInformation($"Startup timing: {StartupTiming.FormatSummary()}");
+        }, DispatcherPriority.Loaded);
+
         // Silent startup check + periodic re-check (both gated by user settings).
         _ = vm.RunBackgroundUpdateChecksAsync();
     }
 
-    private static bool UnlockedKeyCanReadStoredPasswords(ConnectionStore store, MasterKeyService master) =>
-        CanReadStoredPasswords(store, blob => master.TryDecryptPassword(blob, out _));
+    private static bool UnlockedKeyCanReadStoredPasswords(
+        ConnectionStore store,
+        ConnectionFolderSnapshot snapshot,
+        string? preferredPath,
+        MasterKeyService master) =>
+        CanReadStoredPasswords(
+            store.EnumerateStoredPasswordBlobs(snapshot, preferredPath),
+            blob => master.TryDecryptPassword(blob, out _));
 
     private static bool PasswordCanReadStoredPasswords(ConnectionStore store, string password) =>
-        CanReadStoredPasswords(store, blob => MasterKeyService.DecryptWithPassword(password, blob) is not null);
+        CanReadStoredPasswords(
+            store.EnumerateStoredPasswordBlobs(),
+            blob => MasterKeyService.DecryptWithPassword(password, blob) is not null);
 
     /// <summary>
     /// True when <paramref name="canDecrypt"/> reads at least one stored password, or
     /// when nothing is encrypted at all. Stops at the first success, so the usual case
     /// costs a single key derivation.
     /// </summary>
-    private static bool CanReadStoredPasswords(ConnectionStore store, Func<string, bool> canDecrypt)
+    private static bool CanReadStoredPasswords(IEnumerable<string> blobs, Func<string, bool> canDecrypt)
     {
         var sawEncrypted = false;
-        foreach (var blob in store.EnumerateStoredPasswordBlobs())
+        foreach (var blob in blobs)
         {
             sawEncrypted = true;
             if (canDecrypt(blob))
@@ -323,6 +394,32 @@ public partial class App : Application
     }
 
     /// <summary>
+    /// Creates the system-tray icon on demand so it appears together with the main
+    /// window rather than early during App.Initialize before unlock and layout finish.
+    /// </summary>
+    private TrayIcon EnsureTrayIcon()
+    {
+        var icons = TrayIcon.GetIcons(this);
+        var existing = icons?.FirstOrDefault();
+        if (existing is not null)
+            return existing;
+
+        using var iconStream = Avalonia.Platform.AssetLoader.Open(
+            new Uri("avares://JeekRemoteManager/Assets/Icon.ico"));
+        var icon = new TrayIcon
+        {
+            Icon = new WindowIcon(iconStream),
+            ToolTipText = DebugInstanceContext.DecorateTitle(Localizer.Get("WindowTitle")),
+        };
+        icon.Clicked += OnTrayIconClicked;
+
+        icons ??= new TrayIcons();
+        icons.Add(icon);
+        TrayIcon.SetIcons(this, icons);
+        return icon;
+    }
+
+    /// <summary>
     /// Builds the tray icon's right-click menu from the same shared action list
     /// as the main window, with a tray-specific Show item prepended. Rebuilt on
     /// language changes so the labels stay current.
@@ -332,10 +429,7 @@ public partial class App : Application
         if (_vm is null)
             return;
 
-        var icon = TrayIcon.GetIcons(this)?.FirstOrDefault();
-        if (icon == null)
-            return;
-
+        var icon = EnsureTrayIcon();
         icon.ToolTipText = DebugInstanceContext.DecorateTitle(Localizer.Get("WindowTitle"));
 
         var menu = new NativeMenu();

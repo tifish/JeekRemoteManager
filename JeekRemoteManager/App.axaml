@@ -1,6 +1,5 @@
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:terminal="using:SvcSystems.UI.Terminal"
              x:Class="JeekRemoteManager.App"
              RequestedThemeVariant="Default">
     <!-- "Default" ThemeVariant follows system theme variant. "Dark" or "Light" are other available options. -->
@@ -19,15 +18,9 @@
         </ResourceDictionary>
     </Application.Resources>
 
-    <TrayIcon.Icons>
-        <TrayIcons>
-            <!-- The right-click menu is built in code (App.axaml.cs) so it can
-                 mirror the main window's overflow menu and bind to its commands. -->
-            <TrayIcon Icon="/Assets/Icon.ico"
-                      ToolTipText="Jeek Remote Manager"
-                      Clicked="OnTrayIconClicked" />
-        </TrayIcons>
-    </TrayIcon.Icons>
+    <!-- TrayIcon is created in code (App.axaml.cs) right when MainWindow opens so the
+         tray icon and window appear together instead of leaving an orphaned icon on screen
+         before unlock and window initialization finish. -->
 
     <Application.Styles>
         <FluentTheme>
@@ -40,8 +33,9 @@
                                        RegionColor="#0E1217" />
             </FluentTheme.Palettes>
         </FluentTheme>
-        <!-- Terminal control default font + 256-color palette resources. -->
-        <terminal:TerminalTheme />
+        <!-- TerminalTheme is loaded lazily by TerminalAppearance.EnsureTerminalThemeLoaded()
+             right before the first terminal or AI panel is created, keeping terminal assemblies
+             out of the cold startup path. -->
         <!-- Shared chrome styles (buttons, inputs, window background, etc.). -->
         <StyleInclude Source="avares://JeekRemoteManager/Themes/AppControls.axaml" />
         <!-- Color emoji icons: Inter (the default font) is monochrome-only,

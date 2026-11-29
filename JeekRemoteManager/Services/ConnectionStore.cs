@@ -248,6 +248,96 @@ public class ConnectionStore
         }
     }
 
+    /// <summary>
+    /// Enumerates encrypted password blobs from an already-read tree snapshot so startup
+    /// can validate the cached master key without scanning or parsing connection files twice.
+    /// When <paramref name="preferredConnectionPath"/> is present, its blobs are yielded first
+    /// so the single validation PBKDF2 also warms the key cache for the restored editor selection.
+    /// </summary>
+    public IEnumerable<string> EnumerateStoredPasswordBlobs(
+        ConnectionFolderSnapshot snapshot,
+        string? preferredConnectionPath = null)
+    {
+        string? normalizedPreferred = null;
+        if (!string.IsNullOrWhiteSpace(preferredConnectionPath))
+        {
+            try { normalizedPreferred = Path.GetFullPath(preferredConnectionPath); }
+            catch { normalizedPreferred = preferredConnectionPath; }
+        }
+
+        if (normalizedPreferred is not null
+            && FindSnapshotConnection(snapshot, normalizedPreferred) is { } preferred)
+        {
+            foreach (var blob in EnumerateConnectionPasswordBlobs(preferred))
+                yield return blob;
+        }
+
+        foreach (var profile in ReadSshMfaProfilesForUnlock())
+            yield return profile.EncryptedCredential;
+
+        foreach (var file in EnumerateSnapshotConnections(snapshot))
+        {
+            if (normalizedPreferred is not null
+                && string.Equals(Path.GetFullPath(file.Path), normalizedPreferred, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            foreach (var blob in EnumerateConnectionPasswordBlobs(file.Connection))
+                yield return blob;
+        }
+    }
+
+    private static Connection? FindSnapshotConnection(ConnectionFolderSnapshot folder, string fullPath)
+    {
+        foreach (var file in folder.Connections)
+        {
+            if (string.Equals(Path.GetFullPath(file.Path), fullPath, StringComparison.OrdinalIgnoreCase))
+                return file.Connection;
+        }
+
+        foreach (var sub in folder.Folders)
+        {
+            if (FindSnapshotConnection(sub, fullPath) is { } match)
+                return match;
+        }
+
+        return null;
+    }
+
+    private static IEnumerable<ConnectionFileSnapshot> EnumerateSnapshotConnections(ConnectionFolderSnapshot folder)
+    {
+        foreach (var file in folder.Connections)
+            yield return file;
+
+        foreach (var sub in folder.Folders)
+        {
+            foreach (var file in EnumerateSnapshotConnections(sub))
+                yield return file;
+        }
+    }
+
+    private static IEnumerable<string> EnumerateConnectionPasswordBlobs(Connection connection)
+    {
+        if (!string.IsNullOrEmpty(connection.EncryptedPassword))
+            yield return connection.EncryptedPassword;
+
+        if (!string.IsNullOrEmpty(connection.EncryptedPrivateKeyPassphrase))
+            yield return connection.EncryptedPrivateKeyPassphrase;
+
+        if (connection.ScriptBindings is { Count: > 0 } bindings)
+        {
+            foreach (var binding in bindings)
+            {
+                foreach (var param in binding.Params)
+                {
+                    if (MasterKeyService.IsPasswordBlob(param.Value))
+                        yield return param.Value;
+                }
+            }
+        }
+    }
+
     private IReadOnlyList<SshMfaProfileStore.Profile> ReadSshMfaProfilesForUnlock()
     {
         try { return SshMfaProfiles.Read(); }

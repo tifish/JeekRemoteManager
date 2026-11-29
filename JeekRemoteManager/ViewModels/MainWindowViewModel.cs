@@ -85,17 +85,44 @@ public partial class MainWindowViewModel : ViewModelBase
         ConnectionStore store,
         ConnectionLauncher launcher,
         SettingsService settings,
-        RemoteScriptStore? scriptStore = null)
+        RemoteScriptStore? scriptStore = null,
+        IReadOnlyList<RemoteScriptSuite>? preloadedScripts = null,
+        ConnectionFolderSnapshot? preloadedSnapshot = null)
     {
         _store = store;
         _launcher = launcher;
         _settings = settings;
-        _scriptStore = scriptStore ?? new RemoteScriptStore(_settings.ResolveScriptsRoot());
-        _store.SetRoot(_settings.ResolveConnectionsRoot());
-        _scriptStore.SetRoot(_settings.ResolveScriptsRoot());
-        ReloadScripts();
-        ReloadTree(_settings.Settings.LastSelectedConnectionPath);
+        var connectionsRoot = _settings.ResolveConnectionsRoot();
+        var scriptsRoot = _settings.ResolveScriptsRoot();
+        _scriptStore = scriptStore ?? new RemoteScriptStore(scriptsRoot);
+        if (preloadedSnapshot is null
+            || !string.Equals(Path.GetFullPath(_store.RootPath), Path.GetFullPath(connectionsRoot), StringComparison.OrdinalIgnoreCase))
+        {
+            _store.SetRoot(connectionsRoot);
+            preloadedSnapshot = null;
+        }
+        if (preloadedScripts is null
+            || !string.Equals(Path.GetFullPath(_scriptStore.RootPath), Path.GetFullPath(scriptsRoot), StringComparison.OrdinalIgnoreCase))
+        {
+            _scriptStore.SetRoot(scriptsRoot);
+            preloadedScripts = null;
+        }
+
+        if (preloadedScripts is not null)
+        {
+            ScriptSuites.Clear();
+            foreach (var suite in preloadedScripts)
+                ScriptSuites.Add(suite);
+        }
+        else
+        {
+            ReloadScripts();
+        }
+        StartupTiming.Mark("vm_scripts_loaded");
+        ReloadTree(_settings.Settings.LastSelectedConnectionPath, requestFocus: true, snapshot: preloadedSnapshot);
+        StartupTiming.Mark("vm_tree_loaded");
         StartWatchingCurrentStorage();
+        StartupTiming.Mark("vm_watcher_started");
 
         // Refresh language-dependent computed properties when the user switches language.
         Localizer.LanguageChanged += OnLanguageChanged;

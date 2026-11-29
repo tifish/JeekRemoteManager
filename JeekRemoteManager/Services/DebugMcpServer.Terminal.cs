@@ -1437,6 +1437,7 @@ internal static partial class DebugMcpServer
                     Text = string.Join(Environment.NewLine, Enumerable.Range(1, 30).Select(i => $"Line {i:00}: " + new string('x', 48))),
                 };
 
+                TerminalAppearance.EnsureTerminalThemeLoaded();
                 var termModel = new SvcSystems.UI.Terminal.TerminalControlModel(new SvcSystems.UI.Terminal.TerminalOptions
                 {
                     Cols = 40,

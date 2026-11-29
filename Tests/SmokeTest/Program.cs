@@ -321,11 +321,11 @@ try
           && globalAgentToolbarButtonIndex
               < mainWindowXaml.IndexOf("x:Name=\"ToolbarTerminal\"", StringComparison.Ordinal)
           && mainWindowXaml.Contains("x:Name=\"GlobalAgentTab\"", StringComparison.Ordinal)
-          && mainWindowXaml.Contains("x:Name=\"GlobalAgentPanel\"", StringComparison.Ordinal)
+          && mainWindowXaml.Contains("x:Name=\"GlobalAgentHost\"", StringComparison.Ordinal)
           && mainWindowCode.Contains("AgentCliWorkspace.EnsureApplication", StringComparison.Ordinal)
           && mainWindowCode.Contains("RightTabs.Items.Remove(GlobalAgentTab);", StringComparison.Ordinal)
           && mainWindowCode.Contains(
-              "GlobalAgentPanel.CloseRequested += OnGlobalAgentCloseRequested;",
+              "panel.CloseRequested += OnGlobalAgentCloseRequested;",
               StringComparison.Ordinal)
           && mainWindowCode.Contains("await vm.DisposeAsync();", StringComparison.Ordinal)
           && mainWindowCode.Contains(
@@ -335,7 +335,7 @@ try
               "Math.Max(editorIndex, globalAgentIndex) + 1",
               StringComparison.Ordinal)
           && mainWindowCode.Contains(
-              "GlobalAgentPanel.SetFontSize(size);",
+              "_globalAgentPanel?.SetFontSize(size);",
               StringComparison.Ordinal)
           && agentPanelXaml.Contains(
               "IsVisible=\"{Binding ShowConnectionOptions}\"",

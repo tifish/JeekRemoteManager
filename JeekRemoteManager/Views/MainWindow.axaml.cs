@@ -60,6 +60,7 @@ public partial class MainWindow : Window
     private TreeNodeViewModel? _deferredTreeClick;
     private Border? _jumpHostDropTarget;
     private MainWindowViewModel? _wiredViewModel;
+    private AgentCliPanelView? _globalAgentPanel;
     private AgentCliPanelViewModel? _globalAgentViewModel;
     private readonly BastionSessionPool _bastionSessionPool = new();
 
@@ -86,10 +87,11 @@ public partial class MainWindow : Window
 
     public MainWindow()
     {
+        StartupTiming.Mark("mw_ctor_enter");
         InitializeComponent();
+        StartupTiming.Mark("mw_xaml_loaded");
         InitializeTabPagination();
         RightTabs.Items.Remove(GlobalAgentTab);
-        GlobalAgentPanel.CloseRequested += OnGlobalAgentCloseRequested;
         UpdateWindowTitle();
         _defaultMinWidth = MinWidth;
         _defaultMinHeight = MinHeight;
@@ -169,13 +171,16 @@ public partial class MainWindow : Window
         CommandBar.LayoutUpdated += (_, _) => UpdateToolbarCompactMode();
         Opened += (_, _) =>
         {
+            StartupTiming.Mark("mw_opened_handler_enter");
             WireUp();
+            StartupTiming.Mark("mw_opened_wireup");
             EnsureWindowFitsCurrentScreen();
             _canPersistWindowSize = true;
             // Put keyboard focus on the restored selection so the user can act on
             // it immediately. RequestFocusTree fired during construction is a no-op
             // because the callback isn't wired up until the window opens.
             FocusSelectedTreeItem();
+            StartupTiming.Mark("mw_opened_handler_exit");
         };
         Closing += (_, _) => FlushCurrentSettingsState();
         // App cancels Closing to hide to the tray. That is not the end of the
@@ -197,6 +202,48 @@ public partial class MainWindow : Window
             if (_globalAgentViewModel is not null)
                 _ = _globalAgentViewModel.DisposeAsync();
         };
+    }
+
+    private bool _startupTemplateMarked;
+    private bool _startupMeasureMarked;
+    private bool _startupArrangeMarked;
+
+    protected override void OnApplyTemplate(TemplateAppliedEventArgs e)
+    {
+        if (!_startupTemplateMarked)
+            StartupTiming.Mark("mw_apply_template_enter");
+        base.OnApplyTemplate(e);
+        if (!_startupTemplateMarked)
+        {
+            _startupTemplateMarked = true;
+            StartupTiming.Mark("mw_apply_template_exit");
+        }
+    }
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        if (!_startupMeasureMarked)
+            StartupTiming.Mark("mw_measure_enter");
+        var result = base.MeasureOverride(availableSize);
+        if (!_startupMeasureMarked)
+        {
+            _startupMeasureMarked = true;
+            StartupTiming.Mark("mw_measure_exit");
+        }
+        return result;
+    }
+
+    protected override Size ArrangeOverride(Size finalSize)
+    {
+        if (!_startupArrangeMarked)
+            StartupTiming.Mark("mw_arrange_enter");
+        var result = base.ArrangeOverride(finalSize);
+        if (!_startupArrangeMarked)
+        {
+            _startupArrangeMarked = true;
+            StartupTiming.Mark("mw_arrange_exit");
+        }
+        return result;
     }
 
     private void UpdateWindowTitle() =>
@@ -253,6 +300,8 @@ public partial class MainWindow : Window
     internal bool IsGlobalAgentTabOpen => RightTabs.Items.Contains(GlobalAgentTab);
 
     internal bool HasGlobalAgentViewModel => _globalAgentViewModel is not null;
+
+    internal bool HasGlobalAgentPanel => _globalAgentPanel is not null;
 
     internal object? SelectedRightTab => RightTabs.SelectedItem;
 
@@ -518,7 +567,14 @@ public partial class MainWindow : Window
     private void WireUp()
     {
         var vm = DataContext as MainWindowViewModel;
-        if (_wiredViewModel is not null && !ReferenceEquals(_wiredViewModel, vm))
+        if (ReferenceEquals(_wiredViewModel, vm))
+        {
+            if (vm is not null && vm.Clipboard is null)
+                vm.Clipboard = Clipboard;
+            return;
+        }
+
+        if (_wiredViewModel is not null)
             _wiredViewModel.PropertyChanged -= OnViewModelPropertyChanged;
 
         _wiredViewModel = vm;

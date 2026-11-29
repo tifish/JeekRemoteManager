@@ -82,6 +82,7 @@ public partial class AgentCliPanelView : UserControl
 
     public AgentCliPanelView()
     {
+        TerminalAppearance.EnsureTerminalThemeLoaded();
         InitializeComponent();
 
         CliTerm.Model = _model;

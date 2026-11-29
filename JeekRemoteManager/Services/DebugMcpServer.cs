@@ -197,7 +197,23 @@ internal static partial class DebugMcpServer
             SshPortForwarding.Validate(McpHost.RequiredString(args, "text")) ?? "valid")));
         host.AddTool("mcp_adapter_offline_check", _ => McpAdapterOfflineCheckAsync());
         host.AddTool("product_mcp_check", _ => ProductMcpCheckAsync());
+        host.AddTool("startup_timing_snapshot", _ => StartupTimingSnapshotAsync());
         return host;
+    }
+
+    private static async Task<JsonObject> StartupTimingSnapshotAsync()
+    {
+        var snapshot = StartupTiming.ToJson();
+        var uiState = await OnUiAsync(() => new JsonObject
+        {
+            ["hasMainWindow"] = Desktop?.MainWindow is Views.MainWindow,
+            ["hasTrayIcon"] = Application.Current is not null
+                && (TrayIcon.GetIcons(Application.Current)?.Count ?? 0) > 0,
+            ["hasGlobalAgentPanel"] = (Desktop?.MainWindow as Views.MainWindow)?.HasGlobalAgentPanel == true,
+            ["isTerminalThemeLoaded"] = TerminalAppearance.IsTerminalThemeLoaded,
+        });
+        snapshot["uiState"] = uiState;
+        return ToolText(snapshot.ToJsonString(PrettyOptions));
     }
 
     /// <summary>Views closed by the previous lifecycle run, measured by the next one so

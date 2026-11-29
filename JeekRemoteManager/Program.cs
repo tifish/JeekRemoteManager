@@ -25,6 +25,9 @@ internal static class Program
     [STAThread]
     public static void Main(string[] args)
     {
+        StartupTiming.Reset();
+        StartupTiming.Mark("main_start");
+
         _singleInstanceMutex = new Mutex(true, DebugInstanceContext.SingleInstanceMutexName, out var createdNew);
         if (!createdNew)
         {

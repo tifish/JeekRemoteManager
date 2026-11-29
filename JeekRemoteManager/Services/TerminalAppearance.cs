@@ -129,6 +129,29 @@ public static class TerminalAppearance
         }
     }
 
+    private static bool _terminalThemeLoaded;
+
+    /// <summary>Whether <see cref="TerminalTheme"/> has been attached to the application styles, for Debug MCP.</summary>
+    internal static bool IsTerminalThemeLoaded => _terminalThemeLoaded;
+
+    /// <summary>
+    /// Attaches <see cref="TerminalTheme"/> to <see cref="Application.Styles"/> on first terminal
+    /// use so startup does not load terminal assemblies or 256 palette resources until needed.
+    /// </summary>
+    public static void EnsureTerminalThemeLoaded()
+    {
+        if (_terminalThemeLoaded)
+            return;
+
+        if (Application.Current is not { } app)
+            return;
+
+        if (!app.Styles.OfType<TerminalTheme>().Any())
+            app.Styles.Insert(Math.Min(1, app.Styles.Count), new TerminalTheme());
+
+        _terminalThemeLoaded = true;
+    }
+
     /// <summary>Writes a scheme into the resources the terminal control renders from.</summary>
     public static void ApplyColorScheme(IResourceDictionary resources, TerminalColorScheme scheme)
     {
@@ -138,11 +161,15 @@ public static class TerminalAppearance
         resources["SvcSystems.UI.TerminalSelectionBrush"] = new SolidColorBrush(Color.Parse(scheme.Selection));
     }
 
-    private static readonly MethodInfo? ClearFormattedTextCache = typeof(TerminalControl).GetMethod(
-        "ClearFormattedTextCache", BindingFlags.Instance | BindingFlags.NonPublic);
+    // Nested class defers loading SvcSystems.UI.Terminal until a TerminalControl actually refreshes.
+    private static class TerminalControlReflection
+    {
+        public static readonly MethodInfo? ClearFormattedTextCache = typeof(TerminalControl).GetMethod(
+            "ClearFormattedTextCache", BindingFlags.Instance | BindingFlags.NonPublic);
 
-    private static readonly FieldInfo? SurfaceField = typeof(TerminalControl).GetField(
-        "_surface", BindingFlags.Instance | BindingFlags.NonPublic);
+        public static readonly FieldInfo? SurfaceField = typeof(TerminalControl).GetField(
+            "_surface", BindingFlags.Instance | BindingFlags.NonPublic);
+    }
 
     /// <summary>
     /// Repaints a terminal after its palette resources changed. The control caches each
@@ -153,11 +180,13 @@ public static class TerminalAppearance
     /// </summary>
     public static void RefreshRendering(TerminalControl control)
     {
-        ClearFormattedTextCache?.Invoke(control, null);
-        (SurfaceField?.GetValue(control) as Visual)?.InvalidateVisual();
+        TerminalControlReflection.ClearFormattedTextCache?.Invoke(control, null);
+        (TerminalControlReflection.SurfaceField?.GetValue(control) as Visual)?.InvalidateVisual();
         control.InvalidateVisual();
     }
 
     /// <summary>True when the reflection hooks <see cref="RefreshRendering"/> relies on exist.</summary>
-    public static bool CanClearRenderCache => ClearFormattedTextCache is not null && SurfaceField is not null;
+    public static bool CanClearRenderCache =>
+        TerminalControlReflection.ClearFormattedTextCache is not null
+        && TerminalControlReflection.SurfaceField is not null;
 }

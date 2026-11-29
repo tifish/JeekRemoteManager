@@ -640,8 +640,8 @@ public partial class MainWindow
             TerminalAppearance.ApplyColorScheme(app.Resources, TerminalAppearance.FindScheme(appearance.ColorScheme));
 
         var family = TerminalAppearance.ResolveFontFamily(appearance.FontFamily);
-        GlobalAgentPanel.SetFontFamily(family);
-        GlobalAgentPanel.RefreshTerminalColors();
+        _globalAgentPanel?.SetFontFamily(family);
+        _globalAgentPanel?.RefreshTerminalColors();
         foreach (var item in RightTabs.Items)
         {
             if (item is TabItem { Content: TerminalView view })
@@ -654,13 +654,28 @@ public partial class MainWindow
 
     private void ApplyTerminalFontToOpenTabs(int size)
     {
-        GlobalAgentPanel.SetFontSize(size);
+        _globalAgentPanel?.SetFontSize(size);
         foreach (var item in RightTabs.Items)
             if (item is TabItem { Content: TerminalView view })
                 view.SetFontSize(size);
     }
 
-    internal AgentCliPanelView DebugGlobalAgentPanel => GlobalAgentPanel;
+    private AgentCliPanelView EnsureGlobalAgentPanel()
+    {
+        if (_globalAgentPanel is not null)
+            return _globalAgentPanel;
+
+        var panel = new AgentCliPanelView();
+        panel.CloseRequested += OnGlobalAgentCloseRequested;
+        if (DataContext is MainWindowViewModel vm)
+            panel.SetFontSize(vm.TerminalFontSize);
+        panel.SetFontFamily(TerminalAppearance.ResolveFontFamily(_terminalAppearance.FontFamily));
+        GlobalAgentHost.Child = panel;
+        _globalAgentPanel = panel;
+        return panel;
+    }
+
+    internal AgentCliPanelView DebugGlobalAgentPanel => EnsureGlobalAgentPanel();
 
     // Tab title stays the connection name; the remote OSC title does not override it.
     private static Control BuildTerminalTabHeader(
@@ -1150,7 +1165,7 @@ public partial class MainWindow
                 ownerVm.SetAiRunModeForKind(vm.SelectedProvider.Kind, vm.RunMode);
         };
 
-        GlobalAgentPanel.DataContext = vm;
+        EnsureGlobalAgentPanel().DataContext = vm;
         _globalAgentViewModel = vm;
         return vm;
     }
@@ -1184,7 +1199,7 @@ public partial class MainWindow
         EnsureGlobalAgentTabVisible();
         var vm = GetOrCreateGlobalAgentViewModel();
         RightTabs.SelectedItem = GlobalAgentTab;
-        GlobalAgentPanel.NotifyHostLayoutChanged();
+        EnsureGlobalAgentPanel().NotifyHostLayoutChanged();
         _ = vm.EnsureStartedAsync();
     }
 
@@ -1197,7 +1212,8 @@ public partial class MainWindow
 
         var vm = _globalAgentViewModel;
         _globalAgentViewModel = null;
-        GlobalAgentPanel.DataContext = null;
+        if (_globalAgentPanel is not null)
+            _globalAgentPanel.DataContext = null;
         if (vm is not null)
             await vm.DisposeAsync();
     }
@@ -1363,7 +1379,7 @@ public partial class MainWindow
         {
             var globalVm = GetOrCreateGlobalAgentViewModel();
             _ = globalVm.EnsureStartedAsync();
-            GlobalAgentPanel.NotifyHostLayoutChanged();
+            EnsureGlobalAgentPanel().NotifyHostLayoutChanged();
         }
 
         UpdateTerminalPanelToggleStates();

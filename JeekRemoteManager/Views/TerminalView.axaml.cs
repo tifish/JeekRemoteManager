@@ -353,6 +353,7 @@ public partial class TerminalView : UserControl
     /// when it is created, so the setting reaches new tabs only.</param>
     public TerminalView(int scrollbackLines)
     {
+        TerminalAppearance.EnsureTerminalThemeLoaded();
         _model = new TerminalControlModel(new TerminalOptions
         {
             Cols = 120,
