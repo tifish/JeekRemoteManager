@@ -710,4 +710,62 @@ public sealed class AuditRegressionTests
             Directory.Delete(root, recursive: true);
         }
     }
+
+    [Fact]
+    public void AgentProjectLink_treats_empty_json_config_as_empty_object_and_rejects_malformed_json()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "jrm-empty-json-mcp-" + Guid.NewGuid().ToString("N"));
+        var globalRoot = Path.Combine(root, "global");
+        var projectDir = Path.Combine(root, "project");
+        Directory.CreateDirectory(Path.Combine(globalRoot, ".gemini", "config"));
+        Directory.CreateDirectory(Path.Combine(globalRoot, ".cursor"));
+        Directory.CreateDirectory(projectDir);
+        try
+        {
+            var env = AgentMcpConfigCatalog.GlobalConfigEnvironment.Isolated(globalRoot);
+            var antigravityPath = Path.Combine(globalRoot, ".gemini", "config", "mcp_config.json");
+            var cursorPath = Path.Combine(globalRoot, ".cursor", "mcp.json");
+            var projectMcpPath = Path.Combine(projectDir, ".mcp.json");
+
+            // Empty 0-byte file, whitespace/BOM-only file, and empty project config.
+            File.WriteAllBytes(antigravityPath, []);
+            File.WriteAllText(cursorPath, "\uFEFF   \r\n\t  ");
+            File.WriteAllBytes(projectMcpPath, []);
+
+            // Listing and removing against empty files must not throw.
+            Assert.Empty(AgentProjectLink.ListWrittenGlobalApplicationTargetIds(env));
+            AgentProjectLink.RemoveGlobalApplication(env);
+            Assert.True(File.Exists(antigravityPath));
+
+            // Global write merges cleanly into empty/whitespace-only JSON files.
+            var written = AgentProjectLink.WriteGlobalApplication(["antigravity", "cursor"], env);
+            Assert.Equal(["antigravity", "cursor"], written);
+            Assert.Equal(["antigravity", "cursor"], AgentProjectLink.ListWrittenGlobalApplicationTargetIds(env));
+
+            var antigravityJson = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(antigravityPath))!.AsObject();
+            Assert.Equal(
+                AgentWorkspaceLink.AdapterPath,
+                antigravityJson["mcpServers"]![AgentProjectLink.ApplicationMcpServerName]!["command"]!.GetValue<string>());
+
+            var cursorJson = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(cursorPath))!.AsObject();
+            Assert.Equal(
+                AgentWorkspaceLink.AdapterPath,
+                cursorJson["mcpServers"]![AgentProjectLink.ApplicationMcpServerName]!["command"]!.GetValue<string>());
+
+            // Project write also merges cleanly into an empty JSON config file.
+            AgentProjectLink.WriteApplicationInto(projectDir, [".mcp.json"]);
+            var projectJson = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(projectMcpPath))!.AsObject();
+            Assert.NotNull(projectJson["mcpServers"]![AgentProjectLink.ApplicationMcpServerName]);
+
+            // Non-empty malformed JSON must still be rejected rather than overwritten.
+            File.WriteAllText(antigravityPath, "{ invalid json");
+            var ex = Assert.Throws<InvalidOperationException>(() =>
+                AgentProjectLink.WriteGlobalApplication(["antigravity"], env));
+            Assert.Contains("is not valid JSON", ex.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
 }

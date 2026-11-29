@@ -828,7 +828,12 @@ internal static partial class DebugMcpServer
                 Path.Combine(project, ".codex", "config.toml"),
                 "model = \"gpt-5\"\n");
 
-            // Seed isolated global user configs to confirm global writes merge cleanly.
+            // Seed isolated global user configs to confirm global writes merge cleanly,
+            // including an empty 0-byte Antigravity config file.
+            Directory.CreateDirectory(Path.Combine(isolatedGlobalRoot, ".gemini", "config"));
+            File.WriteAllBytes(
+                Path.Combine(isolatedGlobalRoot, ".gemini", "config", "mcp_config.json"),
+                []);
             Directory.CreateDirectory(Path.Combine(isolatedGlobalRoot, ".codex"));
             File.WriteAllText(
                 Path.Combine(isolatedGlobalRoot, ".codex", "config.toml"),
@@ -1124,7 +1129,7 @@ internal static partial class DebugMcpServer
                                && !globalDialog.LastUsedEnabled;
                 var labels = globalDialog.AgentLabels.ToArray();
                 var paths = globalDialog.AgentPaths.ToArray();
-                globalDialog.SetSelectedTargetPaths(["claude-code", "codex", "opencode"]);
+                globalDialog.SetSelectedTargetPaths(["antigravity", "claude-code", "codex", "opencode"]);
                 globalDialog.ClickWrite();
                 var writeClosed = !globalDialog.IsVisible;
                 var rememberedScope = vm.LastMcpWriteGlobal;
@@ -1164,6 +1169,7 @@ internal static partial class DebugMcpServer
 
             var globalClaudeText = File.ReadAllText(Path.Combine(isolatedGlobalRoot, ".claude.json"));
             var globalCodexText = File.ReadAllText(Path.Combine(isolatedGlobalRoot, ".codex", "config.toml"));
+            var globalAntigravityPath = Path.Combine(isolatedGlobalRoot, ".gemini", "config", "mcp_config.json");
             var globalOpenCodePath = Path.Combine(isolatedGlobalRoot, ".config", "opencode", "opencode.json");
             Check("application dialog supports Global scope", globalState.supportsGlobal);
             Check(
@@ -1176,12 +1182,12 @@ internal static partial class DebugMcpServer
                 && globalState.paths.All(p =>
                     p.StartsWith(isolatedGlobalRoot, StringComparison.OrdinalIgnoreCase)));
             Check(
-                "Global Write remembers scope and auto-detects written agents on reopen",
+                "Global Write remembers scope and auto-detects written agents on reopen (including empty JSON files)",
                 globalState.writeClosed
                 && globalState.rememberedScope
                 && globalState.reopenedGlobal
-                && globalState.detected.SequenceEqual(["claude-code", "codex", "opencode"])
-                && globalState.restoredLastUsed.SequenceEqual(["claude-code", "codex", "opencode"]));
+                && globalState.detected.SequenceEqual(["antigravity", "claude-code", "codex", "opencode"])
+                && globalState.restoredLastUsed.SequenceEqual(["antigravity", "claude-code", "codex", "opencode"]));
             Check(
                 "Global Remove all clears JRM entries while preserving existing user configs and folders",
                 globalState.narrowClosed
@@ -1192,6 +1198,7 @@ internal static partial class DebugMcpServer
                 && !globalClaudeText.Contains(AgentProjectLink.ApplicationMcpServerName, StringComparison.Ordinal)
                 && globalCodexText.Contains("model = \"gpt-5\"", StringComparison.Ordinal)
                 && !globalCodexText.Contains(AgentProjectLink.ApplicationMcpServerName, StringComparison.Ordinal)
+                && !File.Exists(globalAntigravityPath)
                 && !File.Exists(globalOpenCodePath)
                 && !File.Exists(Path.Combine(isolatedGlobalRoot, "AGENTS.md"))
                 && !File.Exists(Path.Combine(isolatedGlobalRoot, AgentMcpConfigCatalog.ProjectLauncherFileName)));

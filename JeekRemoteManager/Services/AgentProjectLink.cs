@@ -717,8 +717,14 @@ public static class AgentProjectLink
 
         try
         {
+            var text = File.ReadAllText(path);
+            // Treat empty or whitespace-only placeholder files (e.g. an uninitialized
+            // ~/.gemini/config/mcp_config.json) as an empty JSON object rather than corrupt JSON.
+            if (string.IsNullOrWhiteSpace(text.TrimStart('\uFEFF')))
+                return null;
+
             var node = JsonNode.Parse(
-                File.ReadAllText(path),
+                text,
                 documentOptions: new JsonDocumentOptions
                 {
                     CommentHandling = JsonCommentHandling.Skip,
