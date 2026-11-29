@@ -252,6 +252,119 @@ public sealed class AuditRegressionTests
     }
 
     [Fact]
+    public async Task McpPipeServer_releases_request_id_before_reply_and_preserves_inflight_on_duplicate()
+    {
+        var pipeName = "JeekRemoteManager.Test.PipeRace." + Guid.NewGuid().ToString("N");
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var host = new McpHost(new McpHostOptions
+        {
+            ServerName = "test-pipe-race",
+            ServerTitle = "Test Pipe Race",
+            RegisterStandardTools = false,
+            PipeName = pipeName,
+            DefaultPort = 0,
+        });
+        host.AddTool("echo_fast", _ => Task.FromResult(McpHost.ToolText("ok")));
+        host.AddTool("wait_cancel", async (_, ct) =>
+        {
+            started.TrySetResult();
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(10), ct).ConfigureAwait(false);
+                return McpHost.ToolText("unexpected");
+            }
+            catch (OperationCanceledException)
+            {
+                cancelled.TrySetResult();
+                throw;
+            }
+        });
+
+        host.Start();
+        try
+        {
+            await using var client = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+            await client.ConnectAsync(5000);
+            using var reader = new StreamReader(client, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
+            await using var writer = new StreamWriter(client, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
+
+            async Task<JsonObject> SendAndReadAsync(JsonObject message)
+            {
+                await writer.WriteLineAsync(message.ToJsonString());
+                var line = await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(5));
+                Assert.NotNull(line);
+                return JsonNode.Parse(line)!.AsObject();
+            }
+
+            // Rapidly reusing the same JSON-RPC id sequentially must never collide with server teardown.
+            for (var i = 0; i < 20; i++)
+            {
+                var resp = await SendAndReadAsync(new JsonObject
+                {
+                    ["jsonrpc"] = "2.0",
+                    ["id"] = 7,
+                    ["method"] = "tools/call",
+                    ["params"] = new JsonObject { ["name"] = "echo_fast", ["arguments"] = new JsonObject() },
+                });
+                Assert.Null(resp["error"]);
+                Assert.Equal("ok", resp["result"]?["content"]?[0]?["text"]?.GetValue<string>());
+            }
+
+            // Start an in-flight request with id = 42, then send two duplicate id = 42 requests.
+            // Both duplicates must fail, and the original request must remain registered and cancellable.
+            await writer.WriteLineAsync(new JsonObject
+            {
+                ["jsonrpc"] = "2.0",
+                ["id"] = 42,
+                ["method"] = "tools/call",
+                ["params"] = new JsonObject { ["name"] = "wait_cancel", ["arguments"] = new JsonObject() },
+            }.ToJsonString());
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            for (var attempt = 0; attempt < 2; attempt++)
+            {
+                var dupResp = await SendAndReadAsync(new JsonObject
+                {
+                    ["jsonrpc"] = "2.0",
+                    ["id"] = 42,
+                    ["method"] = "tools/call",
+                    ["params"] = new JsonObject { ["name"] = "echo_fast", ["arguments"] = new JsonObject() },
+                });
+                Assert.NotNull(dupResp["error"]);
+                Assert.Contains("already running", dupResp["error"]?["message"]?.GetValue<string>() ?? "");
+            }
+
+            await writer.WriteLineAsync(new JsonObject
+            {
+                ["jsonrpc"] = "2.0",
+                ["method"] = "notifications/cancelled",
+                ["params"] = new JsonObject { ["requestId"] = 42 },
+            }.ToJsonString());
+
+            await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            var cancelLine = await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.NotNull(cancelLine);
+
+            // Once the cancelled request finishes, id = 42 can be reused immediately.
+            var reusedResp = await SendAndReadAsync(new JsonObject
+            {
+                ["jsonrpc"] = "2.0",
+                ["id"] = 42,
+                ["method"] = "tools/call",
+                ["params"] = new JsonObject { ["name"] = "echo_fast", ["arguments"] = new JsonObject() },
+            });
+            Assert.Null(reusedResp["error"]);
+            Assert.Equal("ok", reusedResp["result"]?["content"]?[0]?["text"]?.GetValue<string>());
+        }
+        finally
+        {
+            host.Stop();
+        }
+    }
+
+    [Fact]
     public void TerminalSessionOutputBuffer_isolates_dropped_bytes_across_generations()
     {
         var buffer = new TerminalSessionOutputBuffer();
