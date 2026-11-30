@@ -293,13 +293,20 @@ public partial class MainWindowViewModel
 
             var descendants = new List<TreeNodeViewModel>();
             AppendVisibleDescendants(folder, descendants);
-            for (var i = 0; i < descendants.Count; i++)
-                VisibleNodes.Insert(index + 1 + i, descendants[i]);
+            if (descendants.Count > 0)
+                VisibleNodes.InsertRange(index + 1, descendants);
         }
         else
         {
-            while (index + 1 < VisibleNodes.Count && VisibleNodes[index + 1].Depth > folder.Depth)
-                VisibleNodes.RemoveAt(index + 1);
+            var removeCount = 0;
+            while (index + 1 + removeCount < VisibleNodes.Count
+                   && VisibleNodes[index + 1 + removeCount].Depth > folder.Depth)
+            {
+                removeCount++;
+            }
+
+            if (removeCount > 0)
+                VisibleNodes.RemoveRange(index + 1, removeCount);
         }
     }
 
@@ -631,6 +638,7 @@ public partial class MainWindowViewModel
 
         ExpandAncestors(node);
         SelectedNode = node;
+        RequestTreeFocus(node);
         return true;
     }
 

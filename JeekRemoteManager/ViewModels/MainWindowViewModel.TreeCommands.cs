@@ -263,19 +263,24 @@ public partial class MainWindowViewModel
             if (oldIndex >= 0)
                 Nodes.RemoveAt(oldIndex);
         }
-        while (VisibleNodes.Count > 0 && VisibleNodes[0].IsRecent)
-            VisibleNodes.RemoveAt(0);
+        var recentCount = 0;
+        while (recentCount < VisibleNodes.Count && VisibleNodes[recentCount].IsRecent)
+            recentCount++;
+        if (recentCount > 0)
+            VisibleNodes.RemoveRange(0, recentCount);
 
         _recentGroup = newGroup;
         if (newGroup != null)
         {
             Nodes.Insert(0, newGroup);
-            VisibleNodes.Insert(0, newGroup);
-            if (newGroup.IsExpanded)
+            var recentVisible = new List<TreeNodeViewModel>(
+                1 + (newGroup.IsExpanded ? newGroup.Children.Count : 0))
             {
-                for (var i = 0; i < newGroup.Children.Count; i++)
-                    VisibleNodes.Insert(1 + i, newGroup.Children[i]);
-            }
+                newGroup,
+            };
+            if (newGroup.IsExpanded)
+                recentVisible.AddRange(newGroup.Children);
+            VisibleNodes.InsertRange(0, recentVisible);
         }
     }
 

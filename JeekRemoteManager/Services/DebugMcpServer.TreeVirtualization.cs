@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Specialized;
 using System.IO;
 using System.Linq;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Threading;
@@ -104,21 +106,63 @@ internal static partial class DebugMcpServer
                 Check("lazyBastionResolution", profile is not null && (master is not { IsUnlocked: true } || afterLazy - beforeLazy == 1));
                 diagnostics.Add($"derivationsOnLazyResolve={afterLazy - beforeLazy}");
 
-                // Incremental collapse/expand preserves unrelated selection in another folder.
+                // Incremental collapse/expand emits a single range notification, preserves
+                // unrelated selection in another folder below, and does not yank scroll offset
+                // down to the shifted selection (the BandwagonHost -> ACEBGP regression).
                 var secondFolder = vm.Nodes.Where(n => n.IsFolder && !n.IsRecent).ElementAt(1);
                 var unrelatedTarget = secondFolder.Children[0];
                 vm.SelectedNode = unrelatedTarget;
                 var countBeforeCollapse = vm.VisibleNodes.Count;
+                var collapseEvents = 0;
+                var expandEvents = 0;
+                NotifyCollectionChangedEventHandler countCollapse = (_, _) => collapseEvents++;
+                NotifyCollectionChangedEventHandler countExpand = (_, _) => expandEvents++;
+
+                vm.VisibleNodes.CollectionChanged += countCollapse;
                 firstFolder.IsExpanded = false;
+                vm.VisibleNodes.CollectionChanged -= countCollapse;
                 var countAfterCollapse = vm.VisibleNodes.Count;
                 var selectionPreserved = ReferenceEquals(vm.SelectedNode, unrelatedTarget);
+
+                // Reset scroll to the top with secondFolder selected below firstFolder,
+                // then expand firstFolder (50 items) and verify viewport stays at top.
+                if (tree.Scroll is not null)
+                    tree.Scroll.Offset = default;
+                tree.UpdateLayout();
+                var scrollBeforeExpand = tree.Scroll?.Offset ?? default;
+
+                vm.VisibleNodes.CollectionChanged += countExpand;
                 firstFolder.IsExpanded = true;
+                vm.VisibleNodes.CollectionChanged -= countExpand;
                 var countAfterExpand = vm.VisibleNodes.Count;
                 Check("incrementalCollapseExpandPreservesSelection",
                     countAfterCollapse == countBeforeCollapse - 50
                     && countAfterExpand == countBeforeCollapse
                     && selectionPreserved);
-                diagnostics.Add($"collapseCounts={countBeforeCollapse}->{countAfterCollapse}->{countAfterExpand}, selectionPreserved={selectionPreserved}");
+                Check("singleNotificationOnExpandCollapse",
+                    collapseEvents == 1 && expandEvents == 1);
+                diagnostics.Add(
+                    $"collapseCounts={countBeforeCollapse}->{countAfterCollapse}->{countAfterExpand}, "
+                    + $"selectionPreserved={selectionPreserved}, collapseEvents={collapseEvents}, "
+                    + $"expandEvents={expandEvents}, scrollBeforeExpand={scrollBeforeExpand}");
+
+                return true;
+            });
+
+            // Flush any queued dispatcher work (where SelectingItemsControl's AutoScrollToSelectedItem
+            // used to post N ScrollIntoView callbacks) and verify the viewport did not jump.
+            await Dispatcher.UIThread.InvokeAsync(() => true, DispatcherPriority.Background);
+            await Dispatcher.UIThread.InvokeAsync(() => true, DispatcherPriority.Background);
+
+            await OnUiAsync(() =>
+            {
+                var vm = state.Vm;
+                var window = state.Window;
+                var tree = window.FindControl<ListBox>("Tree")!;
+                var firstFolder = vm.Nodes.First(n => n.IsFolder && !n.IsRecent);
+                var scrollAfterExpand = tree.Scroll?.Offset ?? default;
+                Check("expandAboveSelectionKeepsScrollOffset", scrollAfterExpand.Y < 1.0);
+                diagnostics.Add($"scrollAfterExpand={scrollAfterExpand}, autoScroll={tree.AutoScrollToSelectedItem}");
 
                 // Left/Right keyboard navigation: child -> Left jumps to parent; parent -> Left collapses;
                 // collapsed parent -> Right expands; expanded parent -> Right enters first child.

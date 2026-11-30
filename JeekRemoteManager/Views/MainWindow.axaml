@@ -445,6 +445,7 @@
                              Classes="connection-tree"
                              Margin="6,6,6,6"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             AutoScrollToSelectedItem="False"
                              ItemsSource="{Binding VisibleNodes}"
                              SelectionMode="Multiple"
                              SelectedItem="{Binding SelectedNode, Mode=TwoWay}">

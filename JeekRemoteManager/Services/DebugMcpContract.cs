@@ -135,7 +135,7 @@ public static class DebugMcpContract
             "Clicks folder rows and expanders after focusing an editor, then sends F2 through the focused control. Checks inline rename focus, Enter/Escape, repeated renames, and case-only folder names on disk in an isolated window. Never changes user connections.",
             new()),
         Tool("connection_tree_virtualization_check",
-            "Loads 250 SSH connections (including cold encrypted passwords) into an isolated MainWindow. Checks zero PBKDF2 derivations during tree load, lazy bastion resolution on demand, VirtualizingStackPanel container bounding, incremental collapse/expand preserving unrelated selection, Left/Right keyboard tree navigation, and off-screen ScrollIntoView + focus. Never changes user connections.",
+            "Loads 250 SSH connections (including cold encrypted passwords) into an isolated MainWindow. Checks zero PBKDF2 derivations during tree load, lazy bastion resolution on demand, VirtualizingStackPanel container bounding, single-notification range expand/collapse preserving unrelated selection and scroll offset, Left/Right keyboard tree navigation, and off-screen ScrollIntoView + focus. Never changes user connections.",
             new()),
         Tool("ssh_jump_chain_check",
             "Against a test sshd, dials SSH and SFTP through two nested saved jump hosts, runs echo via-jump-chain, verifies loopback listeners close and host keys use the real endpoint. Uses a temporary known-hosts store.",
