@@ -819,10 +819,10 @@ public partial class TerminalView
         Volatile.Write(ref _loginSequenceState, "running");
         var clientAtStart = _client;
         var hasStructuredWorkflow = LoginCommandSequence.HasStructuredReuseWorkflow(connection.EffectiveLoginCommands);
+        var mfaCompletedDuringHandshake = mfa?.CodeSubmitted == true;
 
         bool CanKeepFailedFreshLogin() => hasStructuredWorkflow
-            && (mfa?.Input.Mode is not (SshMfaInputMode.MatchPrompt or SshMfaInputMode.OnShellOpen)
-                || BastionSessionState == "fresh-pooled-entry");
+            && (mfa is null || mfaCompletedDuringHandshake || BastionSessionState == "fresh-pooled-entry");
 
         _ = Task.Run(async () =>
         {
@@ -1171,10 +1171,15 @@ public partial class TerminalView
         // Set by "#pagekey"; long menus are paged with it until the wanted entry shows up.
         string? pageKey = null;
 
-        bool IsStableMfaPrompt(SshMfaInput input) =>
-            input.Mode == SshMfaInputMode.MatchPrompt
-            && Environment.TickCount64 - Interlocked.Read(ref _lastShellDataTicks) >= mfaPromptQuietMs
-            && input.MatchesShellOutput(_loginOutputCapture.Snapshot());
+        bool IsStableMfaPrompt(SshMfaInput input)
+        {
+            if (input.Mode is not (SshMfaInputMode.SshAuthentication or SshMfaInputMode.MatchPrompt))
+                return false;
+            var lastTicks = Interlocked.Read(ref _lastShellDataTicks);
+            return lastTicks != 0
+                && Environment.TickCount64 - lastTicks >= mfaPromptQuietMs
+                && input.MatchesShellOutput(_loginOutputCapture.Snapshot());
+        }
 
         bool TrySubmitShellMfa()
         {
@@ -1260,8 +1265,7 @@ public partial class TerminalView
                 if (!manualInput.Task.IsCompletedSuccessfully)
                     return false;
                 mustBeAfterTicks = manualInput.Task.Result;
-                if (allowAutomaticMfa && !firstInputHandled
-                    && mfa is { Input.Mode: SshMfaInputMode.MatchPrompt or SshMfaInputMode.OnShellOpen })
+                if (allowAutomaticMfa && !firstInputHandled && mfa is not null)
                 {
                     waitingForFreshCode = false;
                     awaitingShellMfaReply = true;
@@ -1308,9 +1312,13 @@ public partial class TerminalView
                     // Some bastions echo the masked digits before checking the code.
                     if (LoginMenuSelection.CleanPtyText(output).Trim().Trim('*').Length > 0)
                     {
-                        var isMfaPrompt = mfa!.Input.Mode == SshMfaInputMode.MatchPrompt
-                            ? mfa.Input.MatchesShellOutput(output)
-                            : BastionLanding.Classify(output) == BastionLandingKind.AuthPrompt;
+                        var isMfaPrompt = mfa!.Input.Mode switch
+                        {
+                            SshMfaInputMode.MatchPrompt => mfa.Input.MatchesShellOutput(output),
+                            SshMfaInputMode.OnShellOpen => BastionLanding.Classify(output) == BastionLandingKind.AuthPrompt,
+                            _ => mfa.Input.MatchesShellOutput(output)
+                                || BastionLanding.Classify(output) == BastionLandingKind.AuthPrompt,
+                        };
                         if (!isMfaPrompt)
                         {
                             awaitingShellMfaReply = false;
@@ -1345,6 +1353,36 @@ public partial class TerminalView
             }
 
             return await WaitForOutputQuietAsync();
+        }
+
+        // Direct MFA connections with no login commands still inspect the initial shell
+        // output in automatic mode so bastion prompts like "2nd Password:" are answered,
+        // while servers that open straight into a shell settle without stalling.
+        if (lines.Length == 0 && mfa is { CodeSubmitted: false, Input.Mode: SshMfaInputMode.SshAuthentication })
+        {
+            const int autoDetectEmptyTimeoutMs = 5_000;
+            var startedAt = Environment.TickCount64;
+            while (true)
+            {
+                if (_disposed || _shellClosed || generation != _connectionGeneration)
+                    return false;
+                if (_lastUserInputGeneration == generation)
+                    break;
+                if (TrySubmitShellMfa())
+                    return await WaitForOutputQuietAsync();
+                if (waitingForFreshCode)
+                {
+                    if (!await WaitForLoginInputAsync(allowAutomaticMfa: true))
+                        return false;
+                    return await WaitForOutputQuietAsync();
+                }
+
+                var lastData = Interlocked.Read(ref _lastShellDataTicks);
+                var now = Environment.TickCount64;
+                if ((lastData != 0 && now - lastData >= quietMs) || now - startedAt >= autoDetectEmptyTimeoutMs)
+                    break;
+                await Task.Delay(50);
+            }
         }
 
         foreach (var line in lines)

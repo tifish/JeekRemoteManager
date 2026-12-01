@@ -1173,8 +1173,15 @@ internal static class SshMfaDialog
             Classes = { "accent" },
         };
         var cancel = new Button { Content = Localizer.Get("DialogCancel"), MinWidth = 88, IsCancel = true };
-        var openQr = new Button { Name = "SshMfaOpenQrButton", Content = Localizer.Get("SshMfaQrOpen") };
-        var pasteQr = new Button { Content = Localizer.Get("SshMfaQrPaste") };
+        var openQr = new Button
+        {
+            Name = "SshMfaOpenQrButton",
+            Content = CreateIconLabel("\uEB9F", Localizer.Get("SshMfaQrOpen"), 12),
+        };
+        var pasteQr = new Button
+        {
+            Content = CreateIconLabel("\uE77F", Localizer.Get("SshMfaQrPaste"), 12),
+        };
         var useKey = new Button { Content = Localizer.Get("SshMfaQrUseKey") };
         var accounts = new ComboBox
         {
@@ -1198,8 +1205,12 @@ internal static class SshMfaDialog
         {
             Name = "SshMfaInputMode",
             HorizontalAlignment = HorizontalAlignment.Stretch,
-            ItemsSource = new[] { Localizer.Get("SshMfaInputAuthentication"),
-                Localizer.Get("SshMfaInputMatchPrompt"), Localizer.Get("SshMfaInputOnShellOpen") },
+            ItemsSource = new[]
+            {
+                Localizer.Get("SshMfaInputAutoOption"),
+                Localizer.Get("SshMfaInputMatchPrompt"),
+                Localizer.Get("SshMfaInputOnShellOpen"),
+            },
             SelectedIndex = Enum.IsDefined(savedMode) ? (int)savedMode : 0,
         };
         var inputPrompt = new TextBox
@@ -1209,21 +1220,124 @@ internal static class SshMfaDialog
             PlaceholderText = Localizer.Get("SshMfaInputPromptPlaceholder"),
             IsVisible = savedMode == SshMfaInputMode.MatchPrompt,
         };
-        inputMode.SelectionChanged += (_, _) =>
-            inputPrompt.IsVisible = inputMode.SelectedIndex == (int)SshMfaInputMode.MatchPrompt;
-        var inputField = new StackPanel
+        var inputHint = new TextBlock
+        {
+            Name = "SshMfaInputHint",
+            Classes = { "hint" },
+            TextWrapping = TextWrapping.Wrap,
+        };
+        var advancedSummary = new TextBlock
+        {
+            Name = "SshMfaAdvancedSummary",
+            Classes = { "hint" },
+            MaxWidth = 220,
+            TextWrapping = TextWrapping.NoWrap,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Right,
+        };
+        var advancedChevron = CreateIcon("\uE76C", 10);
+        advancedChevron[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("TextMutedBrush");
+
+        SshMfaInputMode CurrentMode() =>
+            inputMode.SelectedIndex < 0 ? SshMfaInputMode.SshAuthentication : (SshMfaInputMode)inputMode.SelectedIndex;
+
+        void UpdateInputModeUi()
+        {
+            var mode = CurrentMode();
+            inputPrompt.IsVisible = mode == SshMfaInputMode.MatchPrompt;
+            inputHint.Text = mode switch
+            {
+                SshMfaInputMode.MatchPrompt => Localizer.Get("SshMfaInputMatchPromptHint"),
+                SshMfaInputMode.OnShellOpen => Localizer.Get("SshMfaInputOnShellOpenHint"),
+                _ => Localizer.Get("SshMfaInputAutoHint"),
+            };
+            var promptPreview = inputPrompt.Text?.Trim() ?? "";
+            advancedSummary.Text = mode switch
+            {
+                SshMfaInputMode.MatchPrompt when promptPreview.Length > 0 =>
+                    string.Format(Localizer.Get("SshMfaInputMatchPromptSummary"), promptPreview),
+                SshMfaInputMode.MatchPrompt => Localizer.Get("SshMfaInputMatchPrompt"),
+                SshMfaInputMode.OnShellOpen => Localizer.Get("SshMfaInputOnShellOpen"),
+                _ => Localizer.Get("SshMfaInputAuthentication"),
+            };
+        }
+
+        inputMode.SelectionChanged += (_, _) => UpdateInputModeUi();
+        inputPrompt.TextChanged += (_, _) => UpdateInputModeUi();
+        UpdateInputModeUi();
+
+        var advancedExpanded = savedMode != SshMfaInputMode.SshAuthentication;
+        var advancedSection = new Border
+        {
+            Name = "SshMfaAdvancedSection",
+            Classes = { "form-card" },
+            Padding = new Thickness(12),
+            IsVisible = advancedExpanded,
+            Child = new StackPanel
+            {
+                Spacing = 8,
+                Children =
+                {
+                    new TextBlock { Text = Localizer.Get("SshMfaInputMode"), Classes = { "label" } },
+                    inputMode,
+                    inputPrompt,
+                    inputHint,
+                },
+            },
+        };
+        var advancedHeaderGrid = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
+            ColumnSpacing = 8,
+        };
+        var advancedTitle = new TextBlock
+        {
+            Text = Localizer.Get("SshMfaAdvancedOptions"),
+            FontSize = 12.5,
+            FontWeight = FontWeight.Medium,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        Grid.SetColumn(advancedChevron, 0);
+        Grid.SetColumn(advancedTitle, 1);
+        Grid.SetColumn(advancedSummary, 2);
+        advancedHeaderGrid.Children.Add(advancedChevron);
+        advancedHeaderGrid.Children.Add(advancedTitle);
+        advancedHeaderGrid.Children.Add(advancedSummary);
+
+        var advancedToggle = new Button
+        {
+            Name = "SshMfaAdvancedToggle",
+            Classes = { "toolbar" },
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Padding = new Thickness(8, 4),
+            Content = advancedHeaderGrid,
+        };
+
+        void SetAdvancedExpanded(bool expanded)
+        {
+            advancedExpanded = expanded;
+            advancedSection.IsVisible = expanded;
+            advancedChevron.Text = expanded ? "\uE70D" : "\uE76C";
+        }
+
+        SetAdvancedExpanded(advancedExpanded);
+        advancedToggle.Click += (_, _) => SetAdvancedExpanded(!advancedExpanded);
+
+        var advancedField = new StackPanel
         {
             Spacing = 6,
-            Children =
-            {
-                new TextBlock { Text = Localizer.Get("SshMfaInputMode"), Classes = { "label" } },
-                inputMode, inputPrompt,
-            },
+            Children = { advancedToggle, advancedSection },
         };
         var manual = new StackPanel
         {
             Spacing = 6,
-            Children = { new TextBlock { Text = Localizer.Get("SshMfaHint"), Classes = { "hint" }, TextWrapping = TextWrapping.Wrap }, seed },
+            Children =
+            {
+                new TextBlock { Text = Localizer.Get("SshMfaSecretLabel"), Classes = { "label" } },
+                seed,
+            },
         };
         var accountLabel = new TextBlock { Classes = { "label" } };
         var selection = new StackPanel
@@ -1248,7 +1362,7 @@ internal static class SshMfaDialog
             },
         };
         var dialog = CreateWindow(profile is null ? "SshMfaAdd" : "SshMfaEditTitle",
-            nameField, credentialCard, inputField, error, Buttons(save, cancel));
+            nameField, credentialCard, advancedField, error, Buttons(save, cancel));
 
         IReadOnlyList<SshMfaQrReader.Account> imported = [];
         string[] labels = [];
@@ -1381,10 +1495,11 @@ internal static class SshMfaDialog
             if (!save.IsEnabled)
                 return;
 
-            var mode = inputMode.SelectedIndex < 0 ? SshMfaInputMode.SshAuthentication : (SshMfaInputMode)inputMode.SelectedIndex;
+            var mode = CurrentMode();
             var promptText = mode == SshMfaInputMode.MatchPrompt ? inputPrompt.Text?.Trim() ?? "" : "";
             if (mode == SshMfaInputMode.MatchPrompt && promptText.Length == 0)
             {
+                SetAdvancedExpanded(true);
                 ShowError(error, "SshMfaInputPromptRequired");
                 inputPrompt.Focus();
                 return;

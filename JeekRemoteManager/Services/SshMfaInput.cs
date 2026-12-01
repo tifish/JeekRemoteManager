@@ -14,18 +14,40 @@ internal enum SshMfaInputMode
 internal sealed record SshMfaInput(SshMfaInputMode Mode = SshMfaInputMode.SshAuthentication, string Prompt = "")
 {
     internal bool MatchesPrompt(string? text) =>
-        Mode == SshMfaInputMode.MatchPrompt && !string.IsNullOrWhiteSpace(Prompt)
-        && (text ?? "").Contains(Prompt, StringComparison.OrdinalIgnoreCase);
+        Mode switch
+        {
+            SshMfaInputMode.MatchPrompt => !string.IsNullOrWhiteSpace(Prompt)
+                && (text ?? "").Contains(Prompt, StringComparison.OrdinalIgnoreCase),
+            SshMfaInputMode.SshAuthentication => SshConnectionFactory.IsDefaultTotpPrompt(text ?? ""),
+            _ => false,
+        };
 
     internal bool MatchesShellOutput(string output)
     {
-        if (Mode != SshMfaInputMode.MatchPrompt || string.IsNullOrWhiteSpace(Prompt))
+        if (Mode == SshMfaInputMode.OnShellOpen)
             return false;
 
         var text = LoginMenuSelection.CleanPtyText(output).AsSpan().TrimEnd();
-        var lastLine = text[(text.LastIndexOf('\n') + 1)..];
-        return lastLine.Contains(Prompt, StringComparison.OrdinalIgnoreCase);
+        if (text.IsEmpty)
+            return false;
+
+        var lastLine = text[(text.LastIndexOf('\n') + 1)..].Trim();
+        if (lastLine.IsEmpty)
+            return false;
+
+        return Mode switch
+        {
+            SshMfaInputMode.MatchPrompt => !string.IsNullOrWhiteSpace(Prompt)
+                && lastLine.Contains(Prompt, StringComparison.OrdinalIgnoreCase),
+            SshMfaInputMode.SshAuthentication => IsTerminalPromptEnding(lastLine[^1])
+                && SshConnectionFactory.IsDefaultTotpPrompt(lastLine.ToString()),
+            _ => false,
+        };
     }
+
+    // Require prompt punctuation in automatic terminal detection so MOTD lines or hostnames
+    // such as "root@2fa-host:~#" never trigger an unsolicited TOTP submission.
+    private static bool IsTerminalPromptEnding(char ch) => ch is ':' or '：' or '?' or '？';
 }
 
 /// <summary>The selected profile and MFA state for one fresh target connection.</summary>

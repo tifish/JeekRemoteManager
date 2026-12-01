@@ -67,8 +67,38 @@ internal static partial class DebugMcpServer
             return ready();
         }
 
+        var auto = new SshMfaInput();
         var match = new SshMfaInput(SshMfaInputMode.MatchPrompt, "2nd Password:");
         var immediate = new SshMfaInput(SshMfaInputMode.OnShellOpen);
+        await ProbeAsync(auto, "#input\n#select fixture-host", async (view, channel) =>
+        {
+            await WaitForAsync(() => view.IsLoginManualInputPending);
+            channel.Feed("\u001b[31m2nd Pa");
+            await Task.Delay(150);
+            var waitedForFullPrompt = channel.Writes.IsEmpty;
+            channel.Feed("ssword:\u001b[0m");
+            checks["defaultModeMatches2ndPasswordInShell"] = waitedForFullPrompt
+                && await WaitForAsync(() => view.LoginSequenceState == "ready")
+                && channel.Writes.Count(MfaProbeChannel.IsTotp) == 1
+                && channel.Writes.Contains("1\r");
+        });
+
+        await ProbeAsync(auto, "", async (view, channel) =>
+        {
+            channel.Feed("2nd Password:");
+            checks["defaultModeMatches2ndPasswordWithNoLoginCommands"] =
+                await WaitForAsync(() => view.LoginSequenceState == "ready")
+                && channel.Writes.TryPeek(out var input) && MfaProbeChannel.IsTotp(input);
+        });
+
+        await ProbeAsync(auto, "", async (view, channel) =>
+        {
+            channel.Feed("Welcome to 2fa-gateway\r\nroot@2fa-gateway:~# ");
+            checks["defaultModeNormalShellSettlesWithoutSendingCode"] =
+                await WaitForAsync(() => view.LoginSequenceState == "ready")
+                && channel.Writes.IsEmpty;
+        });
+
         await ProbeAsync(match, "#input\n#select fixture-host\n#input\nfinish", async (view, channel) =>
         {
             await WaitForAsync(() => view.IsLoginManualInputPending);

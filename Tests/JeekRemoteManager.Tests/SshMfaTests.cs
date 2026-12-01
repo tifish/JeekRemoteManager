@@ -92,6 +92,37 @@ public sealed class SshMfaTests
         Assert.Equal(matches, new SshMfaInput(SshMfaInputMode.MatchPrompt, "2nd Password:").MatchesShellOutput(output));
 
     [Theory]
+    [InlineData("2nd Password:")]
+    [InlineData("2ND PASSWORD: ")]
+    [InlineData("Second password:")]
+    [InlineData("请输入动态口令：")]
+    [InlineData("二次密码:")]
+    [InlineData("MFA:")]
+    [InlineData("2FA code:")]
+    public void Default_mode_recognizes_common_totp_prompts_in_ssh_authentication(string prompt) =>
+        Assert.Equal(["password-fixture", "012345"], Fill(new(), () => "012345", "",
+            ("Password:", false), (prompt, false)));
+
+    [Theory]
+    [InlineData("\u001b[31m2nd Password:\u001b[0m", true)]
+    [InlineData("user@bastion's 2nd Password: ", true)]
+    [InlineData("Verification code:", true)]
+    [InlineData("请输入动态口令：", true)]
+    [InlineData("请输入二次验证码:", true)]
+    [InlineData("MFA code?", true)]
+    [InlineData("2nd Password:\r\nWelcome!", false)]
+    [InlineData("Password:", false)]
+    [InlineData("[sudo] password for user:", false)]
+    [InlineData("root@2fa-gateway:~# ", false)]
+    [InlineData("user@mfa-host:~$ ", false)]
+    [InlineData("MFA is enabled on this server.", false)]
+    [InlineData("SMS verification code:", false)]
+    [InlineData("Duo one-time password:", false)]
+    [InlineData("1. 2fa-server", false)]
+    public void Default_mode_matches_common_terminal_prompts_without_false_positives(string output, bool matches) =>
+        Assert.Equal(matches, new SshMfaInput().MatchesShellOutput(output));
+
+    [Theory]
     [InlineData("OTP code:", true, "")]
     [InlineData("Passcode:", false, "")]
     [InlineData("Enter response:", false, "")]

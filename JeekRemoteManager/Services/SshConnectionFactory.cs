@@ -363,12 +363,24 @@ public static class SshConnectionFactory
         "verification code",
         "verify code",
         "security code",
+        "2nd password",
+        "second password",
         "验证码",
         "驗證碼",
         "动态口令",
         "動態口令",
         "动态码",
         "動態碼",
+        "动态密码",
+        "動態密碼",
+        "二次密码",
+        "二次密碼",
+        "二次验证",
+        "二次驗證",
+        "两步验证",
+        "兩步驗證",
+        "双因素",
+        "雙因素",
         "確認コード",           // Japanese
         "ワンタイム",
         "인증 코드",            // Korean
@@ -383,7 +395,7 @@ public static class SshConnectionFactory
     ];
 
     private static readonly Regex TotpWording = new(
-        @"\b(?:(?:totp|otp)(?:[\s_-]*code)?|authenticator|mfa[\s_-]+(?:(?:auth(?:entication)?|verification)[\s_-]+)?code|one[- ]?time\s+(?:code|password|passcode))\b",
+        @"\b(?:(?:totp|otp|2fa|mfa)(?:[\s_-]*(?:(?:auth(?:entication)?|verification)[\s_-]+)?(?:code|password|token))?|authenticator|two[- ]?factor(?:[\s_-]+(?:code|password|auth(?:entication)?))?|one[- ]?time[\s_-]+(?:code|password|passcode))\b",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     private static readonly Regex OtherFactorWording = new(
@@ -402,6 +414,14 @@ public static class SshConnectionFactory
     private static bool LooksLikeTotpPrompt(string request) =>
         TotpWording.IsMatch(request) || TotpPromptKeywords.Any(keyword =>
             request.Contains(keyword, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// Whether <paramref name="request"/> reads like a standard TOTP prompt (and not another
+    /// second factor such as SMS, email, Duo push, or recovery codes). Shared by SSH
+    /// keyboard-interactive authentication and default terminal prompt detection.
+    /// </summary>
+    internal static bool IsDefaultTotpPrompt(string request) =>
+        LooksLikeTotpPrompt(request) && !OtherFactorWording.IsMatch(request);
 
     private static bool LooksLikeSecondFactorPrompt(string request) =>
         LooksLikeTotpPrompt(request) || OtherFactorWording.IsMatch(request)

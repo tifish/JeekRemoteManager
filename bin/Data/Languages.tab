@@ -115,12 +115,18 @@ SshMfaNoMatches	No profiles match your search.	没有匹配的二次验证配置
 SshMfaSummary	{0} profile(s) · Double-click an entry to copy	共 {0} 个配置 · 双击条目可快速复制
 SshMfaSummaryFiltered	Showing {0} of {1} profiles	已显示 {0} / {1} 个配置
 SshMfaInputMode	When to enter the code	验证码输入时机
-SshMfaInputAuthentication	Standard SSH authentication prompt	标准 SSH 认证提示
-SshMfaInputMatchPrompt	When prompt text matches	匹配指定提示文本时
+SshMfaInputAuthentication	Auto-detect prompts	自动识别提示
+SshMfaInputAutoOption	Auto-detect common prompts (Recommended)	自动识别常见提示（推荐）
+SshMfaInputMatchPrompt	Match custom prompt text	匹配自定义提示文本
 SshMfaInputMatchPromptSummary	Match prompt: {0}	匹配提示：{0}
-SshMfaInputOnShellOpen	As soon as the SSH terminal opens	SSH 终端打开后立即输入
+SshMfaInputOnShellOpen	Send immediately on terminal open	SSH 终端打开后立即输入
+SshMfaInputAutoHint	Automatically fills common TOTP prompts during SSH authentication and in the terminal (such as Verification code, 2nd Password, OTP, 验证码, or 动态口令).	自动识别 SSH 认证和终端中的常见验证码提示（如 Verification code、2nd Password、OTP、验证码、动态口令）。
+SshMfaInputMatchPromptHint	Fills the code when an SSH auth prompt or the last terminal line contains this text (case-insensitive).	当 SSH 认证提示或终端最后一行包含该文本（不区分大小写）时自动填入。
+SshMfaInputOnShellOpenHint	Sends the code and Enter as soon as a new SSH terminal opens, without waiting for prompt text.	新连接打开 SSH 终端后直接发送验证码和回车，不等待提示文本。
 SshMfaInputPromptPlaceholder	Prompt text, e.g. 2nd Password:	提示文本，例如 2nd Password:
 SshMfaInputPromptRequired	Enter the prompt text that should trigger the code.	请输入触发验证码输入的提示文本。
+SshMfaAdvancedOptions	Advanced options	高级设置
+SshMfaSecretLabel	Setup key	设置密钥
 SshMfaWaitingForFreshCode	Code already sent. Waiting for the next code…	本期验证码已提交，正在等待下一期验证码…
 SshMfaNone	None (enter codes manually)	无（手动输入验证码）
 SshMfaMissing	Profile unavailable (enter codes manually)	配置不可用（手动输入验证码）
