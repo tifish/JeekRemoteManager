@@ -11,7 +11,7 @@ namespace JeekRemoteManager.Services;
 /// </summary>
 public sealed class SharedSshClient
 {
-    public const int ShellOpenTimeoutSeconds = 10;
+    public const int ShellOpenTimeoutSeconds = 5;
 
     private readonly object _gate = new();
     private readonly SemaphoreSlim _shellOpenGate = new(1, 1);

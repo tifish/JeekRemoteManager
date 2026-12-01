@@ -857,6 +857,33 @@ internal static partial class DebugMcpServer
                               "opening a fresh SSH connection",
                               StringComparison.Ordinal);
 
+        var tempKeyPath = Path.Combine(Path.GetTempPath(), $"jrm-channel-limit-probe-{Guid.NewGuid():N}.pem");
+        int? builtMaxSessions = null;
+        try
+        {
+            using var ecdsa = System.Security.Cryptography.ECDsa.Create(
+                System.Security.Cryptography.ECCurve.NamedCurves.nistP256);
+            File.WriteAllText(tempKeyPath, ecdsa.ExportECPrivateKeyPem());
+            var built = SshConnectionFactory.Build(new Connection
+            {
+                Name = "channel-limit-probe",
+                Host = "probe.invalid",
+                Port = 22,
+                Username = "probe",
+                PrivateKeyPath = tempKeyPath,
+            });
+            builtMaxSessions = built.MaxSessions;
+        }
+        finally
+        {
+            try { File.Delete(tempKeyPath); } catch { /* ignore */ }
+        }
+
+        var maxSessionsRaised = builtMaxSessions == SshConnectionFactory.MaxSessionsPerTransport
+                                && builtMaxSessions >= 100;
+        var shellTimeoutSeconds = SharedSshClient.ShellOpenTimeoutSeconds;
+        var shellTimeoutTightened = shellTimeoutSeconds > 0 && shellTimeoutSeconds <= 5;
+
         var passed = timedOut
                      && lateProbe.IsDisposed
                      && startsUnknownAndAvailable
@@ -869,10 +896,14 @@ internal static partial class DebugMcpServer
                      && visibleWait
                      && boundedQueue
                      && visibleFull
-                     && visibleFallback;
+                     && visibleFallback
+                     && maxSessionsRaised
+                     && shellTimeoutTightened;
         var report =
             $"{(passed ? "PASS" : "FAIL")}: bastion channel-limit handling\n"
             + $"shellOpenTimeoutSeconds={SharedSshClient.ShellOpenTimeoutSeconds}\n"
+            + $"maxSessionsPerTransport={SshConnectionFactory.MaxSessionsPerTransport}\n"
+            + $"connectionInfoMaxSessions={builtMaxSessions?.ToString() ?? "(none)"}\n"
             + $"poolWaitTimeoutSeconds={TerminalView.BastionPoolWaitTimeoutSeconds}\n"
             + $"timeoutObserved={timedOut}\n"
             + $"lateChannelDisposed={lateProbe.IsDisposed}\n"
@@ -887,7 +918,9 @@ internal static partial class DebugMcpServer
             + $"visibleWait={visibleWait}\n"
             + $"boundedQueue={boundedQueue}\n"
             + $"visibleFull={visibleFull}\n"
-            + $"visibleFallback={visibleFallback}";
+            + $"visibleFallback={visibleFallback}\n"
+            + $"maxSessionsRaised={maxSessionsRaised}\n"
+            + $"shellTimeoutTightened={shellTimeoutTightened}";
         return ToolText(report, isError: !passed);
     }
 

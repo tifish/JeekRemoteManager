@@ -476,10 +476,10 @@ try
           && sharedSshClientCode.Contains(
               "ShellChannelCapacityTracker",
               StringComparison.Ordinal)
-          && sharedSshClientCode.Contains(
-              "ShellOpenTimeoutSeconds = 10",
-              StringComparison.Ordinal),
-          "Bastion pool retains multiple transports and skips known full channel sets");
+          && SharedSshClient.ShellOpenTimeoutSeconds > 0
+          && SharedSshClient.ShellOpenTimeoutSeconds <= 5
+          && SshConnectionFactory.MaxSessionsPerTransport >= 100,
+          "Bastion pool retains multiple transports, raises client session cap, and bounds shell-open waits");
     Check(!bastionPoolCode.Contains("Timer", StringComparison.Ordinal)
           && bastionPoolCode.Contains("ReferenceReleased +=", StringComparison.Ordinal)
           && terminalViewCode.Contains("HoldPooledTransportForReconnect();", StringComparison.Ordinal),

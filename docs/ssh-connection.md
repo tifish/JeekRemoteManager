@@ -136,7 +136,9 @@ SSH 在一条已认证连接上多路复用多个 session channel。所以"复�
 
 ### 通道容量学习
 
-堡垒机常有"每连接最多 N 条通道"的限制，而 SSH.NET 的同步开通道调用在撞到限制时会**无限期等待**。所以 `CreateShellStreamAsync` 带硬超时，并且超时后完成的通道会被立即释放而不是泄漏。
+`SshConnectionFactory.Build` 把 SSH.NET 的 `ConnectionInfo.MaxSessions` 调高到安全的上限（`MaxSessionsPerTransport = 100`），避免客户端默认 10 条的本地信号量把允许更多会话的服务器提前卡死。真实的单连接上限交给服务端与动态探测共同决定。
+
+堡垒机常有"每连接最多 N 条通道"的限制，而 SSH.NET 的同步开通道调用在撞到限制时会**无限期等待**。所以 `CreateShellStreamAsync` 带 5 秒硬超时（`ShellOpenTimeoutSeconds = 5`），并且超时后完成的通道会被立即释放而不是泄漏。
 
 `ShellChannelCapacityTracker` 记录学到的上限，但对两种信号的处理不同：
 

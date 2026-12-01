@@ -25,6 +25,14 @@ namespace JeekRemoteManager.Services;
 /// </summary>
 public static class SshConnectionFactory
 {
+    /// <summary>
+    /// Client-side session channel ceiling passed to SSH.NET's <see cref="ConnectionInfo.MaxSessions"/>.
+    /// SSH.NET defaults to 10 and blocks locally once that semaphore is full, which would cap
+    /// multiplexing below a server configured for more sessions. Raising it to a safe upper bound
+    /// lets <see cref="SharedSshClient"/> learn the server's actual limit dynamically.
+    /// </summary>
+    public const int MaxSessionsPerTransport = 100;
+
     private static readonly ILogger Log = LogManager.CreateLogger(nameof(SshConnectionFactory));
 
     /// <summary>One keyboard-interactive prompt the stored password cannot fill.</summary>
@@ -150,7 +158,10 @@ public static class SshConnectionFactory
         };
         methods.Add(keyboard);
 
-        return new ConnectionInfo(dialHost ?? host, dialPort ?? port, user, methods.ToArray());
+        return new ConnectionInfo(dialHost ?? host, dialPort ?? port, user, methods.ToArray())
+        {
+            MaxSessions = MaxSessionsPerTransport,
+        };
     }
 
     /// <summary>
