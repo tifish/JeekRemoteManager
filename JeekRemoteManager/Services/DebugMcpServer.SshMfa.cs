@@ -92,7 +92,8 @@ internal static partial class DebugMcpServer
                 var manager = state.Window.OwnedWindows.Single();
                 Click(manager, "SshMfaAddButton");
                 var editor = manager.OwnedWindows.Single();
-                checks["advancedCollapsedByDefaultForNewProfile"] = !Find<Border>(editor, "SshMfaAdvancedSection").IsVisible;
+                checks["inputModeVisibleDirectly"] = Find<ComboBox>(editor, "SshMfaInputMode").IsVisible
+                    && !string.IsNullOrWhiteSpace(Find<TextBlock>(editor, "SshMfaInputHint").Text);
                 Find<TextBox>(editor, "SshMfaNameBox").Text = "Shared fixture";
                 var seedBox = Find<TextBox>(editor, "SshMfaSeedBox");
                 seedBox.Text = "123456";
@@ -137,9 +138,6 @@ internal static partial class DebugMcpServer
                 ClickRowButton(manager, profileId, SshMfaDialog.RowEditButtonElementName);
                 var editor = manager.OwnedWindows.Single();
                 checks["savedSeedIsNotPrefilled"] = string.IsNullOrEmpty(Find<TextBox>(editor, "SshMfaSeedBox").Text);
-                checks["advancedCollapsedByDefaultForAutoProfile"] = !Find<Border>(editor, "SshMfaAdvancedSection").IsVisible;
-                Click(editor, "SshMfaAdvancedToggle");
-                checks["advancedToggleExpandsSection"] = Find<Border>(editor, "SshMfaAdvancedSection").IsVisible;
                 Find<TextBox>(editor, "SshMfaNameBox").Text = "Renamed fixture";
                 Find<ComboBox>(editor, "SshMfaInputMode").SelectedIndex = (int)SshMfaInputMode.MatchPrompt;
                 Click(editor, "SshMfaSaveButton");
@@ -157,7 +155,6 @@ internal static partial class DebugMcpServer
                 ClickRowButton(manager, profileId, SshMfaDialog.RowEditButtonElementName);
                 var editor = manager.OwnedWindows.Single();
                 checks["editButtonOpensTheSelectedProfile"] = Find<TextBox>(editor, "SshMfaNameBox").Text == "Renamed fixture";
-                checks["customTriggerAutoExpandsAdvancedSection"] = Find<Border>(editor, "SshMfaAdvancedSection").IsVisible;
                 checks["customTriggerReloads"] = Find<ComboBox>(editor, "SshMfaInputMode").SelectedIndex
                     == (int)SshMfaInputMode.MatchPrompt && Find<TextBox>(editor, "SshMfaInputPrompt").Text == "2nd Password:";
                 Find<ComboBox>(editor, "SshMfaInputMode").SelectedIndex = (int)SshMfaInputMode.OnShellOpen;

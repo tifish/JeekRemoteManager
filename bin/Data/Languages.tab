@@ -125,7 +125,6 @@ SshMfaInputMatchPromptHint	Fills the code when an SSH auth prompt or the last te
 SshMfaInputOnShellOpenHint	Sends the code and Enter as soon as a new SSH terminal opens, without waiting for prompt text.	新连接打开 SSH 终端后直接发送验证码和回车，不等待提示文本。
 SshMfaInputPromptPlaceholder	Prompt text, e.g. 2nd Password:	提示文本，例如 2nd Password:
 SshMfaInputPromptRequired	Enter the prompt text that should trigger the code.	请输入触发验证码输入的提示文本。
-SshMfaAdvancedOptions	Advanced options	高级设置
 SshMfaSecretLabel	Setup key	设置密钥
 SshMfaWaitingForFreshCode	Code already sent. Waiting for the next code…	本期验证码已提交，正在等待下一期验证码…
 SshMfaNone	None (enter codes manually)	无（手动输入验证码）
