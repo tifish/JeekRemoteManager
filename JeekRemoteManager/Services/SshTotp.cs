@@ -26,6 +26,13 @@ internal sealed class SshTotp(byte[] key, string algorithm, int digits, int peri
             return credential.GenerateTimedCode((clock ?? TimeProvider.System).GetUtcNow());
     }
 
+    internal static string FormatDisplayCode(string code) => code.Length switch
+    {
+        6 => string.Concat(code.AsSpan(0, 3), " ", code.AsSpan(3, 3)),
+        8 => string.Concat(code.AsSpan(0, 4), " ", code.AsSpan(4, 4)),
+        _ => code,
+    };
+
     public static bool TryParse(string input, [NotNullWhen(true)] out SshTotp? credential)
     {
         credential = null;

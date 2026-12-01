@@ -108,7 +108,7 @@ public static class DebugMcpContract
             "Opens shared SSH TOTP profiles from the standalone connection panel button, then exercises creation, use by two connections, editing, rename, and confirmed removal. An optional loopback fixture port verifies real keyboard-interactive authentication with test credentials.",
             new() { ["loopback_port"] = Prop("integer", "Port of a local SSH MFA test fixture.") }),
         Tool("ssh_mfa_code_check",
-            "Checks current TOTP display, expiry refresh, the copy button, and double-click to copy in an isolated MFA dialog with synthetic profiles and a test clipboard. Returns checks without codes.",
+            "Checks per-entry grouped TOTP display, independent countdown periods, per-row copy and edit buttons, double-click to copy, search filtering, close cleanup, and visual tree redaction in an isolated MFA dialog with synthetic profiles and a test clipboard. Returns checks without codes.",
             new()),
         Tool("ssh_mfa_input_check",
             "Uses isolated terminal channels to verify immediate TOTP, literal prompt matching, the first #input, later manual input, and recovery from a failed write. An optional loopback SSH fixture checks a prompt sent before the shell request completes.",

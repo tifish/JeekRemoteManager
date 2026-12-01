@@ -50,6 +50,16 @@ internal static partial class DebugMcpServer
             window.GetVisualDescendants().OfType<T>().Single(control => control.Name == name);
         static void Click(Window window, string name) =>
             Find<Button>(window, name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static void ClickRowButton(Window manager, Guid id, string buttonName)
+        {
+            manager.UpdateLayout();
+            var list = Find<ListBox>(manager, "SshMfaProfileList");
+            var row = list.GetVisualDescendants().OfType<ListBoxItem>()
+                .Single(item => item.DataContext is SshMfaDialog.MfaProfileEntry entry && entry.Id == id);
+            row.GetVisualDescendants().OfType<Button>()
+                .Single(button => button.Name == buttonName)
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        }
         Task<bool> SettleUiAsync() => Dispatcher.UIThread.InvokeAsync(() => true, DispatcherPriority.Background).GetTask();
 
         bool OpenFromConnectionPanel()
@@ -123,9 +133,7 @@ internal static partial class DebugMcpServer
                 checks["connectionPanelButtonKeepsSelection"] =
                     OpenFromConnectionPanel() && ReferenceEquals(state.Vm.SelectedNode, selectedNode);
                 var manager = state.Window.OwnedWindows.Single();
-                var list = Find<ListBox>(manager, "SshMfaProfileList");
-                list.SelectedItem = list.Items.OfType<SshMfaProfileChoice>().Single();
-                Click(manager, "SshMfaEditButton");
+                ClickRowButton(manager, profileId, SshMfaDialog.RowEditButtonElementName);
                 var editor = manager.OwnedWindows.Single();
                 checks["savedSeedIsNotPrefilled"] = string.IsNullOrEmpty(Find<TextBox>(editor, "SshMfaSeedBox").Text);
                 Find<TextBox>(editor, "SshMfaNameBox").Text = "Renamed fixture";
@@ -142,7 +150,7 @@ internal static partial class DebugMcpServer
             await OnUiAsync(() =>
             {
                 var manager = state.Window.OwnedWindows.Single();
-                Click(manager, "SshMfaEditButton");
+                ClickRowButton(manager, profileId, SshMfaDialog.RowEditButtonElementName);
                 var editor = manager.OwnedWindows.Single();
                 checks["editButtonOpensTheSelectedProfile"] = Find<TextBox>(editor, "SshMfaNameBox").Text == "Renamed fixture";
                 checks["customTriggerReloads"] = Find<ComboBox>(editor, "SshMfaInputMode").SelectedIndex
@@ -189,9 +197,7 @@ internal static partial class DebugMcpServer
             {
                 Click(state.Window, "SshMfaManageButton");
                 var manager = state.Window.OwnedWindows.Single();
-                var list = Find<ListBox>(manager, "SshMfaProfileList");
-                list.SelectedItem = list.Items.OfType<SshMfaProfileChoice>().Single();
-                Click(manager, "SshMfaRemoveButton");
+                ClickRowButton(manager, profileId, SshMfaDialog.RowRemoveButtonElementName);
                 Click(manager.OwnedWindows.Single(), "ConfirmYesButton");
                 return true;
             });

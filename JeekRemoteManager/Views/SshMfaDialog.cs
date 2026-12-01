@@ -1,10 +1,14 @@
+using System.ComponentModel;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
+using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
@@ -19,178 +23,473 @@ namespace JeekRemoteManager.Views;
 internal static class SshMfaDialog
 {
     internal const string CurrentCodeElementName = "SshMfaCurrentCode";
+    internal const string RowNameElementName = "SshMfaRowName";
+    internal const string RowSubtitleElementName = "SshMfaRowSubtitle";
+    internal const string RowFeedbackElementName = "SshMfaRowFeedback";
+    internal const string RowRemainingElementName = "SshMfaRowRemaining";
+    internal const string RowCountdownRingElementName = "SshMfaRowCountdownRing";
+    internal const string RowCopyButtonElementName = "SshMfaRowCopyButton";
+    internal const string RowEditButtonElementName = "SshMfaRowEditButton";
+    internal const string RowRemoveButtonElementName = "SshMfaRowRemoveButton";
+
+    private const long FeedbackDurationMs = 2_500;
+
+    internal sealed class MfaProfileEntry : INotifyPropertyChanged
+    {
+        private string _displayCode = "—";
+        private string _remainingText = "";
+        private double _progress;
+        private bool _isAvailable;
+        private bool _isExpiringSoon;
+        private bool _isCopying;
+        private string? _feedbackText;
+        private bool _isFeedbackError;
+
+        internal MfaProfileEntry(SshMfaProfileStore.Profile profile)
+        {
+            Id = profile.Id;
+            Name = profile.Name;
+            Choice = new SshMfaProfileChoice(profile.Id, profile.Name);
+            InputSummary = FormatInputSummary(profile.Input);
+            SearchCorpus = string.IsNullOrWhiteSpace(profile.Input?.Prompt)
+                ? profile.Name
+                : $"{profile.Name}\n{profile.Input.Prompt}";
+        }
+
+        public event PropertyChangedEventHandler? PropertyChanged;
+
+        internal Guid Id { get; }
+        internal string Name { get; }
+        internal SshMfaProfileChoice Choice { get; }
+        internal string InputSummary { get; }
+        internal string SearchCorpus { get; }
+        internal (long ValidFrom, long ExpiresAt)? DisplayedWindow { get; private set; }
+        internal long? LastShownRemainingSeconds { get; private set; }
+        internal long? FeedbackClearAtTickMs { get; private set; }
+
+        internal string DisplayCode
+        {
+            get => _displayCode;
+            private set => SetField(ref _displayCode, value);
+        }
+
+        internal string RemainingText
+        {
+            get => _remainingText;
+            private set => SetField(ref _remainingText, value);
+        }
+
+        internal double Progress
+        {
+            get => _progress;
+            private set => SetField(ref _progress, value);
+        }
+
+        internal bool IsAvailable
+        {
+            get => _isAvailable;
+            private set
+            {
+                if (SetField(ref _isAvailable, value))
+                    OnPropertyChanged(nameof(CanCopy));
+            }
+        }
+
+        internal bool IsExpiringSoon
+        {
+            get => _isExpiringSoon;
+            private set => SetField(ref _isExpiringSoon, value);
+        }
+
+        internal bool IsCopying
+        {
+            get => _isCopying;
+            set
+            {
+                if (SetField(ref _isCopying, value))
+                    OnPropertyChanged(nameof(CanCopy));
+            }
+        }
+
+        internal bool CanCopy => _isAvailable && !_isCopying;
+
+        internal string? FeedbackText
+        {
+            get => _feedbackText;
+            private set
+            {
+                if (SetField(ref _feedbackText, value))
+                {
+                    OnPropertyChanged(nameof(HasFeedback));
+                    OnPropertyChanged(nameof(JustCopied));
+                }
+            }
+        }
+
+        internal bool IsFeedbackError
+        {
+            get => _isFeedbackError;
+            private set
+            {
+                if (SetField(ref _isFeedbackError, value))
+                    OnPropertyChanged(nameof(JustCopied));
+            }
+        }
+
+        internal bool HasFeedback => !string.IsNullOrEmpty(_feedbackText);
+        internal bool JustCopied => HasFeedback && !_isFeedbackError;
+
+        internal void ApplyCode(SshTotp.TimedCode? code, DateTimeOffset now)
+        {
+            DisplayedWindow = code is null ? null : (code.ValidFrom, code.ExpiresAt);
+            LastShownRemainingSeconds = null;
+            if (code is null)
+            {
+                DisplayCode = "—";
+                RemainingText = Localizer.Get("SshMfaCodeUnavailable");
+                Progress = 0;
+                IsAvailable = false;
+                IsExpiringSoon = false;
+                return;
+            }
+
+            DisplayCode = SshTotp.FormatDisplayCode(code.Value);
+            IsAvailable = true;
+            UpdateCountdown(now);
+        }
+
+        internal void UpdateCountdown(DateTimeOffset now)
+        {
+            if (DisplayedWindow is not { } window)
+                return;
+
+            var period = Math.Max(1L, window.ExpiresAt - window.ValidFrom);
+            var remainingSeconds = Math.Max(0L, window.ExpiresAt - now.ToUnixTimeSeconds());
+            if (LastShownRemainingSeconds != remainingSeconds)
+            {
+                LastShownRemainingSeconds = remainingSeconds;
+                RemainingText = string.Format(Localizer.Get("SshMfaCodeRemaining"), remainingSeconds);
+            }
+
+            var remainingMs = window.ExpiresAt * 1000.0 - now.ToUnixTimeMilliseconds();
+            Progress = Math.Clamp(remainingMs / (period * 1000.0), 0.0, 1.0);
+            var warningThreshold = Math.Min(5L, Math.Max(1L, period / 4));
+            IsExpiringSoon = remainingSeconds <= warningThreshold;
+        }
+
+        internal void ShowFeedback(string localizationKey, bool isError)
+        {
+            IsFeedbackError = isError;
+            FeedbackText = Localizer.Get(localizationKey);
+            FeedbackClearAtTickMs = Environment.TickCount64 + FeedbackDurationMs;
+        }
+
+        internal void ClearFeedback()
+        {
+            FeedbackClearAtTickMs = null;
+            IsFeedbackError = false;
+            FeedbackText = null;
+        }
+
+        internal void ExpireFeedbackIfDue(long nowTickMs)
+        {
+            if (FeedbackClearAtTickMs is { } clearAt && nowTickMs >= clearAt)
+                ClearFeedback();
+        }
+
+        internal void ClearCode()
+        {
+            DisplayedWindow = null;
+            LastShownRemainingSeconds = null;
+            FeedbackClearAtTickMs = null;
+            DisplayCode = "";
+            RemainingText = "";
+            Progress = 0;
+            IsAvailable = false;
+            IsExpiringSoon = false;
+            IsCopying = false;
+            IsFeedbackError = false;
+            FeedbackText = null;
+        }
+
+        private bool SetField<T>(ref T field, T value, [CallerMemberName] string? propertyName = null)
+        {
+            if (EqualityComparer<T>.Default.Equals(field, value))
+                return false;
+            field = value;
+            OnPropertyChanged(propertyName);
+            return true;
+        }
+
+        private void OnPropertyChanged([CallerMemberName] string? propertyName = null) =>
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+
+        private static string FormatInputSummary(SshMfaInput? input)
+        {
+            var mode = input?.Mode ?? SshMfaInputMode.SshAuthentication;
+            return mode switch
+            {
+                SshMfaInputMode.MatchPrompt when !string.IsNullOrWhiteSpace(input?.Prompt) =>
+                    string.Format(Localizer.Get("SshMfaInputMatchPromptSummary"), input.Prompt.Trim()),
+                SshMfaInputMode.MatchPrompt => Localizer.Get("SshMfaInputMatchPrompt"),
+                SshMfaInputMode.OnShellOpen => Localizer.Get("SshMfaInputOnShellOpen"),
+                _ => Localizer.Get("SshMfaInputAuthentication"),
+            };
+        }
+    }
+
+    private sealed class CountdownRing : Control
+    {
+        public static readonly StyledProperty<double> ProgressProperty =
+            AvaloniaProperty.Register<CountdownRing, double>(nameof(Progress), 1.0);
+        public static readonly StyledProperty<IBrush?> TrackBrushProperty =
+            AvaloniaProperty.Register<CountdownRing, IBrush?>(nameof(TrackBrush));
+        public static readonly StyledProperty<IBrush?> FillBrushProperty =
+            AvaloniaProperty.Register<CountdownRing, IBrush?>(nameof(FillBrush));
+        public static readonly StyledProperty<double> StrokeThicknessProperty =
+            AvaloniaProperty.Register<CountdownRing, double>(nameof(StrokeThickness), 2.0);
+
+        static CountdownRing()
+        {
+            AffectsRender<CountdownRing>(ProgressProperty, TrackBrushProperty, FillBrushProperty, StrokeThicknessProperty);
+        }
+
+        public double Progress
+        {
+            get => GetValue(ProgressProperty);
+            set => SetValue(ProgressProperty, value);
+        }
+
+        public IBrush? TrackBrush
+        {
+            get => GetValue(TrackBrushProperty);
+            set => SetValue(TrackBrushProperty, value);
+        }
+
+        public IBrush? FillBrush
+        {
+            get => GetValue(FillBrushProperty);
+            set => SetValue(FillBrushProperty, value);
+        }
+
+        public double StrokeThickness
+        {
+            get => GetValue(StrokeThicknessProperty);
+            set => SetValue(StrokeThicknessProperty, value);
+        }
+
+        public override void Render(DrawingContext context)
+        {
+            var size = Math.Min(Bounds.Width, Bounds.Height);
+            var stroke = StrokeThickness;
+            if (size <= stroke)
+                return;
+
+            var center = new Point(Bounds.Width / 2.0, Bounds.Height / 2.0);
+            var radius = (size - stroke) / 2.0;
+
+            if (TrackBrush is { } track)
+                context.DrawEllipse(null, new Pen(track, stroke), center, radius, radius);
+
+            var progress = Math.Clamp(Progress, 0.0, 1.0);
+            if (FillBrush is not { } fill || progress <= 0.001)
+                return;
+
+            var pen = new Pen(fill, stroke, lineCap: PenLineCap.Round);
+            if (progress >= 0.999)
+            {
+                context.DrawEllipse(null, pen, center, radius, radius);
+                return;
+            }
+
+            const double startRadians = -Math.PI / 2.0;
+            var sweepDegrees = progress * 360.0;
+            var endRadians = startRadians + progress * Math.PI * 2.0;
+            var startPoint = new Point(center.X, center.Y - radius);
+            var endPoint = new Point(
+                center.X + radius * Math.Cos(endRadians),
+                center.Y + radius * Math.Sin(endRadians));
+
+            var geometry = new StreamGeometry();
+            using (var gc = geometry.Open())
+            {
+                gc.BeginFigure(startPoint, isFilled: false);
+                gc.ArcTo(endPoint, new Size(radius, radius), 0.0, sweepDegrees > 180.0, SweepDirection.Clockwise);
+                gc.EndFigure(isClosed: false);
+            }
+
+            context.DrawGeometry(null, pen, geometry);
+        }
+    }
 
     internal static Task ShowManagerAsync(Window owner, SshMfaProfileStore store,
         Func<Window, string, string, Task<bool>> confirm, TimeProvider? clock = null,
         Func<string, Task>? writeClipboard = null)
     {
         clock ??= TimeProvider.System;
-        var list = new ListBox
+        var allEntries = new List<MfaProfileEntry>();
+        var visibleEntries = new List<MfaProfileEntry>();
+
+        var clearSearch = new Button
         {
-            Name = "SshMfaProfileList",
-            MinHeight = 112,
-            MaxHeight = 296,
-            ItemTemplate = new FuncDataTemplate<SshMfaProfileChoice>((profile, _) =>
-            {
-                var label = new TextBlock { Text = profile?.Name, TextTrimming = TextTrimming.CharacterEllipsis };
-                if (profile?.Name is { Length: > 0 } name)
-                    ToolTip.SetTip(label, name);
-                return label;
-            }),
+            Name = "SshMfaSearchClearButton",
+            Classes = { "toolbar", "field-inline-action" },
+            Margin = new Thickness(0, 0, 4, 0),
+            IsVisible = false,
+            Content = CreateIcon("\uE711", 10),
         };
-        ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
-        var error = CreateError();
-        var add = new Button { Name = "SshMfaAddButton", Content = Localizer.Get("SshMfaAdd"), Classes = { "accent" } };
-        var edit = new Button { Name = "SshMfaEditButton", Content = Localizer.Get("Edit"), IsEnabled = false };
-        var remove = new Button { Name = "SshMfaRemoveButton", Content = Localizer.Get("SshMfaRemove"), IsEnabled = false, Classes = { "danger" } };
-        var close = new Button { Content = Localizer.Get("Close"), MinWidth = 88, IsCancel = true };
-        var codeText = new TextBlock
+        ToolTip.SetTip(clearSearch, Localizer.Get("SshMfaSearchClear"));
+
+        var searchIcon = CreateIcon("\uE721", 12);
+        searchIcon.Margin = new Thickness(8, 0, 0, 0);
+        searchIcon[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("TextMutedBrush");
+
+        var searchBox = new TextBox
         {
-            Name = CurrentCodeElementName,
-            FontFamily = new FontFamily("Cascadia Mono, Consolas, monospace"),
-            FontSize = 24,
-            FontWeight = FontWeight.SemiBold,
-            LetterSpacing = 2.0,
+            Name = "SshMfaSearchBox",
+            PlaceholderText = Localizer.Get("SshMfaSearchPlaceholder"),
+            InnerLeftContent = searchIcon,
+            InnerRightContent = clearSearch,
         };
-        codeText[!TextBlock.ForegroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("AccentBrush");
-        var remaining = new TextBlock { Name = "SshMfaCodeRemaining", Classes = { "hint", "mono" }, TextWrapping = TextWrapping.Wrap };
-        var feedback = new TextBlock { Name = "SshMfaCopyFeedback", Classes = { "hint" }, IsVisible = false };
-        var copy = new Button { Name = "SshMfaCopyCodeButton", Content = Localizer.Get("Copy"), MinWidth = 80, IsEnabled = false };
-        var codePanel = new Grid
+
+        var add = new Button
+        {
+            Name = "SshMfaAddButton",
+            Classes = { "accent" },
+            Content = CreateIconLabel("\uE710", Localizer.Get("SshMfaAdd"), 12),
+        };
+
+        var headerBar = new Grid
         {
             ColumnDefinitions = new ColumnDefinitions("*,Auto"),
-            ColumnSpacing = 12,
-            Children =
-            {
-                new StackPanel
-                {
-                    Spacing = 4,
-                    Children =
-                    {
-                        new TextBlock { Text = Localizer.Get("SshMfaCurrentCode"), Classes = { "label" } },
-                        codeText, remaining, feedback,
-                    },
-                },
-                copy,
-            },
+            ColumnSpacing = 10,
+            Children = { searchBox, add },
         };
-        Grid.SetColumn(copy, 1);
-        copy.VerticalAlignment = VerticalAlignment.Center;
-        var listCard = new Border
+        Grid.SetColumn(add, 1);
+
+        var error = CreateError();
+        var summaryText = new TextBlock
         {
-            Classes = { "panel" },
-            Padding = new Thickness(4),
-            Child = list,
+            Name = "SshMfaSummaryText",
+            Classes = { "hint" },
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis,
         };
-        var codeCard = new Border
+        var close = new Button
         {
-            Classes = { "form-card" },
-            Child = codePanel,
+            Name = "SshMfaCloseButton",
+            Content = Localizer.Get("Close"),
+            MinWidth = 88,
+            IsCancel = true,
         };
+
         var managerFooter = new Grid
         {
             ColumnDefinitions = new ColumnDefinitions("*,Auto"),
             ColumnSpacing = 12,
-            Children =
+            Children = { summaryText, close },
+        };
+        Grid.SetColumn(close, 1);
+
+        var emptyAddButton = new Button
+        {
+            Name = "SshMfaEmptyAddButton",
+            Classes = { "accent" },
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Content = CreateIconLabel("\uE710", Localizer.Get("SshMfaAdd"), 12),
+        };
+        var emptyIcon = CreateIcon("\uE72E", 18);
+        emptyIcon[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("AccentBrush");
+        var emptyState = new Border
+        {
+            Name = "SshMfaEmptyState",
+            Classes = { "form-card" },
+            IsVisible = false,
+            Child = new StackPanel
             {
-                new StackPanel
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                MaxWidth = 360,
+                Spacing = 10,
+                Children =
                 {
-                    Orientation = Orientation.Horizontal,
-                    Spacing = 8,
-                    Children = { add, edit, remove },
+                    new Border
+                    {
+                        Classes = { "icon-tile" },
+                        Width = 44,
+                        Height = 44,
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        Child = emptyIcon,
+                    },
+                    new TextBlock
+                    {
+                        Text = Localizer.Get("SshMfaEmptyTitle"),
+                        Classes = { "section-title" },
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        TextAlignment = TextAlignment.Center,
+                    },
+                    new TextBlock
+                    {
+                        Text = Localizer.Get("SshMfaEmptyHint"),
+                        Classes = { "hint" },
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        TextAlignment = TextAlignment.Center,
+                    },
+                    emptyAddButton,
                 },
             },
         };
-        Grid.SetColumn(close, 1);
-        managerFooter.Children.Add(close);
-        var manager = CreateWindow("SshMfaManagerTitle", listCard, codeCard, error, managerFooter);
 
-        (long ValidFrom, long ExpiresAt)? displayedWindow = null;
-        long? lastShownRemainingSeconds = null;
-        var isCopying = false;
-        Guid? SelectedId() => (list.SelectedItem as SshMfaProfileChoice)?.Id;
-        SshTotp.TimedCode? ReadCode(Guid? id) =>
-            id is { } profileId ? SshTotp.ReadCurrentCode(store.TryGetEncryptedCredential(profileId), clock) : null;
-        void ShowRemaining(long seconds)
+        var resetSearchButton = new Button
         {
-            if (lastShownRemainingSeconds == seconds)
-                return;
-            lastShownRemainingSeconds = seconds;
-            remaining.Text = string.Format(Localizer.Get("SshMfaCodeRemaining"), seconds);
-        }
-
-        void ShowCode(SshTotp.TimedCode? code)
-        {
-            displayedWindow = code is null ? null : (code.ValidFrom, code.ExpiresAt);
-            lastShownRemainingSeconds = null;
-            codeText.Text = code?.Value ?? "—";
-            copy.IsEnabled = code is not null && !isCopying;
-            if (code is not null)
-                ShowRemaining(code.ExpiresAt - clock.GetUtcNow().ToUnixTimeSeconds());
-            else
-                remaining.Text = Localizer.Get(SelectedId().HasValue ? "SshMfaCodeUnavailable" : "SshMfaCodeChooseProfile");
-        }
-
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
-        timer.Tick += (_, _) =>
-        {
-            if (displayedWindow is not { } window)
-                return;
-            var now = clock.GetUtcNow().ToUnixTimeSeconds();
-            if (now < window.ValidFrom || now >= window.ExpiresAt)
-            {
-                feedback.IsVisible = false;
-                ShowCode(ReadCode(SelectedId()));
-            }
-            else
-                ShowRemaining(window.ExpiresAt - now);
+            Name = "SshMfaNoMatchesClearButton",
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Content = Localizer.Get("SshMfaSearchClear"),
         };
-        manager.Opened += (_, _) => timer.Start();
-        manager.Closed += (_, _) =>
+        var noMatchesState = new Border
         {
-            timer.Stop();
-            displayedWindow = null;
-            codeText.Text = "";
+            Name = "SshMfaNoMatchesState",
+            Classes = { "form-card" },
+            IsVisible = false,
+            Child = new StackPanel
+            {
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Spacing = 10,
+                Children =
+                {
+                    new TextBlock
+                    {
+                        Text = Localizer.Get("SshMfaNoMatches"),
+                        Classes = { "hint" },
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        TextAlignment = TextAlignment.Center,
+                    },
+                    resetSearchButton,
+                },
+            },
         };
 
-        void Reload(Guid? selectedId = null)
-        {
-            try
-            {
-                var profiles = store.List();
-                list.ItemsSource = profiles;
-                list.SelectedItem = selectedId is null && profiles.Count == 1
-                    ? profiles[0]
-                    : profiles.FirstOrDefault(profile => profile.Id == selectedId);
-                error.IsVisible = false;
-                add.IsEnabled = true;
-            }
-            catch (Exception ex) when (IsStoreError(ex))
-            {
-                list.ItemsSource = null;
-                add.IsEnabled = false;
-                ShowError(error, "SshMfaStoreError");
-            }
-        }
+        ListBox list = null!;
+        Window manager = null!;
 
-        async Task EditAsync(SshMfaProfileChoice? profile)
-        {
-            var id = await CreateEditor(store, profile).ShowDialog<Guid?>(manager);
-            if (id.HasValue)
-                Reload(id);
-        }
+        SshTotp.TimedCode? ReadCode(Guid id, string? fallbackEncrypted = null) =>
+            SshTotp.ReadCurrentCode(store.TryGetEncryptedCredential(id) ?? fallbackEncrypted, clock);
 
-        async Task CopyCurrentCodeAsync()
+        async Task CopyEntryCodeAsync(MfaProfileEntry entry)
         {
-            if (isCopying)
+            if (entry.IsCopying)
                 return;
 
-            var selectedId = SelectedId();
-            var code = ReadCode(selectedId);
-            isCopying = true;
-            ShowCode(code);
-            feedback.IsVisible = false;
+            list.SelectedItem = entry;
+            var code = ReadCode(entry.Id);
+            entry.IsCopying = true;
+            entry.ApplyCode(code, clock.GetUtcNow());
+            foreach (var other in allEntries)
+                other.ClearFeedback();
+
             string? feedbackKey = null;
+            var feedbackError = false;
             try
             {
                 if (code is null)
@@ -207,68 +506,520 @@ internal static class SshMfaDialog
             catch (Exception ex) when (ex is InvalidOperationException or COMException or TimeoutException)
             {
                 feedbackKey = "SshMfaCodeCopyFailed";
+                feedbackError = true;
             }
             finally
             {
-                isCopying = false;
-                copy.IsEnabled = displayedWindow.HasValue;
+                entry.IsCopying = false;
                 if (feedbackKey is not null && code is not null && manager.IsVisible
-                    && SelectedId() == selectedId && displayedWindow == (code.ValidFrom, code.ExpiresAt))
+                    && entry.DisplayedWindow == (code.ValidFrom, code.ExpiresAt))
                 {
-                    feedback.Text = Localizer.Get(feedbackKey);
-                    feedback.IsVisible = true;
+                    entry.ShowFeedback(feedbackKey, feedbackError);
                 }
             }
         }
 
-        list.SelectionChanged += (_, _) =>
+        async Task EditAsync(SshMfaProfileChoice? profile)
         {
-            edit.IsEnabled = remove.IsEnabled = list.SelectedItem is not null;
-            feedback.IsVisible = false;
-            ShowCode(ReadCode(SelectedId()));
-        };
-        copy.Click += async (_, _) => await CopyCurrentCodeAsync();
-        add.Click += async (_, _) => await EditAsync(null);
-        edit.Click += async (_, _) =>
+            var id = await CreateEditor(store, profile).ShowDialog<Guid?>(manager);
+            if (!id.HasValue)
+                return;
+
+            if (profile is null && !string.IsNullOrWhiteSpace(searchBox.Text))
+            {
+                var created = store.TryGetProfile(id.Value);
+                if (created is not null && !MatchesSearch(created.Name, created.Input?.Prompt, searchBox.Text))
+                    searchBox.Text = "";
+            }
+
+            Reload(id);
+        }
+
+        async Task RemoveAsync(MfaProfileEntry entry)
         {
-            if (list.SelectedItem is SshMfaProfileChoice profile)
-                await EditAsync(profile);
-        };
-        list.DoubleTapped += async (_, e) =>
-        {
-            if (e.Source is not Visual source
-                || source.FindAncestorOfType<ListBoxItem>(includeSelf: true)?.DataContext is not SshMfaProfileChoice profile)
+            list.SelectedItem = entry;
+            if (!await confirm(manager, Localizer.Get("DialogDeleteTitle"),
+                string.Format(Localizer.Get("SshMfaRemovePrompt"), entry.Name)))
             {
                 return;
             }
 
-            e.Handled = true;
-            list.SelectedItem = profile;
-            await CopyCurrentCodeAsync();
-        };
-        remove.Click += async (_, _) =>
-        {
-            if (list.SelectedItem is not SshMfaProfileChoice { Id: { } id } profile
-                || !await confirm(manager, Localizer.Get("DialogDeleteTitle"),
-                    string.Format(Localizer.Get("SshMfaRemovePrompt"), profile.Name)))
-            {
-                return;
-            }
             try
             {
-                store.Remove(id);
+                store.Remove(entry.Id);
                 Reload();
             }
             catch (Exception ex) when (IsStoreError(ex))
             {
                 ShowError(error, "SshMfaStoreError");
             }
+        }
+
+        list = new ListBox
+        {
+            Name = "SshMfaProfileList",
+            Classes = { "mfa-profile-list" },
+            ItemTemplate = new FuncDataTemplate<MfaProfileEntry>((entry, _) =>
+            {
+                if (entry is null)
+                    return new Border();
+
+                var nameText = new TextBlock
+                {
+                    Name = RowNameElementName,
+                    Text = entry.Name,
+                    FontSize = 14,
+                    FontWeight = FontWeight.SemiBold,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                };
+                ToolTip.SetTip(nameText, entry.Name);
+
+                var subtitleText = new TextBlock
+                {
+                    Name = RowSubtitleElementName,
+                    Text = entry.InputSummary,
+                    Classes = { "hint" },
+                    FontSize = 11.5,
+                    TextWrapping = TextWrapping.NoWrap,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                };
+                ToolTip.SetTip(subtitleText, entry.InputSummary);
+
+                var feedbackText = new TextBlock
+                {
+                    Name = RowFeedbackElementName,
+                    Classes = { "mfa-feedback" },
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    IsVisible = false,
+                };
+
+                var subtitleSlot = new Grid
+                {
+                    Children = { subtitleText, feedbackText },
+                };
+
+                var identityColumn = new StackPanel
+                {
+                    Spacing = 3,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Children = { nameText, subtitleSlot },
+                };
+
+                var codeText = new TextBlock
+                {
+                    Name = CurrentCodeElementName,
+                    Classes = { "mfa-code" },
+                    HorizontalAlignment = HorizontalAlignment.Left,
+                };
+
+                var countdownRing = new CountdownRing
+                {
+                    Name = RowCountdownRingElementName,
+                    Width = 14,
+                    Height = 14,
+                    StrokeThickness = 2.0,
+                    VerticalAlignment = VerticalAlignment.Center,
+                };
+                countdownRing[!CountdownRing.TrackBrushProperty] = new DynamicResourceExtension("BorderBrushSoft");
+                countdownRing[!CountdownRing.FillBrushProperty] = new DynamicResourceExtension("AccentBrush");
+
+                var remainingText = new TextBlock
+                {
+                    Name = RowRemainingElementName,
+                    Classes = { "mfa-countdown" },
+                    VerticalAlignment = VerticalAlignment.Center,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                };
+
+                var countdownRow = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 6,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Children = { countdownRing, remainingText },
+                };
+
+                var codeColumn = new StackPanel
+                {
+                    Spacing = 3,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Children = { codeText, countdownRow },
+                };
+
+                var copyIcon = CreateIcon("\uE8C8", 12);
+                var copyLabel = new TextBlock
+                {
+                    Text = Localizer.Get("Copy"),
+                    VerticalAlignment = VerticalAlignment.Center,
+                };
+                var copyButton = new Button
+                {
+                    Name = RowCopyButtonElementName,
+                    Classes = { "mfa-row-copy" },
+                    MinWidth = 84,
+                    Padding = new Thickness(10, 4),
+                    Content = new StackPanel
+                    {
+                        Orientation = Orientation.Horizontal,
+                        Spacing = 6,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Children = { copyIcon, copyLabel },
+                    },
+                };
+                copyButton.Click += async (_, _) => await CopyEntryCodeAsync(entry);
+
+                var editButton = new Button
+                {
+                    Name = RowEditButtonElementName,
+                    MinWidth = 76,
+                    Padding = new Thickness(10, 4),
+                    Content = CreateIconLabel("\uE70F", Localizer.Get("Edit"), 12),
+                };
+                editButton.Click += async (_, _) =>
+                {
+                    list.SelectedItem = entry;
+                    await EditAsync(entry.Choice);
+                };
+
+                var removeIcon = new TextBlock
+                {
+                    Classes = { "toolbar-action-icon", "danger" },
+                    Text = "\uE74D",
+                };
+                var removeButton = new Button
+                {
+                    Name = RowRemoveButtonElementName,
+                    Classes = { "toolbar", "icon-button", "mfa-row-remove" },
+                    Content = removeIcon,
+                };
+                ToolTip.SetTip(removeButton, Localizer.Get("SshMfaRemove"));
+                removeButton.Click += async (_, _) => await RemoveAsync(entry);
+
+                var actionsColumn = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 6,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Children = { copyButton, editButton, removeButton },
+                };
+
+                var rowGrid = new Grid
+                {
+                    ColumnDefinitions = new ColumnDefinitions("*,156,Auto"),
+                    ColumnSpacing = 14,
+                    Children = { identityColumn, codeColumn, actionsColumn },
+                };
+                Grid.SetColumn(codeColumn, 1);
+                Grid.SetColumn(actionsColumn, 2);
+
+                var card = new Border
+                {
+                    Classes = { "mfa-profile-card" },
+                    Child = rowGrid,
+                };
+
+                var lastExpiring = false;
+                void Sync()
+                {
+                    codeText.Text = entry.DisplayCode;
+                    codeText.Classes.Set("expiring", entry.IsAvailable && entry.IsExpiringSoon);
+                    codeText.Classes.Set("unavailable", !entry.IsAvailable);
+
+                    remainingText.Text = entry.RemainingText;
+                    remainingText.Classes.Set("expiring", entry.IsAvailable && entry.IsExpiringSoon);
+                    remainingText.Classes.Set("unavailable", !entry.IsAvailable);
+                    ToolTip.SetTip(remainingText, entry.IsAvailable ? null : entry.RemainingText);
+
+                    countdownRing.IsVisible = entry.IsAvailable;
+                    countdownRing.Progress = entry.Progress;
+                    if (lastExpiring != entry.IsExpiringSoon)
+                    {
+                        lastExpiring = entry.IsExpiringSoon;
+                        countdownRing[!CountdownRing.FillBrushProperty] =
+                            new DynamicResourceExtension(entry.IsExpiringSoon ? "WarningBrush" : "AccentBrush");
+                    }
+
+                    copyButton.IsEnabled = entry.CanCopy;
+                    copyButton.Classes.Set("copied", entry.JustCopied);
+                    copyIcon.Text = entry.JustCopied ? "\uE73E" : "\uE8C8";
+                    copyLabel.Text = Localizer.Get(entry.JustCopied ? "SshMfaCopiedShort" : "Copy");
+
+                    subtitleText.IsVisible = !entry.HasFeedback;
+                    feedbackText.IsVisible = entry.HasFeedback;
+                    feedbackText.Text = entry.FeedbackText ?? "";
+                    feedbackText.Classes.Set("error", entry.IsFeedbackError);
+                }
+
+                void OnEntryChanged(object? _, PropertyChangedEventArgs __) => Sync();
+
+                var subscribed = false;
+                void Subscribe()
+                {
+                    if (subscribed)
+                        return;
+                    subscribed = true;
+                    entry.PropertyChanged += OnEntryChanged;
+                    Sync();
+                }
+
+                void Unsubscribe()
+                {
+                    if (!subscribed)
+                        return;
+                    subscribed = false;
+                    entry.PropertyChanged -= OnEntryChanged;
+                    codeText.Text = "";
+                }
+
+                Subscribe();
+                card.AttachedToVisualTree += (_, _) => Subscribe();
+                card.DetachedFromVisualTree += (_, _) => Unsubscribe();
+                return card;
+            }),
         };
+        ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
+        ScrollViewer.SetVerticalScrollBarVisibility(list, ScrollBarVisibility.Auto);
+
+        var bodyHost = new Grid
+        {
+            Children = { list, emptyState, noMatchesState },
+        };
+
+        var rootLayout = new Grid
+        {
+            Margin = new Thickness(20),
+            RowDefinitions = new RowDefinitions("Auto,*,Auto,Auto"),
+            RowSpacing = 12,
+            Children = { headerBar, bodyHost, error, managerFooter },
+        };
+        Grid.SetRow(bodyHost, 1);
+        Grid.SetRow(error, 2);
+        Grid.SetRow(managerFooter, 3);
+
+        manager = new Window
+        {
+            Title = Localizer.Get("SshMfaManagerTitle"),
+            Width = 680,
+            Height = 540,
+            MinWidth = 580,
+            MinHeight = 380,
+            CanResize = true,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Content = rootLayout,
+        };
+
+        void ApplyFilter(Guid? preferredSelectionId = null)
+        {
+            var query = searchBox.Text?.Trim() ?? "";
+            clearSearch.IsVisible = query.Length > 0;
+
+            var selectedId = preferredSelectionId ?? (list.SelectedItem as MfaProfileEntry)?.Id;
+            visibleEntries = query.Length == 0
+                ? allEntries.ToList()
+                : allEntries.Where(entry => entry.SearchCorpus.Contains(query, StringComparison.OrdinalIgnoreCase)).ToList();
+
+            list.ItemsSource = visibleEntries;
+            list.SelectedItem = selectedId.HasValue
+                ? visibleEntries.FirstOrDefault(entry => entry.Id == selectedId.Value)
+                : (visibleEntries.Count == 1 ? visibleEntries[0] : null);
+
+            var hasError = error.IsVisible;
+            var hasAny = allEntries.Count > 0;
+            var hasVisible = visibleEntries.Count > 0;
+            list.IsVisible = !hasError && hasVisible;
+            emptyState.IsVisible = !hasError && !hasAny;
+            noMatchesState.IsVisible = !hasError && hasAny && !hasVisible;
+
+            if (hasError)
+                summaryText.Text = "";
+            else if (!hasAny)
+                summaryText.Text = "";
+            else if (query.Length > 0)
+                summaryText.Text = string.Format(Localizer.Get("SshMfaSummaryFiltered"), visibleEntries.Count, allEntries.Count);
+            else
+                summaryText.Text = string.Format(Localizer.Get("SshMfaSummary"), allEntries.Count);
+        }
+
+        void Reload(Guid? selectedId = null)
+        {
+            try
+            {
+                var now = clock.GetUtcNow();
+                var profiles = store.Read()
+                    .OrderBy(profile => profile.Name, StringComparer.CurrentCultureIgnoreCase)
+                    .ToList();
+
+                foreach (var previous in allEntries)
+                    previous.ClearCode();
+
+                allEntries = profiles.Select(profile =>
+                {
+                    var entry = new MfaProfileEntry(profile);
+                    entry.ApplyCode(SshTotp.ReadCurrentCode(profile.EncryptedCredential, clock), now);
+                    return entry;
+                }).ToList();
+
+                error.IsVisible = false;
+                add.IsEnabled = true;
+                searchBox.IsEnabled = true;
+                ApplyFilter(selectedId);
+            }
+            catch (Exception ex) when (IsStoreError(ex))
+            {
+                foreach (var previous in allEntries)
+                    previous.ClearCode();
+                allEntries = [];
+                visibleEntries = [];
+                list.ItemsSource = null;
+                add.IsEnabled = false;
+                searchBox.IsEnabled = false;
+                ShowError(error, "SshMfaStoreError");
+                ApplyFilter();
+            }
+        }
+
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
+        timer.Tick += (_, _) =>
+        {
+            if (allEntries.Count == 0)
+                return;
+
+            var now = clock.GetUtcNow();
+            var nowSeconds = now.ToUnixTimeSeconds();
+            var nowTickMs = Environment.TickCount64;
+            foreach (var entry in allEntries)
+            {
+                entry.ExpireFeedbackIfDue(nowTickMs);
+                if (entry.DisplayedWindow is not { } window)
+                    continue;
+
+                if (nowSeconds < window.ValidFrom || nowSeconds >= window.ExpiresAt)
+                {
+                    entry.ClearFeedback();
+                    entry.ApplyCode(ReadCode(entry.Id), now);
+                }
+                else
+                {
+                    entry.UpdateCountdown(now);
+                }
+            }
+        };
+
+        manager.Opened += (_, _) => timer.Start();
+        manager.Closed += (_, _) =>
+        {
+            timer.Stop();
+            foreach (var entry in allEntries)
+                entry.ClearCode();
+            allEntries = [];
+            visibleEntries = [];
+            list.ItemsSource = null;
+        };
+
+        searchBox.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == TextBox.TextProperty)
+                ApplyFilter();
+        };
+        clearSearch.Click += (_, _) =>
+        {
+            searchBox.Text = "";
+            searchBox.Focus();
+        };
+        resetSearchButton.Click += (_, _) =>
+        {
+            searchBox.Text = "";
+            searchBox.Focus();
+        };
+
+        add.Click += async (_, _) => await EditAsync(null);
+        emptyAddButton.Click += async (_, _) => await EditAsync(null);
         close.Click += (_, _) => manager.Close();
-        ShowCode(null);
+
+        list.DoubleTapped += async (_, e) =>
+        {
+            if (e.Source is not Visual source
+                || source.FindAncestorOfType<Button>(includeSelf: true) is not null
+                || source.FindAncestorOfType<ListBoxItem>(includeSelf: true)?.DataContext is not MfaProfileEntry entry)
+            {
+                return;
+            }
+
+            e.Handled = true;
+            await CopyEntryCodeAsync(entry);
+        };
+
+        manager.KeyDown += async (_, e) =>
+        {
+            if (e.Key == Key.F && e.KeyModifiers.HasFlag(KeyModifiers.Control))
+            {
+                e.Handled = true;
+                searchBox.Focus();
+                searchBox.SelectAll();
+                return;
+            }
+
+            if (e.Key == Key.Escape && searchBox.IsFocused && !string.IsNullOrEmpty(searchBox.Text))
+            {
+                e.Handled = true;
+                searchBox.Text = "";
+                return;
+            }
+
+            if (searchBox.IsFocused || list.SelectedItem is not MfaProfileEntry selected)
+                return;
+
+            if (e.Key == Key.C && e.KeyModifiers.HasFlag(KeyModifiers.Control))
+            {
+                e.Handled = true;
+                await CopyEntryCodeAsync(selected);
+            }
+            else if (e.Key == Key.F2 && e.KeyModifiers == KeyModifiers.None)
+            {
+                e.Handled = true;
+                await EditAsync(selected.Choice);
+            }
+            else if (e.Key == Key.Delete && e.KeyModifiers == KeyModifiers.None)
+            {
+                e.Handled = true;
+                await RemoveAsync(selected);
+            }
+        };
+
         Reload();
         return manager.ShowDialog(owner);
     }
+
+    private static bool MatchesSearch(string name, string? prompt, string query)
+    {
+        var trimmed = query.Trim();
+        if (trimmed.Length == 0)
+            return true;
+        return name.Contains(trimmed, StringComparison.OrdinalIgnoreCase)
+            || (!string.IsNullOrWhiteSpace(prompt) && prompt.Contains(trimmed, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static TextBlock CreateIcon(string glyph, double fontSize) => new()
+    {
+        FontFamily = new FontFamily("Segoe MDL2 Assets"),
+        FontSize = fontSize,
+        Text = glyph,
+        HorizontalAlignment = HorizontalAlignment.Center,
+        VerticalAlignment = VerticalAlignment.Center,
+        TextAlignment = TextAlignment.Center,
+    };
+
+    private static StackPanel CreateIconLabel(string glyph, string label, double iconSize) => new()
+    {
+        Orientation = Orientation.Horizontal,
+        Spacing = 6,
+        VerticalAlignment = VerticalAlignment.Center,
+        Children =
+        {
+            CreateIcon(glyph, iconSize),
+            new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center },
+        },
+    };
 
     internal static Window CreateEditor(SshMfaProfileStore store, SshMfaProfileChoice? profile,
         Func<Task<Stream?>>? pickQrImage = null)
@@ -343,7 +1094,7 @@ internal static class SshMfaDialog
         var manual = new StackPanel
         {
             Spacing = 6,
-            Children = { new TextBlock { Text = Localizer.Get("SshMfaHint"), TextWrapping = TextWrapping.Wrap }, seed },
+            Children = { new TextBlock { Text = Localizer.Get("SshMfaHint"), Classes = { "hint" }, TextWrapping = TextWrapping.Wrap }, seed },
         };
         var accountLabel = new TextBlock { Classes = { "label" } };
         var selection = new StackPanel
@@ -357,8 +1108,18 @@ internal static class SshMfaDialog
             Spacing = 8,
             Children = { openQr, pasteQr },
         };
+        var credentialCard = new Border
+        {
+            Classes = { "form-card" },
+            Padding = new Thickness(14),
+            Child = new StackPanel
+            {
+                Spacing = 10,
+                Children = { manual, qrButtons, selection },
+            },
+        };
         var dialog = CreateWindow(profile is null ? "SshMfaAdd" : "SshMfaEditTitle",
-            nameField, manual, qrButtons, selection, inputField, error, Buttons(save, cancel));
+            nameField, credentialCard, inputField, error, Buttons(save, cancel));
 
         IReadOnlyList<SshMfaQrReader.Account> imported = [];
         string[] labels = [];

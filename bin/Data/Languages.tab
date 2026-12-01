@@ -106,9 +106,18 @@ SshMfaCodeChooseProfile	Select a profile to view its code.	选中配置后显示
 SshMfaCodeUnavailable	The code is unavailable.	当前无法生成验证码。
 SshMfaCodeCopied	Verification code copied.	已复制验证码。
 SshMfaCodeCopyFailed	Could not copy the verification code.	无法复制验证码。
+SshMfaCopiedShort	Copied	已复制
+SshMfaSearchPlaceholder	Search profiles…	搜索配置…
+SshMfaSearchClear	Clear search	清除搜索
+SshMfaEmptyTitle	No SSH MFA profiles yet	暂无二次验证配置
+SshMfaEmptyHint	Add a setup key or import a QR code from your authenticator to view live codes and auto-fill SSH prompts.	添加设置密钥或导入身份验证器二维码，即可在此查看实时验证码并在 SSH 登录时自动填入。
+SshMfaNoMatches	No profiles match your search.	没有匹配的二次验证配置。
+SshMfaSummary	{0} profile(s) · Double-click an entry to copy	共 {0} 个配置 · 双击条目可快速复制
+SshMfaSummaryFiltered	Showing {0} of {1} profiles	已显示 {0} / {1} 个配置
 SshMfaInputMode	When to enter the code	验证码输入时机
 SshMfaInputAuthentication	Standard SSH authentication prompt	标准 SSH 认证提示
 SshMfaInputMatchPrompt	When prompt text matches	匹配指定提示文本时
+SshMfaInputMatchPromptSummary	Match prompt: {0}	匹配提示：{0}
 SshMfaInputOnShellOpen	As soon as the SSH terminal opens	SSH 终端打开后立即输入
 SshMfaInputPromptPlaceholder	Prompt text, e.g. 2nd Password:	提示文本，例如 2nd Password:
 SshMfaInputPromptRequired	Enter the prompt text that should trigger the code.	请输入触发验证码输入的提示文本。

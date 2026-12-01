@@ -36,6 +36,13 @@ public sealed class SshMfaTests
     }
 
     [Theory]
+    [InlineData("287082", "287 082")]
+    [InlineData("46119246", "4611 9246")]
+    [InlineData("1234", "1234")]
+    public void Formats_totp_codes_for_grouped_display(string raw, string formatted) =>
+        Assert.Equal(formatted, SshTotp.FormatDisplayCode(raw));
+
+    [Theory]
     [InlineData("")]
     [InlineData("123456")]
     [InlineData("MZ======")]
