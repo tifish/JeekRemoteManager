@@ -1038,11 +1038,11 @@ try
               typicalBastionProfile,
               typicalBastionConnection).Count == 0
           && typicalBastionExpanded.ReplaceLineEndings("\n")
-              == "#input\n#reuse-enter\n0\ntarget-a\n2\n#duplicate\nsudo -i\n#reuse-leave\nexit\n#key Enter"
+              == "#input\n#reuse-enter\n0\n<IP>\n2\n#duplicate\nsudo -i\n#reuse-leave\nexit\n#key Enter"
           && LoginCommandSequence.Select(typicalBastionExpanded, LoginCommandSection.Fresh)
-              .SequenceEqual(["#input", "0", "target-a", "2", "sudo -i"])
+              .SequenceEqual(["#input", "0", BastionLoginTemplatePreset.TargetIpPlaceholder, "2", "sudo -i"])
           && LoginCommandSequence.Select(typicalBastionExpanded, LoginCommandSection.ReuseEnter)
-              .SequenceEqual(["0", "target-a", "2", "sudo -i"])
+              .SequenceEqual(["0", BastionLoginTemplatePreset.TargetIpPlaceholder, "2", "sudo -i"])
           && LoginCommandSequence.Select(typicalBastionExpanded, LoginCommandSection.Duplicate)
               .SequenceEqual(["sudo -i"])
           && LoginCommandSequence.Select(typicalBastionExpanded, LoginCommandSection.ReuseLeave)
@@ -1065,7 +1065,7 @@ try
                   typicalBastionExpanded)
               is { Count: 2 } switchPhases
           && switchPhases[0].SequenceEqual(["exit", "#key Enter"])
-          && switchPhases[1].Contains("target-a")
+          && switchPhases[1].Contains(BastionLoginTemplatePreset.TargetIpPlaceholder)
           && !switchPhases[1].Contains("#input")
           // Authenticated but never inside a target: entering is all that is needed,
           // and "exit" would go into the bastion's own menu.
@@ -1074,7 +1074,7 @@ try
                   typicalBastionExpanded,
                   typicalBastionExpanded)
               is { Count: 1 } entryPhases
-          && entryPhases[0].Contains("target-a")
+          && entryPhases[0].Contains(BastionLoginTemplatePreset.TargetIpPlaceholder)
           && !entryPhases[0].Contains("exit")
           && !BastionRoute.Unknown(typicalBastionExpanded).IsKnown
           && BastionRoute.Unknown(typicalBastionExpanded).Position == BastionRoutePosition.Unknown

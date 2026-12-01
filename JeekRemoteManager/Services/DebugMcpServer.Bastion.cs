@@ -667,9 +667,11 @@ internal static partial class DebugMcpServer
                     : [];
                 var freshIncludesSudo = freshCommands.Contains("sudo -i");
                 var reuseEnterIncludesSudo = reuseEnterCommands.Contains("sudo -i");
-                var directNameWithoutPaging = typicalResolved
-                    && freshCommands.SequenceEqual(["#input", "0", editor.Name, "2", "sudo -i"])
-                    && reuseEnterCommands.SequenceEqual(["0", editor.Name, "2", "sudo -i"]);
+                var manualIpWithoutPaging = typicalResolved
+                    && freshCommands.SequenceEqual(
+                        ["#input", "0", BastionLoginTemplatePreset.TargetIpPlaceholder, "2", "sudo -i"])
+                    && reuseEnterCommands.SequenceEqual(
+                        ["0", BastionLoginTemplatePreset.TargetIpPlaceholder, "2", "sudo -i"]);
                 var duplicateIsSudo = typicalResolved
                     && LoginCommandSequence.Select(typicalExpanded, LoginCommandSection.Duplicate)
                         .SequenceEqual(["sudo -i"]);
@@ -681,7 +683,7 @@ internal static partial class DebugMcpServer
                          && commandsInserted
                          && fragmentsSaved
                          && existingPreserved
-                         && directNameWithoutPaging
+                         && manualIpWithoutPaging
                          && freshIncludesSudo
                          && reuseEnterIncludesSudo
                          && duplicateIsSudo;
@@ -696,7 +698,7 @@ internal static partial class DebugMcpServer
                     + $"commandsInserted={commandsInserted}\n"
                     + $"fragmentsSaved={fragmentsSaved}\n"
                     + $"existingCommandsPreserved={existingPreserved}\n"
-                    + $"directNameWithoutPaging={directNameWithoutPaging}\n"
+                    + $"manualIpWithoutPaging={manualIpWithoutPaging}\n"
                     + $"freshIncludesSudo={freshIncludesSudo}\n"
                     + $"reuseEnterIncludesSudo={reuseEnterIncludesSudo}\n"
                     + $"duplicateIsSudo={duplicateIsSudo}");

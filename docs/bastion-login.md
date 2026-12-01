@@ -115,7 +115,7 @@ lease 的四种收尾方式对应四种不同的后果：
 - 模板 id 是不透明的，从会话池用的同一个端点/凭据身份派生。计算身份需要解密凭据，因此 `ConnectionStore` 加载连接时只挂载 `BastionProfiles` 引用而不急切解析；只有在真正读取 `ResolvedBastionProfile`（打开编辑器、展开含 `#template` 的登录命令等）时才惰性解析，避免启动加载数百个 SSH 连接时在 UI 线程触发全量 PBKDF2 派生。
 - 外部编辑把文件搞坏时，profile 保持不可用状态而不是把连接文件毁掉。
 
-`BastionLoginTemplatePreset` 提供一键起点，对应最常见的交互流程：输 2FA → 输 0 看全部资产 → 直接输入 `{{name}}` 选当前连接（无需 `#pagekey` 翻页或 `#select`）再选账号 → 到达后 sudo 提权 → 切换复用传输时返回菜单。
+`BastionLoginTemplatePreset` 提供一键起点，对应最常见的交互流程：输 2FA → 输 0 看全部资产 → 预留 `<IP>` 供用户手工填入目标 IP（无需 `#pagekey` 翻页或 `#select`，也不自动填 `{{name}}`）再选账号 → 到达后 sudo 提权 → 切换复用传输时返回菜单。
 
 ## 编辑体验
 

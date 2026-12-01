@@ -42,14 +42,17 @@ public sealed class BastionLoginProfile
 
 /// <summary>
 /// A one-click starting point matching the established interactive bastion flow:
-/// enter 2FA, type 0 for all assets, type the current connection name and account,
-/// elevate with sudo after arriving, and return to the menu when switching a reused transport.
+/// enter 2FA, type 0 for all assets, enter the target IP filled in by the user,
+/// choose account 2, elevate with sudo after arriving, and return to the menu
+/// when switching a reused transport.
 /// </summary>
 public static class BastionLoginTemplatePreset
 {
+    public const string TargetIpPlaceholder = "<IP>";
+
     public const string ConnectionLoginCommands =
         "#template 1\n"
-        + "{{name}}\n"
+        + TargetIpPlaceholder + "\n"
         + "#template 2";
 
     public static string GetSegment(int oneBasedId) =>
