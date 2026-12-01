@@ -22,10 +22,78 @@ internal static partial class DebugMcpServer
         var root = Path.Combine(Path.GetTempPath(), "jrm-mfa-code-" + Guid.NewGuid().ToString("N"));
         var store = new SshMfaProfileStore(root);
         var standard = store.Save(null, "Standard", PasswordProtector.Encrypt(seed))!.Value;
-        var custom = store.Save(null, "Custom", PasswordProtector.Encrypt(customSetup),
-            new SshMfaInput(SshMfaInputMode.MatchPrompt, "2nd Password:"))!.Value;
+        var secondStandard = store.Save(null, "Second30s", PasswordProtector.Encrypt("JBSWY3DPEHPK3PXP"))!.Value;
         var locked = store.Save(null, "Unreadable", MasterKeyService.EncryptWithPassword("different fixture master", seed))!.Value;
         var clock = new MfaCodeProbeClock { Now = DateTimeOffset.FromUnixTimeSeconds(59) };
+        var checks = new Dictionary<string, bool>();
+
+        // Phase 1: All readable profiles share the same 30s period -> unified top countdown, per-row countdown hidden.
+        var uniformState = await OnUiAsync(() =>
+        {
+            var owner = new Window { Width = 480, Height = 300, ShowInTaskbar = false };
+            owner.Show();
+            var closed = SshMfaDialog.ShowManagerAsync(owner, store, (_, _, _) => Task.FromResult(false), clock, _ => Task.CompletedTask);
+            return (Owner: owner, Manager: owner.OwnedWindows.Single(), Closed: closed);
+        });
+        try
+        {
+            await OnUiAsync(() =>
+            {
+                uniformState.Manager.UpdateLayout();
+                T FindUniform<T>(string name) where T : Control =>
+                    uniformState.Manager.GetVisualDescendants().OfType<T>().Single(control => control.Name == name);
+                ListBoxItem UniformRow(Guid id) =>
+                    FindUniform<ListBox>("SshMfaProfileList").GetVisualDescendants().OfType<ListBoxItem>()
+                        .Single(item => item.DataContext is SshMfaDialog.MfaProfileEntry entry && entry.Id == id);
+                TextBlock UniformRowRemaining(Guid id) =>
+                    UniformRow(id).GetVisualDescendants().OfType<TextBlock>()
+                        .Single(tb => tb.Name == SshMfaDialog.RowRemainingElementName);
+
+                var pill = FindUniform<Border>(SshMfaDialog.SharedCountdownPillElementName);
+                var sharedRemaining = FindUniform<TextBlock>(SshMfaDialog.SharedRemainingElementName);
+                checks["sharedCountdownShownWhenPeriodsMatch"] =
+                    pill.IsVisible
+                    && Math.Abs(pill.Bounds.Height - 32) <= 1.0
+                    && sharedRemaining.Text == string.Format(Localizer.Get("SshMfaCodeRemaining"), 1);
+                checks["perRowCountdownHiddenWhenPeriodsMatch"] =
+                    !UniformRowRemaining(standard).IsEffectivelyVisible
+                    && !UniformRowRemaining(secondStandard).IsEffectivelyVisible
+                    && UniformRowRemaining(locked).IsEffectivelyVisible
+                    && UniformRowRemaining(locked).Text == Localizer.Get("SshMfaCodeUnavailable");
+
+                clock.Now = DateTimeOffset.FromUnixTimeSeconds(60);
+                return true;
+            });
+
+            var sharedRefreshed = false;
+            var uniformDeadline = Environment.TickCount64 + 2_000;
+            while (!sharedRefreshed && Environment.TickCount64 < uniformDeadline)
+            {
+                await Task.Delay(50);
+                sharedRefreshed = await OnUiAsync(() =>
+                    uniformState.Manager.GetVisualDescendants().OfType<TextBlock>()
+                        .Single(tb => tb.Name == SshMfaDialog.SharedRemainingElementName).Text
+                    == string.Format(Localizer.Get("SshMfaCodeRemaining"), 30));
+            }
+            checks["sharedCountdownRefreshesWithClock"] = sharedRefreshed;
+        }
+        finally
+        {
+            await OnUiAsync(() =>
+            {
+                if (uniformState.Manager.IsVisible)
+                    uniformState.Manager.Close();
+                uniformState.Owner.Close();
+                return true;
+            });
+            await uniformState.Closed;
+        }
+
+        // Phase 2: Mixed periods (30s + 60s) -> unified countdown hidden, per-row countdowns shown independently.
+        store.Remove(secondStandard);
+        var custom = store.Save(null, "Custom", PasswordProtector.Encrypt(customSetup),
+            new SshMfaInput(SshMfaInputMode.MatchPrompt, "2nd Password:"))!.Value;
+        clock.Now = DateTimeOffset.FromUnixTimeSeconds(59);
         string? copied = null;
         var copyCount = 0;
         var state = await OnUiAsync(() =>
@@ -66,7 +134,6 @@ internal static partial class DebugMcpServer
             source.RaiseEvent(new TappedEventArgs(InputElement.DoubleTappedEvent, pressed));
         }
 
-        var checks = new Dictionary<string, bool>();
         var codeBlocksBeforeClose = Array.Empty<TextBlock>();
         try
         {
@@ -75,11 +142,15 @@ internal static partial class DebugMcpServer
                 state.Manager.UpdateLayout();
                 var standardCodeAt59 = RowCode(standard).Text;
                 var customCodeAt59 = RowCode(custom).Text;
+                checks["sharedCountdownHiddenWhenPeriodsDiffer"] =
+                    !Find<Border>(SshMfaDialog.SharedCountdownPillElementName).IsVisible;
                 checks["allEntriesDisplayCodeAndCountdownIndependently"] =
                     standardCodeAt59 == "287 082"
+                    && RowControl<TextBlock>(standard, SshMfaDialog.RowRemainingElementName).IsEffectivelyVisible
                     && RowRemaining(standard) == string.Format(Localizer.Get("SshMfaCodeRemaining"), 1)
                     && RowCopy(standard).IsEnabled
                     && !string.IsNullOrEmpty(customCodeAt59) && customCodeAt59.Length == 9 && customCodeAt59[4] == ' '
+                    && RowControl<TextBlock>(custom, SshMfaDialog.RowRemainingElementName).IsEffectivelyVisible
                     && RowRemaining(custom) == string.Format(Localizer.Get("SshMfaCodeRemaining"), 1)
                     && RowCopy(custom).IsEnabled;
 

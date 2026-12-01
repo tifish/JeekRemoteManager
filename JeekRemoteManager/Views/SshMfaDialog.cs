@@ -23,6 +23,9 @@ namespace JeekRemoteManager.Views;
 internal static class SshMfaDialog
 {
     internal const string CurrentCodeElementName = "SshMfaCurrentCode";
+    internal const string SharedCountdownPillElementName = "SshMfaSharedCountdownPill";
+    internal const string SharedRemainingElementName = "SshMfaSharedRemaining";
+    internal const string SharedCountdownRingElementName = "SshMfaSharedCountdownRing";
     internal const string RowNameElementName = "SshMfaRowName";
     internal const string RowSubtitleElementName = "SshMfaRowSubtitle";
     internal const string RowFeedbackElementName = "SshMfaRowFeedback";
@@ -41,6 +44,7 @@ internal static class SshMfaDialog
         private double _progress;
         private bool _isAvailable;
         private bool _isExpiringSoon;
+        private bool _showPerRowCountdown;
         private bool _isCopying;
         private string? _feedbackText;
         private bool _isFeedbackError;
@@ -100,6 +104,16 @@ internal static class SshMfaDialog
             get => _isExpiringSoon;
             private set => SetField(ref _isExpiringSoon, value);
         }
+
+        internal bool ShowPerRowCountdown
+        {
+            get => _showPerRowCountdown;
+            set => SetField(ref _showPerRowCountdown, value);
+        }
+
+        internal long? PeriodSeconds => DisplayedWindow is { } window
+            ? Math.Max(1L, window.ExpiresAt - window.ValidFrom)
+            : null;
 
         internal bool IsCopying
         {
@@ -352,6 +366,38 @@ internal static class SshMfaDialog
             InnerRightContent = clearSearch,
         };
 
+        var sharedCountdownRing = new CountdownRing
+        {
+            Name = SharedCountdownRingElementName,
+            Width = 14,
+            Height = 14,
+            StrokeThickness = 2.0,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        sharedCountdownRing[!CountdownRing.TrackBrushProperty] = new DynamicResourceExtension("BorderBrushSoft");
+        sharedCountdownRing[!CountdownRing.FillBrushProperty] = new DynamicResourceExtension("AccentBrush");
+
+        var sharedRemainingText = new TextBlock
+        {
+            Name = SharedRemainingElementName,
+            Classes = { "mfa-countdown" },
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+
+        var sharedCountdownPill = new Border
+        {
+            Name = SharedCountdownPillElementName,
+            Classes = { "mfa-shared-countdown" },
+            IsVisible = false,
+            Child = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 6,
+                VerticalAlignment = VerticalAlignment.Center,
+                Children = { sharedCountdownRing, sharedRemainingText },
+            },
+        };
+
         var add = new Button
         {
             Name = "SshMfaAddButton",
@@ -361,11 +407,12 @@ internal static class SshMfaDialog
 
         var headerBar = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+            ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"),
             ColumnSpacing = 10,
-            Children = { searchBox, add },
+            Children = { searchBox, sharedCountdownPill, add },
         };
-        Grid.SetColumn(add, 1);
+        Grid.SetColumn(sharedCountdownPill, 1);
+        Grid.SetColumn(add, 2);
 
         var error = CreateError();
         var summaryText = new TextBlock
@@ -476,15 +523,79 @@ internal static class SshMfaDialog
         SshTotp.TimedCode? ReadCode(Guid id, string? fallbackEncrypted = null) =>
             SshTotp.ReadCurrentCode(store.TryGetEncryptedCredential(id) ?? fallbackEncrypted, clock);
 
+        long? sharedPeriodSeconds = null;
+        long? lastSharedRemainingSeconds = null;
+        var lastSharedExpiring = false;
+
+        void UpdateSharedCountdown(DateTimeOffset now)
+        {
+            if (sharedPeriodSeconds is not { } period || error.IsVisible)
+            {
+                sharedCountdownPill.IsVisible = false;
+                return;
+            }
+
+            sharedCountdownPill.IsVisible = true;
+            var nowSeconds = now.ToUnixTimeSeconds();
+            var start = nowSeconds / period * period;
+            var expiresAt = start + period;
+            var remainingSeconds = Math.Max(0L, expiresAt - nowSeconds);
+            if (lastSharedRemainingSeconds != remainingSeconds)
+            {
+                lastSharedRemainingSeconds = remainingSeconds;
+                sharedRemainingText.Text = string.Format(Localizer.Get("SshMfaCodeRemaining"), remainingSeconds);
+            }
+
+            var remainingMs = expiresAt * 1000.0 - now.ToUnixTimeMilliseconds();
+            sharedCountdownRing.Progress = Math.Clamp(remainingMs / (period * 1000.0), 0.0, 1.0);
+            var warningThreshold = Math.Min(5L, Math.Max(1L, period / 4));
+            var expiring = remainingSeconds <= warningThreshold;
+            sharedCountdownPill.Classes.Set("expiring", expiring);
+            sharedRemainingText.Classes.Set("expiring", expiring);
+            if (lastSharedExpiring != expiring)
+            {
+                lastSharedExpiring = expiring;
+                sharedCountdownRing[!CountdownRing.FillBrushProperty] =
+                    new DynamicResourceExtension(expiring ? "WarningBrush" : "AccentBrush");
+            }
+        }
+
+        void SyncCountdownMode(DateTimeOffset now)
+        {
+            long? firstPeriod = null;
+            var hasMixed = false;
+            foreach (var entry in allEntries)
+            {
+                if (entry.PeriodSeconds is not { } period)
+                    continue;
+                if (firstPeriod is null)
+                    firstPeriod = period;
+                else if (firstPeriod.Value != period)
+                {
+                    hasMixed = true;
+                    break;
+                }
+            }
+
+            sharedPeriodSeconds = !error.IsVisible && !hasMixed ? firstPeriod : null;
+            lastSharedRemainingSeconds = null;
+            foreach (var entry in allEntries)
+                entry.ShowPerRowCountdown = hasMixed;
+
+            UpdateSharedCountdown(now);
+        }
+
         async Task CopyEntryCodeAsync(MfaProfileEntry entry)
         {
             if (entry.IsCopying)
                 return;
 
             list.SelectedItem = entry;
+            var now = clock.GetUtcNow();
             var code = ReadCode(entry.Id);
             entry.IsCopying = true;
-            entry.ApplyCode(code, clock.GetUtcNow());
+            entry.ApplyCode(code, now);
+            SyncCountdownMode(now);
             foreach (var other in allEntries)
                 other.ClearFeedback();
 
@@ -725,12 +836,14 @@ internal static class SshMfaDialog
                     codeText.Classes.Set("expiring", entry.IsAvailable && entry.IsExpiringSoon);
                     codeText.Classes.Set("unavailable", !entry.IsAvailable);
 
+                    var showCountdownRow = !entry.IsAvailable || entry.ShowPerRowCountdown;
+                    countdownRow.IsVisible = showCountdownRow;
                     remainingText.Text = entry.RemainingText;
                     remainingText.Classes.Set("expiring", entry.IsAvailable && entry.IsExpiringSoon);
                     remainingText.Classes.Set("unavailable", !entry.IsAvailable);
                     ToolTip.SetTip(remainingText, entry.IsAvailable ? null : entry.RemainingText);
 
-                    countdownRing.IsVisible = entry.IsAvailable;
+                    countdownRing.IsVisible = entry.IsAvailable && entry.ShowPerRowCountdown;
                     countdownRing.Progress = entry.Progress;
                     if (lastExpiring != entry.IsExpiringSoon)
                     {
@@ -862,6 +975,7 @@ internal static class SshMfaDialog
                 error.IsVisible = false;
                 add.IsEnabled = true;
                 searchBox.IsEnabled = true;
+                SyncCountdownMode(now);
                 ApplyFilter(selectedId);
             }
             catch (Exception ex) when (IsStoreError(ex))
@@ -874,6 +988,7 @@ internal static class SshMfaDialog
                 add.IsEnabled = false;
                 searchBox.IsEnabled = false;
                 ShowError(error, "SshMfaStoreError");
+                SyncCountdownMode(clock.GetUtcNow());
                 ApplyFilter();
             }
         }
@@ -887,6 +1002,7 @@ internal static class SshMfaDialog
             var now = clock.GetUtcNow();
             var nowSeconds = now.ToUnixTimeSeconds();
             var nowTickMs = Environment.TickCount64;
+            var periodMayHaveChanged = false;
             foreach (var entry in allEntries)
             {
                 entry.ExpireFeedbackIfDue(nowTickMs);
@@ -895,20 +1011,33 @@ internal static class SshMfaDialog
 
                 if (nowSeconds < window.ValidFrom || nowSeconds >= window.ExpiresAt)
                 {
+                    var previousPeriod = entry.PeriodSeconds;
                     entry.ClearFeedback();
                     entry.ApplyCode(ReadCode(entry.Id), now);
+                    if (entry.PeriodSeconds != previousPeriod)
+                        periodMayHaveChanged = true;
                 }
                 else
                 {
                     entry.UpdateCountdown(now);
                 }
             }
+
+            if (periodMayHaveChanged)
+                SyncCountdownMode(now);
+            else
+                UpdateSharedCountdown(now);
         };
 
         manager.Opened += (_, _) => timer.Start();
         manager.Closed += (_, _) =>
         {
             timer.Stop();
+            sharedPeriodSeconds = null;
+            lastSharedRemainingSeconds = null;
+            sharedRemainingText.Text = "";
+            sharedCountdownRing.Progress = 0;
+            sharedCountdownPill.IsVisible = false;
             foreach (var entry in allEntries)
                 entry.ClearCode();
             allEntries = [];
