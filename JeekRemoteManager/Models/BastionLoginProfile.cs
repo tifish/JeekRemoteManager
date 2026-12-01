@@ -42,20 +42,20 @@ public sealed class BastionLoginProfile
 
 /// <summary>
 /// A one-click starting point matching the established interactive bastion flow:
-/// enter 2FA, type 0 for all assets, select the current connection and account,
+/// enter 2FA, type 0 for all assets, type the current connection name and account,
 /// elevate with sudo after arriving, and return to the menu when switching a reused transport.
 /// </summary>
 public static class BastionLoginTemplatePreset
 {
     public const string ConnectionLoginCommands =
         "#template 1\n"
-        + "#select {{name}}\n"
+        + "{{name}}\n"
         + "#template 2";
 
     public static string GetSegment(int oneBasedId) =>
         oneBasedId switch
         {
-            1 => "#input\n#reuse-enter\n#pagekey Ctrl-F\n0",
+            1 => "#input\n#reuse-enter\n0",
             2 => "2\n#duplicate\nsudo -i\n#reuse-leave\nexit\n#key Enter",
             3 => "",
             4 => "",
