@@ -518,7 +518,11 @@ internal static class SshMfaDialog
         };
 
         ListBox list = null!;
+        Grid rootLayout = null!;
         Window manager = null!;
+        var isAutoSizingHeight = false;
+        var userResizedHeight = false;
+        var isClosed = false;
 
         SshTotp.TimedCode? ReadCode(Guid id, string? fallbackEncrypted = null) =>
             SshTotp.ReadCurrentCode(store.TryGetEncryptedCredential(id) ?? fallbackEncrypted, clock);
@@ -633,7 +637,7 @@ internal static class SshMfaDialog
         async Task EditAsync(SshMfaProfileChoice? profile)
         {
             var id = await CreateEditor(store, profile).ShowDialog<Guid?>(manager);
-            if (!id.HasValue)
+            if (!id.HasValue || isClosed)
                 return;
 
             if (profile is null && !string.IsNullOrWhiteSpace(searchBox.Text))
@@ -650,7 +654,7 @@ internal static class SshMfaDialog
         {
             list.SelectedItem = entry;
             if (!await confirm(manager, Localizer.Get("DialogDeleteTitle"),
-                string.Format(Localizer.Get("SshMfaRemovePrompt"), entry.Name)))
+                string.Format(Localizer.Get("SshMfaRemovePrompt"), entry.Name)) || isClosed)
             {
                 return;
             }
@@ -898,7 +902,7 @@ internal static class SshMfaDialog
             Children = { list, emptyState, noMatchesState },
         };
 
-        var rootLayout = new Grid
+        rootLayout = new Grid
         {
             Margin = new Thickness(20),
             RowDefinitions = new RowDefinitions("Auto,*,Auto,Auto"),
@@ -909,16 +913,133 @@ internal static class SshMfaDialog
         Grid.SetRow(error, 2);
         Grid.SetRow(managerFooter, 3);
 
+        const double managerMinHeight = 232;
+        const double managerMaxAutoHeight = 580;
+        const double managerEstimatedChromeHeight = 140;
+        const double managerEmptyBodyHeight = 206;
+        const double managerCompactRowHeight = 68;
+        const double managerTallRowHeight = 78;
+
         manager = new Window
         {
             Title = Localizer.Get("SshMfaManagerTitle"),
             Width = 680,
-            Height = 540,
+            Height = managerMinHeight,
             MinWidth = 580,
-            MinHeight = 380,
+            MinHeight = managerMinHeight,
             CanResize = true,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Content = rootLayout,
+        };
+
+        double MaxAutoHeight()
+        {
+            if (isClosed)
+                return managerMaxAutoHeight;
+
+            var hostWindow = manager.IsVisible ? manager : owner;
+            Avalonia.Platform.Screen? screen = null;
+            try
+            {
+                screen = hostWindow.IsVisible ? hostWindow.Screens?.ScreenFromWindow(hostWindow) : null;
+            }
+            catch (ObjectDisposedException)
+            {
+                return managerMaxAutoHeight;
+            }
+            if (screen is null || screen.Scaling <= 0)
+                return managerMaxAutoHeight;
+            var workHeight = screen.WorkingArea.Height / screen.Scaling;
+            return Math.Max(managerMinHeight, Math.Min(managerMaxAutoHeight, Math.Floor(workHeight * 0.82)));
+        }
+
+        void SetAutoHeight(double targetHeight)
+        {
+            if (isClosed)
+                return;
+
+            var clamped = Math.Clamp(Math.Ceiling(targetHeight), managerMinHeight, MaxAutoHeight());
+            if (Math.Abs(manager.Height - clamped) < 1.0)
+                return;
+
+            isAutoSizingHeight = true;
+            try
+            {
+                manager.Height = clamped;
+            }
+            finally
+            {
+                isAutoSizingHeight = false;
+            }
+        }
+
+        double EstimateManagerHeight()
+        {
+            if (error.IsVisible)
+                return managerEstimatedChromeHeight + 44;
+            if (allEntries.Count == 0)
+                return managerEstimatedChromeHeight + managerEmptyBodyHeight;
+
+            var rowsHeight = allEntries.Sum(entry =>
+                !entry.IsAvailable || entry.ShowPerRowCountdown ? managerTallRowHeight : managerCompactRowHeight);
+            return managerEstimatedChromeHeight + rowsHeight;
+        }
+
+        void RefineManagerHeightFromLayout()
+        {
+            if (isClosed || userResizedHeight || !manager.IsVisible)
+                return;
+            if (!string.IsNullOrWhiteSpace(searchBox.Text))
+                return;
+
+            manager.UpdateLayout();
+            var chrome = rootLayout.Margin.Top + rootLayout.Margin.Bottom
+                + headerBar.Bounds.Height + managerFooter.Bounds.Height
+                + rootLayout.RowSpacing * 3
+                + (error.IsVisible ? error.Bounds.Height : 0);
+            if (chrome < 80)
+                chrome = managerEstimatedChromeHeight;
+
+            if (error.IsVisible)
+            {
+                SetAutoHeight(chrome + 16);
+                return;
+            }
+
+            if (allEntries.Count == 0)
+            {
+                emptyState.Measure(new Size(Math.Max(320, manager.Width - rootLayout.Margin.Left - rootLayout.Margin.Right), double.PositiveInfinity));
+                SetAutoHeight(chrome + Math.Max(emptyState.DesiredSize.Height, managerEmptyBodyHeight));
+                return;
+            }
+
+            var realized = list.GetVisualDescendants().OfType<ListBoxItem>().ToArray();
+            if (realized.Length == allEntries.Count && realized.All(item => item.Bounds.Height > 0))
+            {
+                var rowsHeight = realized.Sum(item => item.Bounds.Height + item.Margin.Top + item.Margin.Bottom);
+                // Add a small 4px buffer so rounding never triggers an unnecessary scrollbar.
+                SetAutoHeight(chrome + rowsHeight + 4);
+            }
+            else
+            {
+                SetAutoHeight(EstimateManagerHeight());
+            }
+        }
+
+        void FitManagerHeight()
+        {
+            if (isClosed || userResizedHeight)
+                return;
+
+            SetAutoHeight(EstimateManagerHeight());
+            if (manager.IsVisible)
+                Dispatcher.UIThread.Post(RefineManagerHeightFromLayout, DispatcherPriority.Loaded);
+        }
+
+        manager.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == Window.HeightProperty && manager.IsVisible && !isAutoSizingHeight)
+                userResizedHeight = true;
         };
 
         void ApplyFilter(Guid? preferredSelectionId = null)
@@ -977,6 +1098,7 @@ internal static class SshMfaDialog
                 searchBox.IsEnabled = true;
                 SyncCountdownMode(now);
                 ApplyFilter(selectedId);
+                FitManagerHeight();
             }
             catch (Exception ex) when (IsStoreError(ex))
             {
@@ -990,6 +1112,7 @@ internal static class SshMfaDialog
                 ShowError(error, "SshMfaStoreError");
                 SyncCountdownMode(clock.GetUtcNow());
                 ApplyFilter();
+                FitManagerHeight();
             }
         }
 
@@ -1029,9 +1152,14 @@ internal static class SshMfaDialog
                 UpdateSharedCountdown(now);
         };
 
-        manager.Opened += (_, _) => timer.Start();
+        manager.Opened += (_, _) =>
+        {
+            timer.Start();
+            Dispatcher.UIThread.Post(RefineManagerHeightFromLayout, DispatcherPriority.Loaded);
+        };
         manager.Closed += (_, _) =>
         {
+            isClosed = true;
             timer.Stop();
             sharedPeriodSeconds = null;
             lastSharedRemainingSeconds = null;

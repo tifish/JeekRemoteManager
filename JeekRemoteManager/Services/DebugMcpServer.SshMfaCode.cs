@@ -60,6 +60,8 @@ internal static partial class DebugMcpServer
                     && !UniformRowRemaining(secondStandard).IsEffectivelyVisible
                     && UniformRowRemaining(locked).IsEffectivelyVisible
                     && UniformRowRemaining(locked).Text == Localizer.Get("SshMfaCodeUnavailable");
+                checks["managerHeightFitsThreeEntriesWithoutExcessWhitespace"] =
+                    uniformState.Manager.Height >= 310 && uniformState.Manager.Height <= 420;
 
                 clock.Now = DateTimeOffset.FromUnixTimeSeconds(60);
                 return true;
@@ -275,6 +277,27 @@ internal static partial class DebugMcpServer
             checks["closingWindowClearsAllDisplayedCodes"] = await OnUiAsync(() =>
                 codeBlocksBeforeClose.Length == 3 && codeBlocksBeforeClose.All(tb => string.IsNullOrEmpty(tb.Text)));
 
+            // Phase 3: Verify compact height for 1 entry and capped height for many entries.
+            var singleRoot = Path.Combine(Path.GetTempPath(), "jrm-mfa-size-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var sizeStore = new SshMfaProfileStore(singleRoot);
+                sizeStore.Save(null, "OnlyOne", PasswordProtector.Encrypt(seed));
+                var singleHeight = await MeasureManagerHeightAsync(sizeStore, clock);
+                for (var i = 0; i < 10; i++)
+                    sizeStore.Save(null, $"Entry {i}", PasswordProtector.Encrypt(seed));
+                var manyHeight = await MeasureManagerHeightAsync(sizeStore, clock);
+                checks["managerHeightAdaptsToEntryCount"] =
+                    singleHeight <= 260
+                    && manyHeight > singleHeight + 250
+                    && manyHeight <= 580;
+            }
+            finally
+            {
+                if (Directory.Exists(singleRoot))
+                    try { Directory.Delete(singleRoot, recursive: true); } catch (IOException) { }
+            }
+
             var passed = checks.Values.All(value => value);
             return ToolText($"{(passed ? "PASS" : "FAIL")}: SSH MFA code display and copy\n"
                 + string.Join("\n", checks.Select(check => $"{check.Key}={check.Value}")), !passed);
@@ -291,6 +314,37 @@ internal static partial class DebugMcpServer
             await state.Closed;
             if (Directory.Exists(root))
                 try { Directory.Delete(root, recursive: true); } catch (IOException) { }
+        }
+    }
+
+    private static async Task<double> MeasureManagerHeightAsync(SshMfaProfileStore store, TimeProvider clock)
+    {
+        var opened = await OnUiAsync(() =>
+        {
+            var owner = new Window { Width = 480, Height = 300, ShowInTaskbar = false };
+            owner.Show();
+            var closed = SshMfaDialog.ShowManagerAsync(owner, store, (_, _, _) => Task.FromResult(false), clock, _ => Task.CompletedTask);
+            return (Owner: owner, Manager: owner.OwnedWindows.Single(), Closed: closed);
+        });
+        try
+        {
+            await Task.Delay(120);
+            return await OnUiAsync(() =>
+            {
+                opened.Manager.UpdateLayout();
+                return opened.Manager.Height;
+            });
+        }
+        finally
+        {
+            await OnUiAsync(() =>
+            {
+                if (opened.Manager.IsVisible)
+                    opened.Manager.Close();
+                opened.Owner.Close();
+                return true;
+            });
+            await opened.Closed;
         }
     }
 
