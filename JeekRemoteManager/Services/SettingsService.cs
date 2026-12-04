@@ -377,7 +377,8 @@ public class SettingsService
         settings.LastMcpGlobalWrittenTargetIds = NormalizeMcpWrittenTargetPaths(settings.LastMcpGlobalWrittenTargetIds);
         if (!Enum.IsDefined(settings.AiRunMode) || settings.AiRunMode == AgentCliRunMode.Ide)
             settings.AiRunMode = AgentCliRunMode.Cli;
-        // Grok has no Desktop protocol and Ide is single-mode only; never persist/restore either here.
+        // Terminal-only agents (OpenCode, Pi; stored under AiGrokRunMode for settings compatibility)
+        // never persist Desktop or Ide here.
         if (!Enum.IsDefined(settings.AiGrokRunMode)
             || settings.AiGrokRunMode is AgentCliRunMode.Desktop or AgentCliRunMode.Ide)
             settings.AiGrokRunMode = AgentCliRunMode.Cli;

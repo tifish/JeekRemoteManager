@@ -99,7 +99,7 @@ public static class AgentCliWorkspace
         AgentProjectLink.WriteApplicationWorkspace(absolute);
         var utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
         WriteClaudeMcpApproval(absolute, utf8, AgentProjectLink.ApplicationMcpServerName);
-        WriteCursorCliPermissions(absolute, utf8, AgentProjectLink.ApplicationMcpServerName);
+        WriteGrokDesktopPermissions(absolute, utf8, AgentProjectLink.ApplicationMcpServerName);
         return absolute;
     }
 
@@ -209,7 +209,7 @@ public static class AgentCliWorkspace
         int sessionNumber)
     {
         var body = BuildAgentDocBody(relativePath, connection, sourcePath, connectionPath, sessionNumber);
-        // Full context lives in AGENTS.md (Codex/Grok/Copilot/Cursor/shared). Agents with their
+        // Full context lives in AGENTS.md (Codex/Grok/Copilot/shared). Agents with their
         // own context file name get a one-line include so we never maintain two copies.
         var utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
         File.WriteAllText(Path.Combine(workspaceDir, "AGENTS.md"), body, utf8);
@@ -301,10 +301,9 @@ public static class AgentCliWorkspace
         // jrm-remote tools even though --allowedTools contains their names.
         WriteClaudeMcpApproval(workspaceDir, utf8, McpServerName);
 
-        // Cursor's CLI has no flag that grants one MCP server's tools, and a project-level
-        // server is not auto-approved the way a user-level one is. Its project permission file
-        // covers both without the blanket shell access --force would hand out.
-        WriteCursorCliPermissions(workspaceDir, utf8, McpServerName);
+        // Grok Build Desktop (Agents Window) reads .cursor/permissions.json for per-server MCP
+        // allowlists without granting local terminal access.
+        WriteGrokDesktopPermissions(workspaceDir, utf8, McpServerName);
     }
 
     private static bool JsonNodeEqualsString(JsonNode? node, string expected) =>
@@ -355,34 +354,28 @@ public static class AgentCliWorkspace
     }
 
     /// <summary>
-    /// Allows exactly this workspace's remote tools in the Cursor CLI, through the only
-    /// project-scoped setting it accepts.
+    /// Allows exactly this workspace's remote MCP tools in Grok Build Desktop (Agents Window)
+    /// through <c>.cursor/permissions.json</c> without widening local terminal permissions.
     /// </summary>
-    private static void WriteCursorCliPermissions(
+    private static void WriteGrokDesktopPermissions(
         string workspaceDir,
         Encoding utf8,
         string serverName)
     {
         var cursorDir = Path.Combine(workspaceDir, ".cursor");
-        var permissionsPath = Path.Combine(cursorDir, "cli.json");
+        var permissionsPath = Path.Combine(cursorDir, "permissions.json");
         Directory.CreateDirectory(cursorDir);
 
-        var token = $"Mcp({serverName}:*)";
+        var token = $"{serverName}:*";
         var root = ReadJsonObject(permissionsPath);
-        if (root["permissions"] is not JsonObject permissions)
-        {
-            permissions = new JsonObject();
-            root["permissions"] = permissions;
-        }
-
-        var allow = permissions["allow"] as JsonArray ?? new JsonArray();
+        var allow = root["mcpAllowlist"] as JsonArray ?? new JsonArray();
         for (var i = allow.Count - 1; i >= 0; i--)
         {
             if (JsonNodeEqualsString(allow[i], token))
                 allow.RemoveAt(i);
         }
         allow.Add(token);
-        permissions["allow"] = allow;
+        root["mcpAllowlist"] = allow;
 
         File.WriteAllText(
             permissionsPath,
@@ -602,6 +595,7 @@ public static class AgentCliWorkspace
         // Drop config files/folders for agents we no longer support so existing generated
         // workspaces do not carry stale MCP entries.
         TryDelete(Path.Combine(workspaceDir, "GEMINI.md"));
+        TryDelete(Path.Combine(workspaceDir, ".cursor", "cli.json"));
         TryDeleteFolder(Path.Combine(workspaceDir, ".gemini"));
         TryDeleteFolder(Path.Combine(workspaceDir, ".omp"));
         TryDeleteFolder(Path.Combine(workspaceDir, ".vscode"));

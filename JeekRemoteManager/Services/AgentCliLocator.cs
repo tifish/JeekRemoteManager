@@ -6,8 +6,7 @@ namespace JeekRemoteManager.Services;
 
 /// <summary>
 /// Finds the installed agent executables on Windows — CLIs (<c>claude</c>, <c>codex</c>,
-/// <c>grok</c>, <c>agy</c>, Cursor's <c>agent.cmd</c>) and the editors and desktop apps opened
-/// on a workspace folder.
+/// <c>grok</c>, <c>agy</c>) and the editors and desktop apps opened on a workspace folder.
 /// </summary>
 public static class AgentCliLocator
 {
@@ -182,39 +181,35 @@ public static class AgentCliLocator
     }
 
     /// <summary>
-    /// Returns the full path to <c>Cursor.exe</c>, or <c>null</c> if it is not installed.
-    /// Cursor ships as a per-user Programs install by default.
+    /// Returns the full path to the Grok Build desktop app (Agents Window), or <c>null</c> if it
+    /// is not installed. Grok Build Desktop evolved from Cursor and currently still distributes
+    /// as <c>Cursor.exe</c> under per-user or Program Files install folders; future <c>Grok Build</c>
+    /// install paths are probed first.
     /// </summary>
-    public static string? FindCursor()
+    public static string? FindGrokDesktop()
     {
-        foreach (var candidate in EnumerateCursorCandidates())
+        foreach (var candidate in EnumerateGrokDesktopCandidates())
         {
             if (File.Exists(candidate))
                 return ResolveRealPath(candidate);
         }
 
-        var found = FindOnPath("Cursor.exe") ?? FindOnPath("cursor.cmd");
-        return found is null ? null : ResolveRealPath(found);
-    }
+        var found = FindOnPath("Grok Build.exe")
+                    ?? FindOnPath("grok-build.cmd")
+                    ?? FindOnPath("Cursor.exe")
+                    ?? FindOnPath("cursor.cmd");
+        if (found is not null)
+            return ResolveRealPath(found);
 
-    /// <summary>
-    /// Returns the full path to the Cursor CLI agent launcher, or <c>null</c> if it is not
-    /// installed. The official installer writes only <c>agent.cmd</c>/<c>agent.ps1</c> (plus the
-    /// legacy <c>cursor-agent</c> spelling) under <c>%LOCALAPPDATA%\cursor-agent</c>; there is no
-    /// <c>.exe</c> entry point, and CreateProcess resolves the batch launcher on its own.
-    /// PATH is probed under the unambiguous <c>cursor-agent</c> name only — a bare <c>agent</c>
-    /// collides with other vendors (Grok ships <c>agent.exe</c> in its own bin directory).
-    /// </summary>
-    public static string? FindCursorCli()
-    {
-        foreach (var candidate in EnumerateCursorCliCandidates())
+        // Custom install folders still register the desktop protocol handler; only accept it
+        // when the referenced executable actually exists on disk (uninstalls can leave stale keys).
+        foreach (var scheme in new[] { "grok-build", "cursor" })
         {
-            if (File.Exists(candidate))
-                return ResolveRealPath(candidate);
+            if (TryExtractExecutableFromProtocolHandler(scheme) is { } exe)
+                return ResolveRealPath(exe);
         }
 
-        var found = FindOnPath("cursor-agent.cmd");
-        return found is null ? null : ResolveRealPath(found);
+        return null;
     }
 
     /// <summary>
@@ -257,7 +252,12 @@ public static class AgentCliLocator
         }
 
         // The handler command is `"<exe>" "%1"`.
-        if (FindProtocolHandler("t3code") is { } command && command.StartsWith('"'))
+        return TryExtractExecutableFromProtocolHandler("t3code");
+    }
+
+    private static string? TryExtractExecutableFromProtocolHandler(string scheme)
+    {
+        if (FindProtocolHandler(scheme) is { } command && command.StartsWith('"'))
         {
             var end = command.IndexOf('"', 1);
             if (end > 1 && command[1..end] is var exe && File.Exists(exe))
@@ -343,22 +343,14 @@ public static class AgentCliLocator
         yield return Path.Combine(appData, "npm", "codex.exe");
     }
 
-    private static System.Collections.Generic.IEnumerable<string> EnumerateCursorCandidates()
+    private static System.Collections.Generic.IEnumerable<string> EnumerateGrokDesktopCandidates()
     {
         var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        yield return Path.Combine(localAppData, "Programs", "Grok Build", "Grok Build.exe");
+        yield return Path.Combine(programFiles, "Grok Build", "Grok Build.exe");
         yield return Path.Combine(localAppData, "Programs", "Cursor", "Cursor.exe");
-
-        yield return Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
-            "Cursor",
-            "Cursor.exe");
-    }
-
-    private static System.Collections.Generic.IEnumerable<string> EnumerateCursorCliCandidates()
-    {
-        var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        yield return Path.Combine(localAppData, "cursor-agent", "agent.cmd");
-        yield return Path.Combine(localAppData, "cursor-agent", "cursor-agent.cmd");
+        yield return Path.Combine(programFiles, "Cursor", "Cursor.exe");
     }
 
     private static System.Collections.Generic.IEnumerable<string> EnumerateAntigravityCliCandidates()

@@ -36,11 +36,11 @@ AI 面板的选项菜单既能在资源管理器中打开工作区，也能复�
 
 一些各家 agent 的具体差异必须记在这里，否则很容易踩：
 
-- **按字母排序**：`AgentCliCatalog` 里的 agent 列表与 `AgentMcpConfigCatalog.All` 都按显示名（`Label`）字母序排列。已移除的 agent（如 Gemini CLI、OMP、VS Code、Zed）在生成的工作区刷新时会顺手删掉旧配置目录，但**绝不动**用户项目目录里可能属于用户自己的同名文件夹。
+- **按字母排序**：`AgentCliCatalog` 里的 agent 列表与 `AgentMcpConfigCatalog.All` 都按显示名（`Label`）字母序排列。已移除的 agent（如 Cursor CLI、Gemini CLI、OMP、VS Code、Zed）在生成的工作区刷新时会顺手删掉旧配置（如 `.cursor/cli.json`、`.omp`、`.vscode`、`.zed`），但**绝不动**用户项目目录里可能属于用户自己的同名文件夹。
 - **Codex 的 `default_tools_approval_mode` 必须写在配置文件里**，不能用 `codex -c` 覆盖。没有 `url`/`command` 的部分 `mcp_servers.*` 补丁会以 "invalid transport" 加载失败。
 - **OpenCode** 的条目形状是 `{ type: "local", command: [exe, ...args] }`，根键名为 `mcp`（其余 JSON 配置均为 `mcpServers`）。
 - **Claude** 把项目级 `.mcp.json` 的服务器视为未受信任，直到用户批准。工作区是 JRM 自己生成的且适配器已钉在当前连接上，所以在项目局部设置里**只批准我们这一个服务器**。不这么做的话，新连接会静默地在没有任何 `jrm-remote` 工具的情况下启动 Claude，即使 `--allowedTools` 里写了这些工具名。
-- **Cursor CLI** 没有"授予某一个 MCP 服务器的工具"的命令行开关，项目级服务器也不像用户级那样自动批准。所以用它的项目权限文件同时覆盖这两件事，比 `--force` 那种一揽子 shell 权限窄得多。
+- **Grok Build 桌面版（Agents Window）**源于 Cursor 合并重塑，项目级和全局 MCP 配置仍分别读 `.cursor/mcp.json` 和 `~/.cursor/mcp.json`（不读 `.grok/config.toml`）。生成的工作区同步写 `.cursor/permissions.json` 的 `mcpAllowlist` 仅放行本连接 MCP 服务器工具，不放大本地终端权限。
 - **Antigravity** 的 `.agents/mcp_config.json` 没有文档化的按服务器自动批准；它的一揽子自动批准会连本地 shell 和文件写入一起覆盖，比其它 agent 在这里被授予的远程工具宽太多。**所以对 Antigravity 不加授权参数**，由用户在 agent 里自己确认。
 - **Pi** 上游刻意没有内置 MCP 客户端。JRM 附带一个小的第一方扩展，读取工作区的 `.mcp.json` 并只暴露那一个服务器的工具。扩展放在 `bin/Data` 下，使它成为运行时的一部分。
 
@@ -66,9 +66,9 @@ AI 面板的选项菜单既能在资源管理器中打开工作区，也能复�
 - Claude Code：`~/.claude.json`
 - Claude Desktop：MSIX 包存在 `LocalCache\Roaming\Claude` 时写包内 `claude_desktop_config.json`，否则写 `%APPDATA%\Claude\claude_desktop_config.json`
 - Codex：`%CODEX_HOME%\config.toml`（默认 `~/.codex/config.toml`）
-- Cursor：`~/.cursor/mcp.json`
 - GitHub Copilot：`%COPILOT_HOME%\mcp-config.json`（默认 `~/.copilot/mcp-config.json`）
-- Grok：`%GROK_HOME%\config.toml`（默认 `~/.grok/config.toml`）
+- Grok CLI：`%GROK_HOME%\config.toml`（默认 `~/.grok/config.toml`）
+- Grok Desktop：`~/.cursor/mcp.json`
 - OpenCode：`~/.config/opencode/opencode.json`
 - Pi：`%PI_CODING_AGENT_DIR%\mcp.json`（默认 `~/.pi/agent/mcp.json`，兼容新版 Pi 原生 MCP 与 `pi-mcp-adapter`）
 
@@ -89,7 +89,7 @@ AI 面板的选项菜单既能在资源管理器中打开工作区，也能复�
 - **桌面协议可用性必须显式检查**。ShellExecute 对任何 URI 都能调用，未注册的 scheme 只会在用户点了之后才失败，所以要先查注册的处理器。注意**打包应用（MSIX/Store）只在 scheme 键下写一个 `URL Protocol` 值**，激活走包清单，没有 `shell\open\command`——所以查处理器命令的那条路对它们一律查不到，得单独判断 scheme 是否已注册。**Claude 桌面版和 Codex 桌面版现在都是这种包**，光查处理器命令会把装好的桌面应用报成没装。
 - **Codex 桌面版必须走 deep link，不能走 `codex app [PATH]`**。Windows 上 `codex app` 只是用 PowerShell 找到 MSIX 包的开始菜单 AppID 再 `Start-Process` 它，**不带任何参数**：应用起来了，但停在自己的首页，路径被丢掉。打开工作区的唯一办法是 `codex://threads/new?path=<工作区>`，它在应用没运行时也会把应用拉起来。桌面应用没装时才回退到 `codex app`——那条路会打开应用安装器。
 - **提权运行时 Codex CLI 要关掉共享 daemon**。新版 Codex 默认自动拉起共享的 app-server daemon，但拒绝从管理员进程启动它（"start the Windows daemon from a non-elevated terminal"），直接退出。JRM 提权运行时（包括关闭 UAC 的机器——那里所有进程都是提权的，根本没有非提权终端可用）就给 Codex 加 `-c features.daemon_auto_start=false`。不用报错里建议的 `--no-daemon`：旧版 Codex 不认识这个参数会拒绝启动，而未知的 feature 键只会被忽略。非提权时不加，保留 daemon 的会话共享。
-- Cursor CLI 只在 PATH 上按**无歧义的 `cursor-agent`** 名字探测——裸 `agent` 会和别家撞（Grok 在自己的 bin 目录里就有 `agent.exe`）。
+- **Grok Build 桌面版**在 Windows 上优先探测 `Grok Build.exe`，并兼容当前官方安装包沿用的 `Cursor.exe` 路径与协议处理器（仅在目标可执行文件实际存在时才认可，防止卸载残留注册表误报）。
 
 探测结果**短暂缓存**：一次探测要走遍 PATH 上所有支持的工具外加注册表，是几百次同步查找，而且原先每次打开面板都在 UI 线程上跑两遍。缓存时间的选择原则是：长到让打开一个 AI 面板期间的多次调用共享一次探测，但**远短于用户跑去下载页或外部控制台安装一趟的时间**——那样装好的 agent 必须在用户回来时就出现，不需要重启应用。探测在锁外进行（几百次文件系统和注册表查找，持锁会把其他调用方全堵在后面）；两个调用方同时探测就都探测，谁的快照胜出都一样新。
 
@@ -97,7 +97,7 @@ AI 面板的选项菜单既能在资源管理器中打开工作区，也能复�
 
 ### T3 Code
 
-T3 Code（Electron，`%LOCALAPPDATA%\Programs\t3code\T3 Code (<渠道>).exe`）是 agent 宿主，底下跑 Claude / Codex / Cursor 等，所以它**只有 Desktop 一个 surface**，打开的就是同一个工作区。验证过的现状（对应 0.1.0 beta）：
+T3 Code（Electron，`%LOCALAPPDATA%\Programs\t3code\T3 Code (<渠道>).exe`）是 agent 宿主，底下跑 Claude / Codex 等，所以它**只有 Desktop 一个 surface**，打开的就是同一个工作区。验证过的现状（对应 0.1.0 beta）：
 
 - **`t3code:` 链接带不了本地文件夹**。`t3code://new?...` 只认 `prompt` / `repo`（GitHub `owner/name`）/ `pr` / `provider` / `model`，`t3code://threads/...` 打开已有线程。
 - 唯一公开的入口是应用自带的 **`t3 app [PATH]`**：桌面应用启动时把 `t3.cmd` 写进 `%T3CODE_HOME%\bin`（默认 `~\.t3\bin`），它经应用的本地控制管道发 `open-workspace`，应用建项目（已有就复用）并打开线程。**只探测这个位置**，PATH 上裸 `t3` 名字太泛，不认。

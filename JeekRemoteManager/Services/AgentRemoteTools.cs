@@ -75,20 +75,12 @@ public enum AgentCliKind
     Claude,
     Codex,
     Copilot,
-
-    /// <summary>
-    /// Cursor ships a terminal agent (<c>agent</c>, formerly <c>cursor-agent</c>) beside the
-    /// editor. Both read the same <c>.cursor/mcp.json</c> and the same rules, so this is one
-    /// provider whose run mode picks the surface.
-    /// </summary>
-    Cursor,
-
     Grok,
     OpenCode,
     Pi,
 
     /// <summary>
-    /// T3 Code: a desktop host that runs Claude, Codex, Cursor, and others on a project folder.
+    /// T3 Code: a desktop host that runs Claude, Codex, and others on a project folder.
     /// It has no terminal surface of its own, so it is offered in Desktop mode only.
     /// </summary>
     T3Code,
@@ -269,13 +261,6 @@ public static class AgentCliCatalog
                     AgentCliKind.Codex, AgentSurfaceKind.Desktop, codexPath,
                     isAvailableWithoutExecutable: AgentCliLocator.IsUriSchemeRegistered("codex")),
             }),
-            new(AgentCliKind.Cursor, "Cursor", new Dictionary<AgentSurfaceKind, AgentSurface>
-            {
-                [AgentSurfaceKind.Terminal] = Surface(
-                    AgentCliKind.Cursor, AgentSurfaceKind.Terminal, AgentCliLocator.FindCursorCli()),
-                [AgentSurfaceKind.Ide] = Surface(
-                    AgentCliKind.Cursor, AgentSurfaceKind.Ide, AgentCliLocator.FindCursor()),
-            }),
             new(AgentCliKind.Copilot, "GitHub Copilot", new Dictionary<AgentSurfaceKind, AgentSurface>
             {
                 [AgentSurfaceKind.Terminal] = Surface(
@@ -286,7 +271,13 @@ public static class AgentCliCatalog
                     AgentCliKind.Copilot, AgentSurfaceKind.Desktop, path: null,
                     isAvailableWithoutExecutable: true),
             }),
-            Terminal(AgentCliKind.Grok, "Grok", AgentCliLocator.FindGrok()),
+            new(AgentCliKind.Grok, "Grok", new Dictionary<AgentSurfaceKind, AgentSurface>
+            {
+                [AgentSurfaceKind.Terminal] = Surface(
+                    AgentCliKind.Grok, AgentSurfaceKind.Terminal, AgentCliLocator.FindGrok()),
+                [AgentSurfaceKind.Desktop] = Surface(
+                    AgentCliKind.Grok, AgentSurfaceKind.Desktop, AgentCliLocator.FindGrokDesktop()),
+            }),
             Terminal(AgentCliKind.OpenCode, "OpenCode", AgentCliLocator.FindOpenCode()),
             Terminal(AgentCliKind.Pi, "Pi", AgentCliLocator.FindPi()),
             new(AgentCliKind.T3Code, "T3 Code", new Dictionary<AgentSurfaceKind, AgentSurface>
@@ -332,8 +323,6 @@ public static class AgentCliCatalog
     public static IReadOnlyList<AgentCliRunMode> RunModesFor(AgentCliKind kind) => kind switch
     {
         AgentCliKind.T3Code => [AgentCliRunMode.Desktop],
-        AgentCliKind.Cursor =>
-            [AgentCliRunMode.Cli, AgentCliRunMode.WindowsTerminal, AgentCliRunMode.Ide],
         AgentCliKind.Antigravity =>
         [
             AgentCliRunMode.Cli,
@@ -341,7 +330,7 @@ public static class AgentCliCatalog
             AgentCliRunMode.Desktop,
             AgentCliRunMode.Ide,
         ],
-        AgentCliKind.Claude or AgentCliKind.Codex or AgentCliKind.Copilot =>
+        AgentCliKind.Claude or AgentCliKind.Codex or AgentCliKind.Copilot or AgentCliKind.Grok =>
             [AgentCliRunMode.Cli, AgentCliRunMode.WindowsTerminal, AgentCliRunMode.Desktop],
         _ => [AgentCliRunMode.Cli, AgentCliRunMode.WindowsTerminal],
     };
@@ -359,7 +348,6 @@ public static class AgentCliCatalog
             AgentCliKind.Codex => BuildCodexArguments(),
             AgentCliKind.Grok => BuildGrokArguments(serverName),
             AgentCliKind.Copilot => BuildCopilotArguments(serverName),
-            AgentCliKind.Cursor => BuildCursorArguments(),
             AgentCliKind.Pi => BuildPiArguments(),
             AgentCliKind.Antigravity => BuildAntigravityArguments(),
             _ => Array.Empty<string>(),
@@ -367,9 +355,9 @@ public static class AgentCliCatalog
 
     /// <summary>
     /// How this agent's desktop surface is opened, if it has one. Claude registers a URI,
-    /// Copilot has an official hosted app launcher, Antigravity is launched through its
-    /// executable, and T3 Code — whose links cannot carry a folder — through its <c>t3 app</c>
-    /// command.
+    /// Copilot has an official hosted app launcher, Antigravity and Grok Build are launched
+    /// through their executables, and T3 Code — whose links cannot carry a folder — through its
+    /// <c>t3 app</c> command.
     /// <para>
     /// Codex is decided at launch time. Its deep link is the only way to open a workspace:
     /// on Windows <c>codex app [PATH]</c> resolves the Start menu AppID of the MSIX package
@@ -384,7 +372,7 @@ public static class AgentCliCatalog
         AgentCliKind.Codex => AgentCliLocator.IsUriSchemeRegistered("codex")
             ? AgentDesktopLaunch.Protocol
             : AgentDesktopLaunch.Executable,
-        AgentCliKind.Antigravity => AgentDesktopLaunch.Executable,
+        AgentCliKind.Antigravity or AgentCliKind.Grok => AgentDesktopLaunch.Executable,
         AgentCliKind.T3Code => AgentDesktopLaunch.Cli,
         _ => AgentDesktopLaunch.None,
     };
@@ -439,7 +427,7 @@ public static class AgentCliCatalog
             // Only reached when Codex Desktop is not installed: `codex app` then opens the
             // app installer. An installed app is opened through its deep link instead.
             AgentCliKind.Codex => ["app", workspacePath],
-            AgentCliKind.Antigravity => [workspacePath],
+            AgentCliKind.Antigravity or AgentCliKind.Grok => [workspacePath],
             _ => Array.Empty<string>(),
         };
     }
@@ -478,17 +466,6 @@ public static class AgentCliCatalog
         // Copilot CLI accepts an MCP server name here and grants all tools from that one server.
         // This is narrower than --yolo, which would also auto-approve local shell/file work.
         return [$"--allow-tool={serverName}"];
-    }
-
-    private static IReadOnlyList<string> BuildCursorArguments()
-    {
-        // Cursor auto-approves MCP servers coming from the user's own global config, but a
-        // project-level .cursor/mcp.json — which is what this workspace holds — still has to be
-        // approved. The workspace declares exactly one server (ours), so this approves nothing
-        // else, and it stays far narrower than --force/--yolo, which would also allow local
-        // shell work. Which of that server's tools may then run unattended is decided by the
-        // Mcp(jrm-remote:*) permission written into .cursor/cli.json.
-        return ["--approve-mcps"];
     }
 
     private static IReadOnlyList<string> BuildPiArguments()

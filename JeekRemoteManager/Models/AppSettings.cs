@@ -18,11 +18,11 @@ public enum AgentCliRunMode
     WindowsTerminal = 1,
 
     /// <summary>
-    /// Open the workspace folder in an IDE (Antigravity, Cursor).
+    /// Open the workspace folder in an IDE (Antigravity).
     /// </summary>
     Ide = 3,
 
-    /// <summary>Open Claude/Codex desktop via protocol URI (not Grok).</summary>
+    /// <summary>Open the agent's desktop app on the workspace folder.</summary>
     Desktop = 2,
 }
 
@@ -231,12 +231,15 @@ public class MachineAppSettings
     public string? FileBrowserEditorPath { get; set; }
 
     /// <summary>
-    /// AI panel launch mode for Claude/Codex. Machine-bound: Windows Terminal and
-    /// the desktop protocol handlers may not exist on another machine.
+    /// AI panel launch mode for desktop-capable agents. Machine-bound: Windows Terminal,
+    /// desktop executables, and protocol handlers may not exist on another machine.
     /// </summary>
     public AgentCliRunMode AiRunMode { get; set; } = AgentCliRunMode.Cli;
 
-    /// <summary>AI panel launch mode for Grok (CLI / Windows Terminal only).</summary>
+    /// <summary>
+    /// AI panel launch mode for terminal-only agents (CLI / Windows Terminal only).
+    /// Kept under the historical name so existing settings survive.
+    /// </summary>
     public AgentCliRunMode AiGrokRunMode { get; set; } = AgentCliRunMode.Cli;
 
     /// <summary>AI panel: hide the SSH terminal while the AI side panel is open.</summary>

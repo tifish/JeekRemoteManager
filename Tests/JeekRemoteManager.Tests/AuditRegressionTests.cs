@@ -557,7 +557,6 @@ public sealed class AuditRegressionTests
                 "Antigravity",
                 "Claude",
                 "Codex",
-                "Cursor",
                 "GitHub Copilot",
                 "Grok",
                 "OpenCode",
@@ -576,15 +575,20 @@ public sealed class AuditRegressionTests
         var root = Path.Combine(Path.GetTempPath(), "jrm-agent-cleanup-" + Guid.NewGuid().ToString("N"));
         try
         {
+            Directory.CreateDirectory(Path.Combine(root, ".cursor"));
             Directory.CreateDirectory(Path.Combine(root, ".omp"));
             Directory.CreateDirectory(Path.Combine(root, ".vscode"));
             Directory.CreateDirectory(Path.Combine(root, ".zed"));
+            File.WriteAllText(Path.Combine(root, ".cursor", "cli.json"), "{}");
             File.WriteAllText(Path.Combine(root, ".omp", "mcp.json"), "{}");
             File.WriteAllText(Path.Combine(root, ".vscode", "mcp.json"), "{}");
             File.WriteAllText(Path.Combine(root, ".zed", "settings.json"), "{}");
 
             AgentCliWorkspace.WriteProjectMcpConfigs(root, "vps/bwg");
 
+            Assert.False(File.Exists(Path.Combine(root, ".cursor", "cli.json")));
+            Assert.True(File.Exists(Path.Combine(root, ".cursor", "mcp.json")));
+            Assert.True(File.Exists(Path.Combine(root, ".cursor", "permissions.json")));
             Assert.False(Directory.Exists(Path.Combine(root, ".omp")));
             Assert.False(Directory.Exists(Path.Combine(root, ".vscode")));
             Assert.False(Directory.Exists(Path.Combine(root, ".zed")));
@@ -724,12 +728,12 @@ public sealed class AuditRegressionTests
         {
             var env = AgentMcpConfigCatalog.GlobalConfigEnvironment.Isolated(globalRoot);
             var antigravityPath = Path.Combine(globalRoot, ".gemini", "config", "mcp_config.json");
-            var cursorPath = Path.Combine(globalRoot, ".cursor", "mcp.json");
+            var grokDesktopPath = Path.Combine(globalRoot, ".cursor", "mcp.json");
             var projectMcpPath = Path.Combine(projectDir, ".mcp.json");
 
             // Empty 0-byte file, whitespace/BOM-only file, and empty project config.
             File.WriteAllBytes(antigravityPath, []);
-            File.WriteAllText(cursorPath, "\uFEFF   \r\n\t  ");
+            File.WriteAllText(grokDesktopPath, "\uFEFF   \r\n\t  ");
             File.WriteAllBytes(projectMcpPath, []);
 
             // Listing and removing against empty files must not throw.
@@ -738,19 +742,19 @@ public sealed class AuditRegressionTests
             Assert.True(File.Exists(antigravityPath));
 
             // Global write merges cleanly into empty/whitespace-only JSON files.
-            var written = AgentProjectLink.WriteGlobalApplication(["antigravity", "cursor"], env);
-            Assert.Equal(["antigravity", "cursor"], written);
-            Assert.Equal(["antigravity", "cursor"], AgentProjectLink.ListWrittenGlobalApplicationTargetIds(env));
+            var written = AgentProjectLink.WriteGlobalApplication(["antigravity", "grok-desktop"], env);
+            Assert.Equal(["antigravity", "grok-desktop"], written);
+            Assert.Equal(["antigravity", "grok-desktop"], AgentProjectLink.ListWrittenGlobalApplicationTargetIds(env));
 
             var antigravityJson = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(antigravityPath))!.AsObject();
             Assert.Equal(
                 AgentWorkspaceLink.AdapterPath,
                 antigravityJson["mcpServers"]![AgentProjectLink.ApplicationMcpServerName]!["command"]!.GetValue<string>());
 
-            var cursorJson = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(cursorPath))!.AsObject();
+            var grokDesktopJson = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(grokDesktopPath))!.AsObject();
             Assert.Equal(
                 AgentWorkspaceLink.AdapterPath,
-                cursorJson["mcpServers"]![AgentProjectLink.ApplicationMcpServerName]!["command"]!.GetValue<string>());
+                grokDesktopJson["mcpServers"]![AgentProjectLink.ApplicationMcpServerName]!["command"]!.GetValue<string>());
 
             // Project write also merges cleanly into an empty JSON config file.
             AgentProjectLink.WriteApplicationInto(projectDir, [".mcp.json"]);

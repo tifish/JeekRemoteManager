@@ -1529,7 +1529,8 @@ internal static partial class DebugMcpServer
         var sortedAlphabetically = providerLabels.SequenceEqual(
             providerLabels.OrderBy(label => label, StringComparer.OrdinalIgnoreCase));
         var excludesRemoved = !providerLabels.Any(label =>
-            label.Equals("OMP", StringComparison.OrdinalIgnoreCase)
+            label.Equals("Cursor", StringComparison.OrdinalIgnoreCase)
+            || label.Equals("OMP", StringComparison.OrdinalIgnoreCase)
             || label.Equals("VS Code", StringComparison.OrdinalIgnoreCase)
             || label.Equals("Zed", StringComparison.OrdinalIgnoreCase));
         sb.AppendLine($"providers={string.Join(", ", providerLabels)}");
@@ -1753,14 +1754,14 @@ internal static partial class DebugMcpServer
                 $"mcp__{AgentCliWorkspace.McpServerName}",
                 StringComparison.Ordinal));
 
-        var cursorPermissionsPath = Path.Combine(workspace, ".cursor", "cli.json");
-        var cursorAllowed =
-            File.Exists(cursorPermissionsPath)
-            && TryParseJsonObject(File.ReadAllText(cursorPermissionsPath))
-                ?["permissions"]?["allow"] is JsonArray cursorAllow
-            && cursorAllow.Any(node => string.Equals(
+        var grokDesktopPermissionsPath = Path.Combine(workspace, ".cursor", "permissions.json");
+        var grokDesktopAllowed =
+            File.Exists(grokDesktopPermissionsPath)
+            && TryParseJsonObject(File.ReadAllText(grokDesktopPermissionsPath))
+                ?["mcpAllowlist"] is JsonArray grokDesktopAllow
+            && grokDesktopAllow.Any(node => string.Equals(
                 node?.GetValue<string>(),
-                $"Mcp({AgentCliWorkspace.McpServerName}:*)",
+                $"{AgentCliWorkspace.McpServerName}:*",
                 StringComparison.Ordinal));
 
         var expectedArguments = new List<string>();
@@ -1795,7 +1796,8 @@ internal static partial class DebugMcpServer
             ("instance registration", McpAdapterRegistration.IsCurrentInstanceRegistered()),
             ("catalog sorted", catalogSorted),
             ("obsolete agent configs absent",
-                !Directory.Exists(Path.Combine(workspace, ".omp"))
+                !File.Exists(Path.Combine(workspace, ".cursor", "cli.json"))
+                && !Directory.Exists(Path.Combine(workspace, ".omp"))
                 && !Directory.Exists(Path.Combine(workspace, ".vscode"))
                 && !Directory.Exists(Path.Combine(workspace, ".zed"))),
             ("AGENTS.md", agents.Contains($"**Adapter:** `{adapter}`", StringComparison.Ordinal)
@@ -1804,7 +1806,7 @@ internal static partial class DebugMcpServer
                               StringComparison.Ordinal)),
             ("Claude approval", claudeApproved),
             ("Claude tool permission", claudeToolsAllowed),
-            ("Cursor CLI permission", cursorAllowed),
+            ("Grok Desktop permission", grokDesktopAllowed),
         };
 
         // Every config in the catalog must exist, launch the adapter, and be pinned to this

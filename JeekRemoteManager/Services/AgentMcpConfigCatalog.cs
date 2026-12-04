@@ -39,7 +39,7 @@ public static class AgentMcpConfigCatalog
     /// <param name="RelativePath">Config path relative to the project/workspace root, forward-slashed.</param>
     /// <param name="JsonRootKey">
     /// Root key holding the server map, for <see cref="ConfigFormat.Json"/> only. Antigravity,
-    /// Claude, Copilot CLI and Cursor read <c>mcpServers</c>; OpenCode reads <c>mcp</c>.
+    /// Claude, Copilot CLI and Grok Desktop read <c>mcpServers</c>; OpenCode reads <c>mcp</c>.
     /// </param>
     /// <param name="SupportsApprovalMode">
     /// Codex only: <c>default_tools_approval_mode</c> must live in this file rather than a
@@ -139,8 +139,8 @@ public static class AgentMcpConfigCatalog
         new("Claude Code / Desktop, Copilot CLI / Desktop, Pi extension", ".mcp.json",
             ConfigFormat.Json, "mcpServers", IncludeAllTools: true),
         new("Codex", ".codex/config.toml", ConfigFormat.Toml, SupportsApprovalMode: true),
-        new("Cursor (IDE / CLI)", ".cursor/mcp.json", ConfigFormat.Json, "mcpServers"),
-        new("Grok", ".grok/config.toml", ConfigFormat.Toml),
+        new("Grok CLI", ".grok/config.toml", ConfigFormat.Toml),
+        new("Grok Desktop", ".cursor/mcp.json", ConfigFormat.Json, "mcpServers"),
         new("OpenCode", "opencode.json", ConfigFormat.Json, "mcp",
             JsonStyle: JsonEntryStyle.OpenCodeLocal),
     ];
@@ -178,12 +178,6 @@ public static class AgentMcpConfigCatalog
                 "config.toml"),
             SupportsApprovalMode: true),
         new(
-            "cursor",
-            "Cursor (IDE / CLI)",
-            ConfigFormat.Json,
-            env => Path.Combine(env.UserProfile, ".cursor", "mcp.json"),
-            JsonRootKey: "mcpServers"),
-        new(
             "copilot",
             "GitHub Copilot (CLI / Desktop)",
             ConfigFormat.Json,
@@ -194,11 +188,17 @@ public static class AgentMcpConfigCatalog
             IncludeAllTools: true),
         new(
             "grok",
-            "Grok",
+            "Grok CLI",
             ConfigFormat.Toml,
             env => Path.Combine(
                 ResolveEnvHome(env, "GROK_HOME", Path.Combine(env.UserProfile, ".grok")),
                 "config.toml")),
+        new(
+            "grok-desktop",
+            "Grok Desktop",
+            ConfigFormat.Json,
+            env => Path.Combine(env.UserProfile, ".cursor", "mcp.json"),
+            JsonRootKey: "mcpServers"),
         new(
             "opencode",
             "OpenCode",

@@ -1645,6 +1645,12 @@ try
     }
     expectedOpenCodeCommand.Add("--connection");
     expectedOpenCodeCommand.Add("vps/bwg");
+    var grokDesktopPermissions = File.Exists(Path.Combine(workspace, ".cursor", "permissions.json"))
+        ? JsonNode.Parse(File.ReadAllText(Path.Combine(workspace, ".cursor", "permissions.json"))) as JsonObject
+        : null;
+    var grokDesktopAllow = (grokDesktopPermissions?["mcpAllowlist"] as JsonArray)?
+        .Select(node => node?.GetValue<string>())
+        .ToArray() ?? [];
     var claudeSettings = File.Exists(Path.Combine(workspace, ".claude", "settings.local.json"))
         ? File.ReadAllText(Path.Combine(workspace, ".claude", "settings.local.json"))
         : "";
@@ -1675,6 +1681,8 @@ try
           && codexToml.Contains("default_tools_approval_mode = \"approve\"", StringComparison.Ordinal)
           && !codexToml.Contains("transport =", StringComparison.Ordinal)
           && grokToml.Contains(smokeAdapter, StringComparison.Ordinal)
+          && grokDesktopAllow.Contains("jrm-remote:*", StringComparer.Ordinal)
+          && !File.Exists(Path.Combine(workspace, ".cursor", "cli.json"))
           && openCodeJson?["mcp"]?["jrm-remote"]?["type"]?.GetValue<string>() == "local"
           && openCodeJson["mcp"]?["jrm-remote"]?["command"] is JsonArray openCodeCommand
           && openCodeCommand.Select(node => node?.GetValue<string>())
@@ -1783,10 +1791,13 @@ try
     var codexDesktopArgs = AgentCliCatalog.BuildDesktopArguments(AgentCliKind.Codex, desktopPath);
     var antigravityDesktopArgs =
         AgentCliCatalog.BuildDesktopArguments(AgentCliKind.Antigravity, desktopPath);
+    var grokDesktopArgs =
+        AgentCliCatalog.BuildDesktopArguments(AgentCliKind.Grok, desktopPath);
     Check(AgentCliCatalog.SupportsDesktop(AgentCliKind.Claude)
           && AgentCliCatalog.SupportsDesktop(AgentCliKind.Codex)
           && AgentCliCatalog.SupportsDesktop(AgentCliKind.Copilot)
-          && !AgentCliCatalog.SupportsDesktop(AgentCliKind.Grok)
+          && AgentCliCatalog.SupportsDesktop(AgentCliKind.Grok)
+          && !AgentCliCatalog.SupportsDesktop(AgentCliKind.OpenCode)
           && claudeDesktopUri == $"claude://code/new?folder={encodedDesktopPath}"
           // `codex app [PATH]` only starts the MSIX app and drops the path, so an installed
           // Codex Desktop is opened through its deep link; the CLI stays the fallback that
@@ -1798,6 +1809,8 @@ try
           && claudeDesktopUri.Contains("folder=", StringComparison.Ordinal)
           && codexDesktopArgs.SequenceEqual(["app", desktopPath])
           && antigravityDesktopArgs.SequenceEqual([desktopPath])
+          && grokDesktopArgs.SequenceEqual([desktopPath])
+          && AgentCliCatalog.DesktopLaunch(AgentCliKind.Grok) == AgentDesktopLaunch.Executable
           // T3 Code's links cannot carry a folder; its `t3 app` command opens it instead.
           && AgentCliCatalog.DesktopLaunch(AgentCliKind.T3Code) == AgentDesktopLaunch.Cli
           && AgentCliCatalog.RunModesFor(AgentCliKind.T3Code).SequenceEqual([AgentCliRunMode.Desktop])
@@ -1807,7 +1820,7 @@ try
                  + "    at catch (file:///x.mjs:1:1)\n")
              == "Could not reach the app.",
           "Desktop mode hands Claude/Codex a folder-aware URI, Copilot its launcher, "
-          + "Antigravity executable arguments, and T3 Code its open command");
+          + "Antigravity/Grok executable arguments, and T3 Code its open command");
 
     var providers = AgentCliCatalog.Discover();
     var allMissingSurfacesHaveAction = providers.All(provider =>
@@ -1831,6 +1844,8 @@ try
     var copilotDesktop = providers.First(p => p.Kind == AgentCliKind.Copilot)
         .Surfaces[AgentSurfaceKind.Desktop];
     var antigravityProvider = providers.First(p => p.Kind == AgentCliKind.Antigravity);
+    var grokDesktop = providers.First(p => p.Kind == AgentCliKind.Grok)
+        .Surfaces[AgentSurfaceKind.Desktop];
     var preferredAgentInstallActions =
         new Dictionary<(AgentCliKind Kind, AgentSurfaceKind Surface), string>
         {
@@ -1848,14 +1863,14 @@ try
                 "irm https://chatgpt.com/codex/install.ps1 | iex",
             [(AgentCliKind.Codex, AgentSurfaceKind.Desktop)] =
                 "irm https://chatgpt.com/codex/install.ps1 | iex",
-            [(AgentCliKind.Cursor, AgentSurfaceKind.Ide)] =
-                "https://cursor.com/download",
             [(AgentCliKind.Copilot, AgentSurfaceKind.Terminal)] =
                 "winget install GitHub.Copilot",
             [(AgentCliKind.Copilot, AgentSurfaceKind.Desktop)] =
                 "https://github.com/copilot/app",
             [(AgentCliKind.Grok, AgentSurfaceKind.Terminal)] =
-                "irm https://x.ai/cli/install.ps1 | iex",
+                "irm https://x.ai/cli/unified/install.ps1 | iex",
+            [(AgentCliKind.Grok, AgentSurfaceKind.Desktop)] =
+                "https://grok.com/product/download#build",
             [(AgentCliKind.OpenCode, AgentSurfaceKind.Terminal)] =
                 "npm install -g opencode-ai",
             [(AgentCliKind.Pi, AgentSurfaceKind.Terminal)] =
@@ -1883,7 +1898,6 @@ try
             "Antigravity",
             "Claude",
             "Codex",
-            "Cursor",
             "GitHub Copilot",
             "Grok",
             "OpenCode",
@@ -1899,6 +1913,12 @@ try
                 AgentCliRunMode.WindowsTerminal,
                 AgentCliRunMode.Desktop,
             ])
+        && AgentCliCatalog.RunModesFor(AgentCliKind.Grok)
+            .SequenceEqual([
+                AgentCliRunMode.Cli,
+                AgentCliRunMode.WindowsTerminal,
+                AgentCliRunMode.Desktop,
+            ])
         && AgentCliCatalog.RunModesFor(AgentCliKind.OpenCode)
             .SequenceEqual([AgentCliRunMode.Cli, AgentCliRunMode.WindowsTerminal])
         && preferredAgentInstallActions.All(pair =>
@@ -1908,6 +1928,8 @@ try
         && allMissingSurfacesHaveAction
         && !claudeDesktop.CanAutoInstall
         && claudeDesktop.InstallHint == "https://claude.com/download"
+        && !grokDesktop.CanAutoInstall
+        && grokDesktop.InstallHint == "https://grok.com/product/download#build"
         && codexDesktop.CanAutoInstall
         && codexDesktop.ExecutablePath == codexTerminal.ExecutablePath
         && copilotDesktop.IsAvailable
@@ -2669,13 +2691,13 @@ try
     Check(File.GetLastWriteTimeUtc(tempRoamingSettingsPath) == unchangedWriteTime
           && File.ReadAllText(tempRoamingSettingsPath) == savedSettingsJson,
           "Unchanged roaming settings flush does not rewrite the existing file");
-    // Grok must never keep Desktop even if a stale value is written.
+    // Terminal-only slot (AiGrokRunMode) must never keep Desktop even if a stale value is written.
     tempSettings.Settings.AiGrokRunMode = AgentCliRunMode.Desktop;
-    Check(tempSettings.SaveIfChanged(), "Grok Desktop normalization flush succeeds");
+    Check(tempSettings.SaveIfChanged(), "Terminal-only run mode Desktop normalization flush succeeds");
     var reloadedGrokClamp = new SettingsService(tempMachineSettingsPath, tempRoamingSettingsPath);
     Check(reloadedGrokClamp.Settings.AiGrokRunMode == AgentCliRunMode.Cli
           && reloadedGrokClamp.Settings.AiRunMode == AgentCliRunMode.Desktop,
-          "AiGrokRunMode clamps Desktop to Cli without touching Claude/Codex AiRunMode");
+          "AiGrokRunMode clamps Desktop to Cli without touching desktop-capable AiRunMode");
     tempSettings.Settings.MainWindowWidth = 1200;
     Check(tempSettings.SaveIfChanged()
           && File.ReadAllText(tempMachineSettingsPath).Contains("\"MainWindowWidth\": 1200"),

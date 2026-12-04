@@ -265,7 +265,7 @@ public sealed partial class AgentCliPanelViewModel : ViewModelBase, IAsyncDispos
             return;
 
         // Rebuild options for the new provider and restore that family's stored mode
-        // (e.g. Grok CLI/WT → Claude Desktop → T3 Code's single Desktop mode).
+        // (e.g. OpenCode CLI/WT → Grok Desktop → T3 Code's single Desktop mode).
         if (SyncRunModeOptions(value.Kind, _resolvePreferredRunMode?.Invoke(value.Kind) ?? RunMode))
             return; // The run-mode change already requested a start.
 
@@ -1045,9 +1045,9 @@ public sealed partial class AgentCliPanelViewModel : ViewModelBase, IAsyncDispos
     /// <summary>
     /// Opens the workspace in the agent's desktop app, whichever way that agent supports:
     /// Claude and Codex register folder-aware URIs; Copilot uses its official app launcher (its
-    /// documented deep links cannot carry arbitrary local folders); Antigravity 2.0 starts on
-    /// the folder like an editor. Codex falls back to <c>codex app [PATH]</c>, which opens the
-    /// app installer, while its desktop app is not installed.
+    /// documented deep links cannot carry arbitrary local folders); Antigravity 2.0 and Grok Build
+    /// Desktop start on the folder like an editor. Codex falls back to <c>codex app [PATH]</c>,
+    /// which opens the app installer, while its desktop app is not installed.
     /// </summary>
     private bool TryStartDesktopApp(AgentCliDescriptor provider, AgentSurface? surface)
     {

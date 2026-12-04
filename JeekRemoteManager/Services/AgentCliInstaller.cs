@@ -16,7 +16,7 @@ public static class AgentCliInstaller
 
     private const string AntigravityDownload = "https://antigravity.google/download";
     private const string ClaudeDownload = "https://claude.com/download";
-    private const string CursorDownload = "https://cursor.com/download";
+    private const string GrokDownload = "https://grok.com/product/download#build";
     private const string T3CodeDownload = "https://t3.codes/download";
 
     /// <summary>
@@ -35,16 +35,12 @@ public static class AgentCliInstaller
             (AgentCliKind.Claude, _) => "irm https://claude.ai/install.ps1 | iex",
             (AgentCliKind.Codex, _) =>
                 "irm https://chatgpt.com/codex/install.ps1 | iex",
-            // The Cursor CLI has an official PowerShell installer of its own; the editor is a
-            // graphical download, so the two surfaces do not share an install action.
-            (AgentCliKind.Cursor, AgentSurfaceKind.Terminal) =>
-                "irm 'https://cursor.com/install?win32=true' | iex",
-            (AgentCliKind.Cursor, _) => CursorDownload,
             (AgentCliKind.Copilot, AgentSurfaceKind.Terminal) =>
                 "winget install GitHub.Copilot",
             (AgentCliKind.Copilot, AgentSurfaceKind.Desktop) =>
                 "https://github.com/copilot/app",
-            (AgentCliKind.Grok, _) => "irm https://x.ai/cli/install.ps1 | iex",
+            (AgentCliKind.Grok, AgentSurfaceKind.Desktop) => GrokDownload,
+            (AgentCliKind.Grok, _) => "irm https://x.ai/cli/unified/install.ps1 | iex",
             (AgentCliKind.OpenCode, _) => "npm install -g opencode-ai",
             (AgentCliKind.Pi, _) =>
                 "npm install -g --ignore-scripts @earendil-works/pi-coding-agent",
@@ -143,9 +139,8 @@ public static class AgentCliInstaller
         (AgentCliKind.Claude, AgentSurfaceKind.Terminal) => AgentCliLocator.FindClaude(),
         (AgentCliKind.Claude, AgentSurfaceKind.Desktop) => AgentCliLocator.FindProtocolHandler("claude"),
         (AgentCliKind.Codex, _) => AgentCliLocator.FindCodex(),
-        (AgentCliKind.Cursor, AgentSurfaceKind.Terminal) => AgentCliLocator.FindCursorCli(),
-        (AgentCliKind.Cursor, _) => AgentCliLocator.FindCursor(),
         (AgentCliKind.Copilot, AgentSurfaceKind.Terminal) => AgentCliLocator.FindCopilot(),
+        (AgentCliKind.Grok, AgentSurfaceKind.Desktop) => AgentCliLocator.FindGrokDesktop(),
         (AgentCliKind.Grok, _) => AgentCliLocator.FindGrok(),
         (AgentCliKind.OpenCode, _) => AgentCliLocator.FindOpenCode(),
         (AgentCliKind.Pi, _) => AgentCliLocator.FindPi(),

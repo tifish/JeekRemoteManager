@@ -483,7 +483,7 @@ public partial class TerminalView
         vm.ResolveLinkContext = () => ResolveAgentCliLink();
 
         // Remember last-chosen provider and per-family run mode across tabs and runs.
-        // Claude/Codex share AiRunMode; Grok uses AiGrokRunMode (no Desktop).
+        // Desktop-capable agents share AiRunMode; terminal-only agents use AiGrokRunMode.
         vm.PropertyChanged += (_, e) =>
         {
             if (DataContext is not MainWindowViewModel ownerVm)
