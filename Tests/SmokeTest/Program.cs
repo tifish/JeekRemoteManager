@@ -3071,12 +3071,14 @@ try
           && runtimeServerOptimizationSuite.Scripts.Count == 1
           && runtimeServerOptimizationSuite.Scripts[0].Name == "apply.sh",
           "Bundled server optimization script is discoverable");
-    Check(runtimeServerOptimizationSuite.Parameters.Count == 7
+    Check(runtimeServerOptimizationSuite.Parameters.Count == 9
           && runtimeServerOptimizationSuite.Parameters.All(p => p.Type == RemoteScriptParameterType.Bool)
           && runtimeServerOptimizationSuite.Parameters.Single(p => p.Name == "ENABLE_FAIL2BAN").DefaultValue == "true"
           && runtimeServerOptimizationSuite.Parameters.Single(p => p.Name == "ENABLE_FIREWALL").DefaultValue == "true"
           && runtimeServerOptimizationSuite.Parameters.Single(p => p.Name == "ENABLE_AUTO_UPDATES").DefaultValue == "true"
           && runtimeServerOptimizationSuite.Parameters.Single(p => p.Name == "ENABLE_BBR").DefaultValue == "true"
+          && runtimeServerOptimizationSuite.Parameters.Single(p => p.Name == "ENABLE_KERNEL_TUNING").DefaultValue == "true"
+          && runtimeServerOptimizationSuite.Parameters.Single(p => p.Name == "ENABLE_JOURNALD_LIMIT").DefaultValue == "true"
           && runtimeServerOptimizationSuite.Parameters.Single(p => p.Name == "ENABLE_TIME_SYNC").DefaultValue == "true"
           && runtimeServerOptimizationSuite.Parameters.Single(p => p.Name == "ENABLE_APT_AUTOREMOVE").DefaultValue == "false"
           && runtimeServerOptimizationSuite.Parameters.Single(p => p.Name == "ENABLE_COMMAND_COLORS").DefaultValue == "true",
@@ -3112,10 +3114,29 @@ try
           && runtimeServerOptimizationScript.Contains("is_enabled \"$ENABLE_FAIL2BAN\"")
           && runtimeServerOptimizationScript.Contains("is_enabled \"$ENABLE_AUTO_UPDATES\"")
           && runtimeServerOptimizationScript.Contains("is_enabled \"$ENABLE_BBR\"")
+          && runtimeServerOptimizationScript.Contains("is_enabled \"$ENABLE_KERNEL_TUNING\"")
+          && runtimeServerOptimizationScript.Contains("is_enabled \"$ENABLE_JOURNALD_LIMIT\"")
           && runtimeServerOptimizationScript.Contains("is_enabled \"$ENABLE_TIME_SYNC\"")
           && runtimeServerOptimizationScript.Contains("is_enabled \"$ENABLE_APT_AUTOREMOVE\"")
           && runtimeServerOptimizationScript.Contains("is_enabled \"$ENABLE_COMMAND_COLORS\""),
           "Bundled server optimization script gates each feature behind a boolean parameter");
+    Check(runtimeServerOptimizationScript.Contains("ENABLE_KERNEL_TUNING=${ENABLE_KERNEL_TUNING:-true}")
+          && runtimeServerOptimizationScript.Contains("/etc/sysctl.d/99-jeekremote-tuning.conf")
+          && runtimeServerOptimizationScript.Contains("vm.swappiness = 10")
+          && runtimeServerOptimizationScript.Contains("net.ipv4.tcp_mtu_probing = 1")
+          && runtimeServerOptimizationScript.Contains("net.core.rmem_max = ${tcp_buf_max}")
+          && runtimeServerOptimizationScript.Contains("net.core.wmem_max = ${tcp_buf_max}")
+          && runtimeServerOptimizationScript.Contains("feature_done \"Kernel tuning\"")
+          && runtimeServerOptimizationScript.Contains("feature_skipped \"Kernel tuning\""),
+          "Bundled server optimization script applies RAM-scaled kernel tuning in a managed sysctl file");
+    Check(runtimeServerOptimizationScript.Contains("ENABLE_JOURNALD_LIMIT=${ENABLE_JOURNALD_LIMIT:-true}")
+          && runtimeServerOptimizationScript.Contains("/etc/systemd/journald.conf.d/99-jeekremote-limit.conf")
+          && runtimeServerOptimizationScript.Contains("SystemMaxUse=200M")
+          && runtimeServerOptimizationScript.Contains("RuntimeMaxUse=50M")
+          && runtimeServerOptimizationScript.Contains("journalctl --vacuum-size=200M")
+          && runtimeServerOptimizationScript.Contains("feature_done \"Journald limit\"")
+          && runtimeServerOptimizationScript.Contains("feature_skipped \"Journald limit\""),
+          "Bundled server optimization script configures and vacuums systemd-journald limits");
     Check(runtimeServerOptimizationScript.Contains("ENABLE_TIME_SYNC=${ENABLE_TIME_SYNC:-true}")
           && runtimeServerOptimizationScript.Contains("enable_time_sync")
           && runtimeServerOptimizationScript.Contains("enable_chrony_time_sync")

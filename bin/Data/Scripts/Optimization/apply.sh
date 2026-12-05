@@ -59,6 +59,8 @@ ENABLE_FAIL2BAN=${ENABLE_FAIL2BAN:-true}
 ENABLE_FIREWALL=${ENABLE_FIREWALL:-true}
 ENABLE_AUTO_UPDATES=${ENABLE_AUTO_UPDATES:-true}
 ENABLE_BBR=${ENABLE_BBR:-true}
+ENABLE_KERNEL_TUNING=${ENABLE_KERNEL_TUNING:-true}
+ENABLE_JOURNALD_LIMIT=${ENABLE_JOURNALD_LIMIT:-true}
 ENABLE_TIME_SYNC=${ENABLE_TIME_SYNC:-true}
 ENABLE_APT_AUTOREMOVE=${ENABLE_APT_AUTOREMOVE:-false}
 ENABLE_COMMAND_COLORS=${ENABLE_COMMAND_COLORS:-true}
@@ -286,6 +288,82 @@ EOF
     fi
 
     info "BBR is enabled."
+}
+
+apply_sysctl_best_effort() {
+    sysctl_key=$1
+    sysctl_value=$2
+
+    if ! sysctl -w "${sysctl_key}=${sysctl_value}" >/dev/null 2>&1; then
+        warn "Could not apply sysctl ${sysctl_key}=${sysctl_value} (kernel may restrict it)."
+    fi
+}
+
+apply_kernel_tuning() {
+    if ! command -v sysctl >/dev/null 2>&1; then
+        fail "sysctl is not available on this server."
+    fi
+
+    mem_total_kb=$(awk '/^MemTotal:/ {print $2; exit}' /proc/meminfo 2>/dev/null || printf '0')
+    case "$mem_total_kb" in
+        ''|*[!0-9]*)
+            mem_total_kb=0
+            ;;
+    esac
+
+    # Scale TCP socket buffer ceiling safely by RAM (16 MB for >= ~900 MiB RAM, 8 MB below).
+    if [ "$mem_total_kb" -ge 921600 ]; then
+        tcp_buf_max=16777216
+    else
+        tcp_buf_max=8388608
+    fi
+
+    tuning_config_file=/etc/sysctl.d/99-jeekremote-tuning.conf
+    mkdir -p /etc/sysctl.d
+    cat > "$tuning_config_file" <<EOF
+# Managed by JeekRemoteManager.
+vm.swappiness = 10
+net.ipv4.tcp_mtu_probing = 1
+net.core.rmem_max = ${tcp_buf_max}
+net.core.wmem_max = ${tcp_buf_max}
+net.ipv4.tcp_rmem = 4096 87380 ${tcp_buf_max}
+net.ipv4.tcp_wmem = 4096 65536 ${tcp_buf_max}
+EOF
+    chmod 0644 "$tuning_config_file"
+
+    apply_sysctl_best_effort vm.swappiness 10
+    apply_sysctl_best_effort net.ipv4.tcp_mtu_probing 1
+    apply_sysctl_best_effort net.core.rmem_max "$tcp_buf_max"
+    apply_sysctl_best_effort net.core.wmem_max "$tcp_buf_max"
+    apply_sysctl_best_effort net.ipv4.tcp_rmem "4096 87380 ${tcp_buf_max}"
+    apply_sysctl_best_effort net.ipv4.tcp_wmem "4096 65536 ${tcp_buf_max}"
+
+    info "Kernel tuning written to ${tuning_config_file} (tcp_buf_max=${tcp_buf_max})."
+    info "vm.swappiness=$(sysctl -n vm.swappiness 2>/dev/null || printf 'unknown')"
+    info "net.ipv4.tcp_mtu_probing=$(sysctl -n net.ipv4.tcp_mtu_probing 2>/dev/null || printf 'unknown')"
+    info "net.core.rmem_max=$(sysctl -n net.core.rmem_max 2>/dev/null || printf 'unknown')"
+    info "net.core.wmem_max=$(sysctl -n net.core.wmem_max 2>/dev/null || printf 'unknown')"
+}
+
+configure_journald_limit() {
+    journald_config_file=/etc/systemd/journald.conf.d/99-jeekremote-limit.conf
+
+    mkdir -p /etc/systemd/journald.conf.d
+    cat > "$journald_config_file" <<'EOF'
+# Managed by JeekRemoteManager.
+[Journal]
+SystemMaxUse=200M
+RuntimeMaxUse=50M
+EOF
+    chmod 0644 "$journald_config_file"
+
+    systemctl restart systemd-journald
+    if command -v journalctl >/dev/null 2>&1; then
+        journalctl --vacuum-size=200M >/dev/null 2>&1 || true
+        info "$(journalctl --disk-usage 2>/dev/null | head -n 1)"
+    fi
+
+    info "systemd-journald limits written to ${journald_config_file}."
 }
 
 service_unit_exists() {
@@ -623,6 +701,22 @@ if is_enabled "$ENABLE_BBR"; then
 else
     info "BBR setup skipped by ENABLE_BBR=false."
     feature_skipped "BBR"
+fi
+
+if is_enabled "$ENABLE_KERNEL_TUNING"; then
+    apply_kernel_tuning
+    feature_done "Kernel tuning"
+else
+    info "Kernel tuning skipped by ENABLE_KERNEL_TUNING=false."
+    feature_skipped "Kernel tuning"
+fi
+
+if is_enabled "$ENABLE_JOURNALD_LIMIT"; then
+    configure_journald_limit
+    feature_done "Journald limit"
+else
+    info "Journald limit skipped by ENABLE_JOURNALD_LIMIT=false."
+    feature_skipped "Journald limit"
 fi
 
 if is_enabled "$ENABLE_TIME_SYNC"; then
