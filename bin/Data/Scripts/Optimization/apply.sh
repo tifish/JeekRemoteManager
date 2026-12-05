@@ -324,6 +324,9 @@ apply_kernel_tuning() {
 # Managed by JeekRemoteManager.
 vm.swappiness = 10
 net.ipv4.tcp_mtu_probing = 1
+net.core.somaxconn = 4096
+net.ipv4.tcp_max_syn_backlog = 4096
+net.ipv4.tcp_syncookies = 1
 net.core.rmem_max = ${tcp_buf_max}
 net.core.wmem_max = ${tcp_buf_max}
 net.ipv4.tcp_rmem = 4096 87380 ${tcp_buf_max}
@@ -333,6 +336,9 @@ EOF
 
     apply_sysctl_best_effort vm.swappiness 10
     apply_sysctl_best_effort net.ipv4.tcp_mtu_probing 1
+    apply_sysctl_best_effort net.core.somaxconn 4096
+    apply_sysctl_best_effort net.ipv4.tcp_max_syn_backlog 4096
+    apply_sysctl_best_effort net.ipv4.tcp_syncookies 1
     apply_sysctl_best_effort net.core.rmem_max "$tcp_buf_max"
     apply_sysctl_best_effort net.core.wmem_max "$tcp_buf_max"
     apply_sysctl_best_effort net.ipv4.tcp_rmem "4096 87380 ${tcp_buf_max}"
@@ -341,6 +347,9 @@ EOF
     info "Kernel tuning written to ${tuning_config_file} (tcp_buf_max=${tcp_buf_max})."
     info "vm.swappiness=$(sysctl -n vm.swappiness 2>/dev/null || printf 'unknown')"
     info "net.ipv4.tcp_mtu_probing=$(sysctl -n net.ipv4.tcp_mtu_probing 2>/dev/null || printf 'unknown')"
+    info "net.core.somaxconn=$(sysctl -n net.core.somaxconn 2>/dev/null || printf 'unknown')"
+    info "net.ipv4.tcp_max_syn_backlog=$(sysctl -n net.ipv4.tcp_max_syn_backlog 2>/dev/null || printf 'unknown')"
+    info "net.ipv4.tcp_syncookies=$(sysctl -n net.ipv4.tcp_syncookies 2>/dev/null || printf 'unknown')"
     info "net.core.rmem_max=$(sysctl -n net.core.rmem_max 2>/dev/null || printf 'unknown')"
     info "net.core.wmem_max=$(sysctl -n net.core.wmem_max 2>/dev/null || printf 'unknown')"
 }
