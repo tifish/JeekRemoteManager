@@ -54,47 +54,14 @@ internal static partial class DebugMcpServer
 
     private static readonly JsonSerializerOptions PrettyOptions = new() { WriteIndented = true };
 
-    private static readonly ObjectGraph Graph = new(new ObjectGraphOptions
-    {
-        ResolveRoot = ResolveRoot,
-        RootNamesHelp = "App, Desktop, MainWindow, MainVm",
-        FindNamedChild = (target, name) => target is Visual visual
-            ? FindDescendantByName(visual, name)
-            : throw new InvalidOperationException(
-                $"'#{name}' requires a Visual; {target.GetType().Name} is not one."),
-    });
+    private static McpHost Host => ProductMcpServer.SharedHost;
 
-    private static readonly McpHost Host = CreateHost();
+    public static void Start() => ProductMcpServer.Start();
 
-    public static void Start()
-    {
-        Host.Start();
-        OnEndpointChanged();
-    }
+    public static void Stop() => ProductMcpServer.Stop();
 
-    public static void Stop()
+    internal static void RegisterTools(McpHost host)
     {
-        Host.Stop();
-        OnEndpointChanged();
-    }
-
-    private static McpHost CreateHost()
-    {
-        var host = new McpHost(new McpHostOptions
-        {
-            ServerName = "jeek-remote-manager-debug",
-            ServerTitle = "JeekRemoteManager Debug Server",
-            Graph = Graph,
-            GetVersion = () => $"{AutoUpdateService.GetLocalCommitCount()}",
-            // Named pipe only: no port to collide over between worktree instances, and
-            // nothing for the JRM_MCP_PORT workaround to disambiguate any more.
-            PipeName = DebugInstanceContext.DebugMcpPipeName,
-            DefaultPort = 0,
-            UiInvoker = func => Dispatcher.UIThread.InvokeAsync(func).GetTask()
-                .WaitAsync(TimeSpan.FromSeconds(15)),
-            Describe = BuildDescribeText,
-            ToolListProvider = DebugMcpContract.BuildToolList,
-        });
 
         host.AddTool("visual_tree", VisualTreeAsync);
         host.AddTool("screenshot", _ => ScreenshotAsync());
@@ -199,7 +166,6 @@ internal static partial class DebugMcpServer
         host.AddTool("mcp_adapter_offline_check", _ => McpAdapterOfflineCheckAsync());
         host.AddTool("product_mcp_check", _ => ProductMcpCheckAsync());
         host.AddTool("startup_timing_snapshot", _ => StartupTimingSnapshotAsync());
-        return host;
     }
 
     private static async Task<JsonObject> StartupTimingSnapshotAsync()
@@ -263,6 +229,10 @@ internal static partial class DebugMcpServer
 
     /// <summary>Reads a property or field by name, walking the declaring hierarchy so a
     /// name redeclared on a base type does not come back ambiguous.</summary>
+    [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage(
+        "Trimming",
+        "IL2075",
+        Justification = "Best-effort inspection of Avalonia internal renderer state in diagnostics.")]
     private static object? ReadMember(object instance, string name)
     {
         const System.Reflection.BindingFlags flags =
@@ -612,6 +582,45 @@ internal static partial class DebugMcpServer
         _ => throw new InvalidOperationException($"Unknown root '{name}'. Available roots: App, Desktop, MainWindow, MainVm."),
     };
 
+    private static Visual ResolveVisualRoot(string path)
+    {
+        var trimmed = path.Trim();
+        string? controlName = null;
+        string rootName = trimmed;
+        int hashIndex = trimmed.IndexOf('#');
+        if (hashIndex >= 0)
+        {
+            rootName = trimmed[..hashIndex].TrimEnd('.');
+            controlName = trimmed[(hashIndex + 1)..].Trim();
+        }
+
+        Visual root;
+        if (string.IsNullOrEmpty(rootName) || rootName.Equals("MainWindow", StringComparison.OrdinalIgnoreCase))
+        {
+            root = Desktop?.MainWindow
+                   ?? throw new InvalidOperationException("MainWindow is not created yet (master password not unlocked?).");
+        }
+        else if (Desktop is { } desktop)
+        {
+            root = desktop.Windows.FirstOrDefault(w =>
+                       w.GetType().Name.Equals(rootName, StringComparison.OrdinalIgnoreCase)
+                       || (w.Title?.Equals(rootName, StringComparison.OrdinalIgnoreCase) ?? false))
+                   ?? throw new InvalidOperationException($"Unknown visual root '{rootName}'. Use MainWindow or an open window name.");
+        }
+        else
+        {
+            throw new InvalidOperationException($"Unknown visual root '{rootName}'.");
+        }
+
+        if (!string.IsNullOrEmpty(controlName))
+        {
+            return FindDescendantByName(root, controlName)
+                   ?? throw new InvalidOperationException($"Control '#{controlName}' not found under '{rootName}'.");
+        }
+
+        return root;
+    }
+
     private static Visual? FindDescendantByName(Visual root, string name)
     {
         var queue = new Queue<Visual>();
@@ -632,11 +641,11 @@ internal static partial class DebugMcpServer
 
     #region Describe
 
-    private static string BuildDescribeText()
+    internal static string BuildDescribeText()
     {
         var sb = new StringBuilder();
         var instance = DebugInstanceContext.Info;
-        sb.AppendLine($"JeekRemoteManager debug MCP server at {instance.McpUrl} (build {AutoUpdateService.GetLocalCommitCount()}).");
+        sb.AppendLine($"JeekRemoteManager MCP server at {instance.McpUrl} (build {AutoUpdateService.GetLocalCommitCount()}).");
         sb.AppendLine($"InstanceId: {instance.InstanceId}");
         sb.AppendLine($"InstanceLabel: {instance.InstanceLabel}");
         sb.AppendLine($"WorkspaceRoot: {instance.WorkspaceRoot}");
@@ -646,14 +655,6 @@ internal static partial class DebugMcpServer
         sb.AppendLine($"RuntimeTempRoot: {instance.RuntimeTempRoot}");
         sb.AppendLine($"Process uptime: {DateTime.Now - Process.GetCurrentProcess().StartTime:hh\\:mm\\:ss}.");
         sb.AppendLine($"Log file: {LogManager.CurrentRollingLogFile}");
-        sb.AppendLine();
-        sb.AppendLine("Roots for object paths:");
-        sb.AppendLine("- App: the Avalonia Application instance");
-        sb.AppendLine("- Desktop: the IClassicDesktopStyleApplicationLifetime (Windows list, Shutdown, ...)");
-        sb.AppendLine("- MainWindow: the main window (null until the master password is unlocked)");
-        sb.AppendLine("- MainVm: MainWindow.DataContext (MainWindowViewModel)");
-        sb.AppendLine();
-        sb.AppendLine(DebugMcpContract.PathHelp);
         sb.AppendLine();
 
         if (Desktop is not { } desktop)
@@ -688,8 +689,7 @@ internal static partial class DebugMcpServer
 
         var text = await OnUiAsync(() =>
         {
-            if (Graph.Resolve(path) is not Visual root)
-                throw new InvalidOperationException($"'{path}' is not a Visual.");
+            var root = ResolveVisualRoot(path);
 
             var sb = new StringBuilder();
             var count = 0;
@@ -734,10 +734,10 @@ internal static partial class DebugMcpServer
             case TextBlock { Name: Views.SshMfaDialog.CurrentCodeElementName }:
                 break;
             case TextBlock { Text.Length: > 0 } textBlock:
-                sb.Append($" Text=\"{ObjectGraph.Truncate(textBlock.Text, 80)}\"");
+                sb.Append($" Text=\"{McpHost.Truncate(textBlock.Text, 80)}\"");
                 break;
             case TextBox { PasswordChar: '\0', Text.Length: > 0 } textBox:
-                sb.Append($" Text=\"{ObjectGraph.Truncate(textBox.Text, 80)}\"");
+                sb.Append($" Text=\"{McpHost.Truncate(textBox.Text, 80)}\"");
                 break;
         }
 

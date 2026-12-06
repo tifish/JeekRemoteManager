@@ -99,12 +99,8 @@ public partial class App : Application
             ApplyStoredTheme(settings);
             StartupTiming.Mark("theme_language_applied");
 
-            // Debug surface (all builds), on its own pipe, separate from the product surface.
-            DebugMcpServer.Start();
-            desktop.Exit += (_, _) => DebugMcpServer.Stop();
-
-            // Product surface (all builds), on its own named pipe. Agents reach it through the
-            // fixed per-user JeekRemoteManagerMcp.exe; tools that need the window report
+            // Unified MCP server (all builds), on a single named pipe. Agents reach it through
+            // the fixed per-user JeekRemoteManagerMcp.exe; tools that need the window report
             // awaiting_user until it is up.
             ProductMcpServer.Start();
             desktop.Exit += (_, _) => ProductMcpServer.Stop();

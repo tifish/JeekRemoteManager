@@ -1,7 +1,6 @@
 using System;
 using System.IO;
 using System.Linq;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using JeekRemoteManager.Models;
@@ -17,16 +16,39 @@ internal static partial class DebugMcpServer
         try
         {
             var store = new RemoteScriptStore(userRoot);
-            var suites = store.LoadAll().Where(s => s.Source == RemoteScriptSuiteSource.BuiltIn)
-                .Select(s => new
+            var suites = new JsonArray();
+            foreach (var suite in store.LoadAll().Where(s => s.Source == RemoteScriptSuiteSource.BuiltIn))
+            {
+                var parameters = new JsonArray();
+                foreach (var p in suite.Parameters)
                 {
-                    name = s.Name,
-                    relativePath = s.RelativePath,
-                    parameters = s.Parameters.Select(p => new { name = p.Name, type = p.Type.ToString() }),
-                    scripts = s.Scripts.Select(script => script.Name),
-                    errors = s.Errors,
+                    parameters.Add((JsonNode)new JsonObject
+                    {
+                        ["name"] = p.Name,
+                        ["type"] = p.Type.ToString(),
+                    });
+                }
+
+                var scripts = new JsonArray();
+                foreach (var script in suite.Scripts)
+                    scripts.Add((JsonNode)JsonValue.Create(script.Name)!);
+
+                var errors = new JsonArray();
+                foreach (var err in suite.Errors)
+                    errors.Add((JsonNode)JsonValue.Create(err)!);
+
+                suites.Add((JsonNode)new JsonObject
+                {
+                    ["name"] = suite.Name,
+                    ["relativePath"] = suite.RelativePath,
+                    ["parameters"] = parameters,
+                    ["scripts"] = scripts,
+                    ["errors"] = errors,
                 });
-            return Task.FromResult(ToolText(JsonSerializer.Serialize(new { suites }, PrettyOptions)));
+            }
+
+            var root = new JsonObject { ["suites"] = suites };
+            return Task.FromResult(ToolText(root.ToJsonString(PrettyOptions)));
         }
         finally
         {

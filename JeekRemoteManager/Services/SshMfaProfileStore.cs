@@ -8,7 +8,6 @@ namespace JeekRemoteManager.Services;
 /// <summary>Shared encrypted TOTP profiles in the active configuration directory.</summary>
 internal sealed class SshMfaProfileStore(string configRoot)
 {
-    private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
     private string ProfileDirectory => Path.Combine(configRoot, "SshMfaProfiles");
 
     internal sealed record Profile(Guid Id, string Name, string EncryptedCredential,
@@ -123,7 +122,7 @@ internal sealed class SshMfaProfileStore(string configRoot)
         {
             using var stream = new FileStream(ProfilePath(id), FileMode.Open, FileAccess.Read,
                 FileShare.ReadWrite | FileShare.Delete);
-            profile = JsonSerializer.Deserialize<Profile>(stream, JsonOptions);
+            profile = JsonSerializer.Deserialize(stream, RemoteManagerJsonContext.Default.Profile);
         }
         catch (FileNotFoundException) { return null; }
         catch (DirectoryNotFoundException) { return null; }
@@ -138,7 +137,9 @@ internal sealed class SshMfaProfileStore(string configRoot)
 
     // The caller holds the config directory lock, including during master password changes.
     internal void Write(Profile profile) =>
-        SharedDataFile.WriteAllTextAtomic(ProfilePath(profile.Id), JsonSerializer.Serialize(profile, JsonOptions));
+        SharedDataFile.WriteAllTextAtomic(
+            ProfilePath(profile.Id),
+            JsonSerializer.Serialize(profile, RemoteManagerJsonContext.Default.Profile));
 
     private string ProfilePath(Guid id) => Path.Combine(ProfileDirectory, id.ToString("D") + ".json");
 }

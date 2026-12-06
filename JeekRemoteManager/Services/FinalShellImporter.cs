@@ -79,7 +79,9 @@ public class FinalShellImporter
             FinalShellConnection? raw;
             try
             {
-                raw = JsonSerializer.Deserialize<FinalShellConnection>(File.ReadAllText(file));
+                raw = JsonSerializer.Deserialize(
+                    File.ReadAllText(file),
+                    RemoteManagerJsonContext.Default.FinalShellConnection);
             }
             catch
             {
@@ -115,8 +117,9 @@ public class FinalShellImporter
 
         try
         {
-            var folderInfo = JsonSerializer.Deserialize<FinalShellFolder>(
-                File.ReadAllText(folderJsonPath));
+            var folderInfo = JsonSerializer.Deserialize(
+                File.ReadAllText(folderJsonPath),
+                RemoteManagerJsonContext.Default.FinalShellFolder);
             return string.IsNullOrWhiteSpace(folderInfo?.Name)
                 ? Path.GetFileName(groupDir)
                 : folderInfo.Name;
@@ -168,13 +171,13 @@ public class FinalShellImporter
         return connection;
     }
 
-    private sealed class FinalShellFolder
+    internal sealed class FinalShellFolder
     {
         [JsonPropertyName("name")]
         public string? Name { get; set; }
     }
 
-    private sealed class FinalShellConnection
+    internal sealed class FinalShellConnection
     {
         [JsonPropertyName("conection_type")] // sic: FinalShell's spelling
         public int ConnectionType { get; set; }

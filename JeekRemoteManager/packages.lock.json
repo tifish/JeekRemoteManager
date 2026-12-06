@@ -66,12 +66,6 @@
           "Avalonia": "[12.0.0, 13.0.0)"
         }
       },
-      "nulastudio.NetBeauty": {
-        "type": "Direct",
-        "requested": "[2.1.5.1, )",
-        "resolved": "2.1.5.1",
-        "contentHash": "RUG7ONiKiMaulhPVCzKv/AVhAhSax7WiDlQ3vtXxld/ARzQ1u9M/5q0mNAYAQ3lwiO11Bxc44+VjLL2A8L3liQ=="
-      },
       "SSH.NET": {
         "type": "Direct",
         "requested": "[2026.0.1, )",

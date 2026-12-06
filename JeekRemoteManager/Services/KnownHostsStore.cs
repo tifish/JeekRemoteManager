@@ -204,7 +204,7 @@ public sealed class KnownHostsStore
         var text = File.ReadAllText(path);
         try
         {
-            var map = JsonSerializer.Deserialize<Dictionary<string, string>>(text);
+            var map = JsonSerializer.Deserialize(text, RemoteManagerJsonContext.Default.DictionaryStringString);
             if (map is not null)
                 return new Dictionary<string, string>(map, StringComparer.Ordinal);
         }
@@ -236,8 +236,6 @@ public sealed class KnownHostsStore
         }
     }
 
-    private static readonly JsonSerializerOptions SaveJsonOptions = new() { WriteIndented = true };
-
     private void Save(Dictionary<string, string> map)
     {
         try
@@ -245,7 +243,7 @@ public sealed class KnownHostsStore
             using var lease = SharedDataFile.Acquire(FilePath);
             SharedDataFile.WriteAllTextAtomic(
                 FilePath,
-                JsonSerializer.Serialize(map, SaveJsonOptions));
+                JsonSerializer.Serialize(map, RemoteManagerJsonContext.Default.DictionaryStringString));
         }
         catch
         {

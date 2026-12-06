@@ -43,27 +43,30 @@ jobs:
           echo "VERSION=$count" >> "$GITHUB_ENV"
           echo "DISPLAY_VERSION=v$count" >> "$GITHUB_ENV"
 
-      - name: Build Release
-        run: dotnet build JeekRemoteManager\JeekRemoteManager.csproj -c Release -p:Version=${{ env.VERSION }}.0.0
-
       - name: Unit tests
-        run: dotnet test Tests\JeekRemoteManager.Tests\JeekRemoteManager.Tests.csproj -c Release -p:Version=${{ env.VERSION }}.0.0
+        run: dotnet test Tests\JeekRemoteManager.Tests\JeekRemoteManager.Tests.csproj -c Release -p:PublishAot=false -p:Version=${{ env.VERSION }}.0.0
 
       - name: Smoke test
-        run: dotnet run --project Tests\SmokeTest\SmokeTest.csproj -c Release -p:Version=${{ env.VERSION }}.0.0
+        run: dotnet run --project Tests\SmokeTest\SmokeTest.csproj -c Release -p:PublishAot=false -p:Version=${{ env.VERSION }}.0.0
 
       - name: Install copy test
         shell: pwsh
         run: pwsh -NoProfile -File Tests\InstallCopyTest.ps1
 
+      - name: Publish Native AOT
+        run: dotnet publish JeekRemoteManager\JeekRemoteManager.csproj -c Release -r win-x64 -p:PublishAot=true -p:Version=${{ env.VERSION }}.0.0 -o publish
+
       - name: Package
         shell: pwsh
         run: |
-          if (-not (Test-Path -LiteralPath bin\JeekRemoteManagerMcp.exe)) {
+          if (-not (Test-Path -LiteralPath publish\JeekRemoteManagerMcp.exe)) {
               throw "Published package is missing JeekRemoteManagerMcp.exe"
           }
-          Get-ChildItem -Path bin -Filter *.pdb -Recurse -ErrorAction SilentlyContinue | Remove-Item -Force
-          Compress-Archive -Path bin\* -DestinationPath $env:PACKAGE_FILE -Force
+          Copy-Item -Path bin\Data -Destination publish\Data -Recurse -Force
+          Copy-Item -Path bin\Setup.cmd -Destination publish\Setup.cmd -Force
+          Copy-Item -Path bin\dotnet-install.ps1 -Destination publish\dotnet-install.ps1 -Force
+          Get-ChildItem -Path publish -Include *.pdb,*.lib -Recurse -ErrorAction SilentlyContinue | Remove-Item -Force
+          Compress-Archive -Path publish\* -DestinationPath $env:PACKAGE_FILE -Force
 
       - name: Write manifest
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'

@@ -321,7 +321,7 @@ public static class AgentCliWorkspace
 
         var enabled = root["enabledMcpjsonServers"] as JsonArray ?? new JsonArray();
         if (!enabled.Any(node => JsonNodeEqualsString(node, serverName)))
-            enabled.Add(serverName);
+            enabled.Add((JsonNode)JsonValue.Create(serverName)!);
         root["enabledMcpjsonServers"] = enabled;
 
         if (root["disabledMcpjsonServers"] is JsonArray disabled)
@@ -344,7 +344,7 @@ public static class AgentCliWorkspace
         var allowRule = $"mcp__{serverName}";
         var allow = permissions["allow"] as JsonArray ?? new JsonArray();
         if (!allow.Any(node => JsonNodeEqualsString(node, allowRule)))
-            allow.Add(allowRule);
+            allow.Add((JsonNode)JsonValue.Create(allowRule)!);
         permissions["allow"] = allow;
 
         File.WriteAllText(
@@ -374,7 +374,7 @@ public static class AgentCliWorkspace
             if (JsonNodeEqualsString(allow[i], token))
                 allow.RemoveAt(i);
         }
-        allow.Add(token);
+        allow.Add((JsonNode)JsonValue.Create(token)!);
         root["mcpAllowlist"] = allow;
 
         File.WriteAllText(

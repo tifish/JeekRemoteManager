@@ -264,9 +264,7 @@ JsonNode OfflineResponse(string? method, JsonNode? id, string reason) => method 
     "ping" => AdapterText.RpcResult(id, new JsonObject()),
     "tools/list" => AdapterText.RpcResult(id, new JsonObject
     {
-        ["tools"] = options.IsDebugSurface
-            ? DebugMcpContract.BuildToolList()
-            : ProductMcpContract.BuildToolList(),
+        ["tools"] = DebugMcpContract.BuildUnifiedToolList(),
     }),
     "tools/call" => AdapterText.RpcResult(id, new JsonObject
     {
@@ -309,9 +307,7 @@ internal sealed record AdapterOptions(
     bool AutoLaunch,
     string AppPath)
 {
-    public string ServerName => IsDebugSurface
-        ? "jeek-remote-manager-debug"
-        : "jeek-remote-manager";
+    public string ServerName => "jeek-remote-manager";
 
     public bool IsDebugSurface => Surface.Equals("debug", StringComparison.OrdinalIgnoreCase);
 

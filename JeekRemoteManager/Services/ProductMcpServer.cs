@@ -38,20 +38,25 @@ internal static partial class ProductMcpServer
 
     private static readonly McpHost Host = CreateHost();
 
+    internal static McpHost SharedHost => Host;
+
     public static void Start()
     {
         Host.Start();
+        var endpoint = Host.PipeName.Length > 0 ? $@"\\.\pipe\{Host.PipeName}" : Host.Url;
+        DebugInstanceContext.SetMcpUrl(endpoint);
         if (Host.PipeName.Length > 0)
-            Log.ZLogInformation($@"Product MCP listening on \\.\pipe\{Host.PipeName}");
+            Log.ZLogInformation($@"MCP listening on \\.\pipe\{Host.PipeName} for {DebugInstanceContext.InstanceLabel}");
     }
 
     public static void Stop()
     {
         Host.Stop();
+        DebugInstanceContext.SetMcpUrl("");
         BackgroundForwards.Dispose();
     }
 
-    /// <summary>Pipe currently accepting product sessions ("" when stopped).</summary>
+    /// <summary>Pipe currently accepting MCP sessions ("" when stopped).</summary>
     public static string PipeName => Host.PipeName;
 
     private static McpHost CreateHost()
@@ -60,13 +65,14 @@ internal static partial class ProductMcpServer
         {
             ServerName = "jeek-remote-manager",
             ServerTitle = "JeekRemoteManager",
-            RegisterStandardTools = false,
+            RegisterStandardTools = true,
             GetVersion = () => $"{AutoUpdateService.GetLocalCommitCount()}",
             PipeName = DebugInstanceContext.ProductMcpPipeName,
             DefaultPort = 0,
             UiInvoker = func => Dispatcher.UIThread.InvokeAsync(func).GetTask()
                 .WaitAsync(TimeSpan.FromMinutes(5)),
-            ToolListProvider = ProductMcpContract.BuildToolList,
+            Describe = DebugMcpServer.BuildDescribeText,
+            ToolListProvider = DebugMcpContract.BuildUnifiedToolList,
         });
 
         host.AddTool("connection_list", ConnectionListAsync);
@@ -119,6 +125,7 @@ internal static partial class ProductMcpServer
         host.AddTool("file_download", (args, cancellationToken) =>
             TransferAsync(args, isUpload: false, cancellationToken));
         host.AddTool("monitor_snapshot", args => InSessionAsync(args, (tools, _) => tools.GetMonitorSnapshotAsync()));
+        DebugMcpServer.RegisterTools(host);
         return host;
     }
 

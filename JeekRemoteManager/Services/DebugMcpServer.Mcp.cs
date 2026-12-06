@@ -171,7 +171,7 @@ internal static partial class DebugMcpServer
 
         var pipeName = "jrm-adapter-offline-check-" + Guid.NewGuid().ToString("N");
         var failures = new List<string>();
-        var expectedTools = ProductMcpContract.BuildToolList().Count;
+        var expectedTools = DebugMcpContract.BuildUnifiedToolList().Count;
         var offlineTools = -1;
         var advertised = false;
         var notified = false;
@@ -337,11 +337,6 @@ internal static partial class DebugMcpServer
         {
             ServerName = "jrm-concurrency-check",
             ServerTitle = "JRM concurrency check",
-            Graph = new ObjectGraph(new ObjectGraphOptions
-            {
-                ResolveRoot = _ => throw new InvalidOperationException("No roots."),
-                RootNamesHelp = "(none)",
-            }),
             PipeName = pipeName,
             DefaultPort = 0,
         });
@@ -457,11 +452,6 @@ internal static partial class DebugMcpServer
         {
             ServerName = "jrm-idle-check",
             ServerTitle = "JRM idle check",
-            Graph = new ObjectGraph(new ObjectGraphOptions
-            {
-                ResolveRoot = _ => throw new InvalidOperationException("No roots."),
-                RootNamesHelp = "(none)",
-            }),
             PipeName = idlePipeName,
             DefaultPort = 0,
         });

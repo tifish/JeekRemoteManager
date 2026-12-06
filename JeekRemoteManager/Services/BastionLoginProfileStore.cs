@@ -14,12 +14,6 @@ public sealed class BastionLoginProfileStore
 {
     private const string FileName = "bastion-login-templates.json";
 
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        WriteIndented = true,
-        Converters = { new JsonStringEnumConverter() },
-    };
-
     private readonly object _gate = new();
     private Dictionary<string, BastionLoginProfile> _profiles = new(StringComparer.Ordinal);
 
@@ -51,9 +45,9 @@ public sealed class BastionLoginProfileStore
         {
             if (File.Exists(FilePath))
             {
-                var model = JsonSerializer.Deserialize<TemplateFile>(
+                var model = JsonSerializer.Deserialize(
                     File.ReadAllText(FilePath),
-                    JsonOptions);
+                    RemoteManagerJsonContext.Default.TemplateFile);
                 foreach (var profile in model?.Templates ?? [])
                 {
                     if (!string.IsNullOrWhiteSpace(profile.Id))
@@ -161,7 +155,7 @@ public sealed class BastionLoginProfileStore
 
         SharedDataFile.WriteAllTextAtomic(
             FilePath,
-            JsonSerializer.Serialize(snapshot, JsonOptions));
+            JsonSerializer.Serialize(snapshot, RemoteManagerJsonContext.Default.TemplateFile));
     }
 
     private static string EndpointLabel(Connection connection)
@@ -180,7 +174,7 @@ public sealed class BastionLoginProfileStore
             Segments = (string[])profile.Segments.Clone(),
         };
 
-    private sealed class TemplateFile
+    internal sealed class TemplateFile
     {
         public List<BastionLoginProfile> Templates { get; set; } = [];
     }

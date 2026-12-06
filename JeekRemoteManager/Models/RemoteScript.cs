@@ -97,7 +97,8 @@ public class ConnectionScriptBinding : IJsonOnDeserialized
             && ExtensionData?.TryGetValue("Values", out var values) == true
             && values.ValueKind == JsonValueKind.Array)
         {
-            Params = values.Deserialize<List<ConnectionScriptParameterValue>>() ?? new();
+            Params = values.Deserialize(
+                Services.RemoteManagerJsonContext.Default.ListConnectionScriptParameterValue) ?? new();
         }
 
         ExtensionData?.Remove("SuitePath");

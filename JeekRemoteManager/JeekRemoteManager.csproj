@@ -7,7 +7,6 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <LangVersion>latest</LangVersion>
-    <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
     <ApplicationManifest>App.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\Icon.ico</ApplicationIcon>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
@@ -15,55 +14,21 @@
     <AssemblyName>JeekRemoteManager</AssemblyName>
     <!-- Dev builds are always 0.0.0; CI overrides with -p:Version=<commit count>.0.0. -->
     <Version>0.0.0</Version>
-    <OutDir>..\bin</OutDir>
     <PlatformTarget>x64</PlatformTarget>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <CETCompat>false</CETCompat>
-    <PublishDir>$(OutDir)</PublishDir>
+    <PublishAot Condition="'$(PublishAot)' == '' and '$(Configuration)' == 'Release'">true</PublishAot>
+    <OptimizationPreference Condition="'$(PublishAot)' == 'true'">Size</OptimizationPreference>
+    <StripSymbols Condition="'$(PublishAot)' == 'true'">true</StripSymbols>
+    <OutDir Condition="'$(PublishAot)' != 'true'">..\bin</OutDir>
+    <PublishDir Condition="'$(PublishDir)' == '' and '$(PublishAot)' != 'true'">$(OutDir)</PublishDir>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Unit tests reach the same internal seams the Debug MCP probes use. -->
+    <!-- Unit tests reach the same internal seams the MCP probes use. -->
     <InternalsVisibleTo Include="JeekRemoteManager.Tests" />
   </ItemGroup>
-
-  <PropertyGroup>
-    <BeautySharedRuntimeMode>False</BeautySharedRuntimeMode>
-    <!-- beauty into sub-directory, default is libs, quote with "" if contains space  -->
-    <BeautyLibsDir Condition="$(BeautySharedRuntimeMode) == 'True'">../Libs</BeautyLibsDir>
-    <BeautyLibsDir Condition="$(BeautySharedRuntimeMode) != 'True'">./Libs</BeautyLibsDir>
-    <!-- dlls that you don't want to be moved or can not be moved -->
-    <!-- <BeautyExcludes>dll1.dll;lib*;...</BeautyExcludes> -->
-    <!-- dlls that end users never needed, so hide them -->
-    <!-- <BeautyHiddens>hostfxr;hostpolicy;*.deps.json;*.runtimeconfig*.json</BeautyHiddens> -->
-    <!-- set to True if you want to disable -->
-    <DisableBeauty>False</DisableBeauty>
-    <!-- set to False if you want to beauty on build -->
-    <BeautyOnPublishOnly>False</BeautyOnPublishOnly>
-    <!-- DO NOT TOUCH THIS OPTION -->
-    <BeautyNoRuntimeInfo>False</BeautyNoRuntimeInfo>
-    <!-- set to True if you want to allow 3rd debuggers(like dnSpy) debugs the app -->
-    <BeautyEnableDebugging>False</BeautyEnableDebugging>
-    <!-- the patch can reduce the file count -->
-    <!-- set to False if you want to disable -->
-    <!-- SCD Mode Feature Only -->
-    <BeautyUsePatch>True</BeautyUsePatch>
-    <!-- App Entry Dll = BeautyDir + BeautyAppHostDir + BeautyAppHostEntry -->
-    <!-- see https://github.com/nulastudio/NetBeauty2#customize-apphost for more details -->
-    <!-- relative path based on AppHostDir -->
-    <!-- .NET Core Non Single-File Only -->
-    <!-- <BeautyAppHostEntry>bin/MyApp.dll</BeautyAppHostEntry> -->
-    <!-- relative path based on BeautyDir -->
-    <!-- .NET Core Non Single-File Only -->
-    <!-- <BeautyAppHostDir>..</BeautyAppHostDir> -->
-    <!-- <BeautyAfterTasks></BeautyAfterTasks> -->
-    <!-- valid values: Error|Detail|Info -->
-    <BeautyLogLevel>Info</BeautyLogLevel>
-    <!-- set to a repo mirror if you have troble in connecting github -->
-    <!-- <BeautyGitCDN>https://gitee.com/liesauer/HostFXRPatcher</BeautyGitCDN> -->
-    <!-- <BeautyGitTree>master</BeautyGitTree> -->
-  </PropertyGroup>
 
   <ItemGroup>
     <AvaloniaResource Include="Assets\**" />
@@ -83,7 +48,6 @@
     <PackageReference Include="SvcSystems.UI.Terminal" Version="2.3.5" />
     <PackageReference Include="XTerm.NET" Version="3.0.3" />
     <PackageReference Include="ZXing.Net.Bindings.SkiaSharp" Version="0.16.25" />
-    <PackageReference Include="nulastudio.NetBeauty" Version="2.1.5.1" />
   </ItemGroup>
 
   <ItemGroup>
@@ -93,20 +57,16 @@
   </ItemGroup>
 
   <!--
-    JeekRemoteManagerMcp is the product MCP stdio adapter. Agents launch the fixed per-user
-    copy under LocalAppData (or the repo-root JeekRemoteManagerDebugMcp.cmd which does); the
-    file next to the app is only build output that the app installs to the fixed path on
-    startup — not during build.
-    Publish it into the same output/publish directory so archives cannot omit it.
-
-    Before overwriting, rename any existing exe (Windows allows renaming a running image). That
-    way a leftover side-by-side MCP process cannot fail the main project build.
+    JeekRemoteManagerMcp is the unified stdio MCP adapter, shipped in both Debug and Release builds.
+    Renaming the old file first lets Windows replace an image an agent still has running.
   -->
   <Target Name="_PublishJeekRemoteManagerMcp">
     <PropertyGroup>
       <_McpTargetDir>$([System.IO.Path]::GetFullPath('$(_McpPublishTargetDir)', '$(MSBuildProjectDirectory)'))</_McpTargetDir>
       <_McpUnlockExe>$([System.IO.Path]::Combine('$(_McpTargetDir)', 'JeekRemoteManagerMcp.exe'))</_McpUnlockExe>
       <_McpUnlockStamp>$([System.DateTime]::UtcNow.ToString('yyyyMMddHHmmssfff'))</_McpUnlockStamp>
+      <_McpPublishProps Condition="'$(PublishAot)' == 'true'">Configuration=$(Configuration);RuntimeIdentifier=$(RuntimeIdentifier);PublishAot=true;SelfContained=true;PublishSingleFile=false;PublishDir=$(_McpTargetDir)</_McpPublishProps>
+      <_McpPublishProps Condition="'$(PublishAot)' != 'true'">Configuration=$(Configuration);RuntimeIdentifier=$(RuntimeIdentifier);PublishAot=false;SelfContained=false;PublishSingleFile=true;PublishDir=$(_McpTargetDir)</_McpPublishProps>
     </PropertyGroup>
     <Exec
       Condition="Exists('$(_McpUnlockExe)')"
@@ -118,32 +78,31 @@
       <_McpUnlockOld Include="$(_McpTargetDir)\JeekRemoteManagerMcp.exe.*.old" />
     </ItemGroup>
     <Delete Files="@(_McpUnlockOld)" TreatErrorsAsWarnings="true" ContinueOnError="true" />
-    <MSBuild
-      Projects="..\Tools\JeekRemoteManagerMcp\JeekRemoteManagerMcp.csproj"
-      Targets="Restore;Publish"
-      Properties="Configuration=$(Configuration);RuntimeIdentifier=$(RuntimeIdentifier);SelfContained=$(SelfContained);PublishSingleFile=true;PublishDir=$(_McpTargetDir)" />
+    <PropertyGroup>
+      <_McpAot>false</_McpAot>
+      <_McpAot Condition="'$(PublishAot)' == 'true'">true</_McpAot>
+    </PropertyGroup>
+    <Exec Command="dotnet publish &quot;..\Tools\JeekRemoteManagerMcp\JeekRemoteManagerMcp.csproj&quot; -c $(Configuration) -r $(RuntimeIdentifier) -p:PublishAot=$(_McpAot) -o &quot;$(_McpTargetDir)&quot;" />
   </Target>
 
   <Target
     Name="PublishJeekRemoteManagerMcpAfterBuild"
     AfterTargets="Build"
-    Condition="'$(DesignTimeBuild)' != 'true' and '$(PublishDir)' == '$(OutDir)'">
+    Condition="'$(DesignTimeBuild)' != 'true' and '$(_IsPublishing)' != 'true' and '$(PublishAot)' != 'true'">
     <MSBuild
       Projects="$(MSBuildProjectFullPath)"
       Targets="_PublishJeekRemoteManagerMcp"
-      Properties="_McpPublishTargetDir=$(OutDir);Configuration=$(Configuration);RuntimeIdentifier=$(RuntimeIdentifier);SelfContained=$(SelfContained)" />
+      Properties="_McpPublishTargetDir=$(OutDir);Configuration=$(Configuration);RuntimeIdentifier=$(RuntimeIdentifier);PublishAot=false" />
   </Target>
 
   <Target
     Name="PublishJeekRemoteManagerMcpAfterPublish"
     AfterTargets="Publish"
-    Condition="'$(DesignTimeBuild)' != 'true' and '$(PublishDir)' != '$(OutDir)'">
+    Condition="'$(DesignTimeBuild)' != 'true'">
     <MSBuild
       Projects="$(MSBuildProjectFullPath)"
       Targets="_PublishJeekRemoteManagerMcp"
-      Properties="_McpPublishTargetDir=$(PublishDir);Configuration=$(Configuration);RuntimeIdentifier=$(RuntimeIdentifier);SelfContained=$(SelfContained)" />
+      Properties="_McpPublishTargetDir=$(PublishDir);Configuration=$(Configuration);RuntimeIdentifier=$(RuntimeIdentifier);PublishAot=$(PublishAot)" />
   </Target>
 
 </Project>
-
-

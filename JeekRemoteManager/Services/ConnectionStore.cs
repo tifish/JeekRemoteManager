@@ -34,13 +34,6 @@ public class ConnectionStore
 {
     public const string FileExtension = ".json";
 
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        WriteIndented = true,
-        Converters = { new JsonStringEnumConverter() },
-        DefaultIgnoreCondition = JsonIgnoreCondition.Never,
-    };
-
     public ConnectionStore(string? rootPath = null)
     {
         RootPath = rootPath ?? SettingsService.ResolveConnectionsRoot(StorageLocation.UserDirectory);
@@ -196,7 +189,7 @@ public class ConnectionStore
     {
         using var lease = SharedDataFile.Acquire(RootPath);
         EnsureConnectionId(connection);
-        var json = JsonSerializer.Serialize(connection, JsonOptions);
+        var json = JsonSerializer.Serialize(connection, RemoteManagerJsonContext.Default.Connection);
         SharedDataFile.WriteAllTextAtomic(filePath, json);
     }
 
@@ -220,7 +213,7 @@ public class ConnectionStore
                 if (!json.Contains(MasterKeyService.BlobPrefix, StringComparison.Ordinal))
                     continue;
 
-                connection = JsonSerializer.Deserialize<Connection>(json, JsonOptions);
+                connection = JsonSerializer.Deserialize(json, RemoteManagerJsonContext.Default.Connection);
             }
             catch
             {
@@ -523,14 +516,15 @@ public class ConnectionStore
 
     /// <summary>Whether two connections would be written to disk as the same text.</summary>
     public static bool ContentEquals(Connection a, Connection b) =>
-        JsonSerializer.Serialize(a, JsonOptions) == JsonSerializer.Serialize(b, JsonOptions);
+        JsonSerializer.Serialize(a, RemoteManagerJsonContext.Default.Connection)
+        == JsonSerializer.Serialize(b, RemoteManagerJsonContext.Default.Connection);
 
     /// <summary>Loads a connection from a file.</summary>
     public Connection Load(string filePath) => LoadFromText(filePath, File.ReadAllText(filePath));
 
     private Connection LoadFromText(string filePath, string json)
     {
-        var connection = JsonSerializer.Deserialize<Connection>(json, JsonOptions)
+        var connection = JsonSerializer.Deserialize(json, RemoteManagerJsonContext.Default.Connection)
                          ?? new Connection();
 
         // Keep the in-memory name in sync with the file name, which is authoritative.
@@ -652,7 +646,7 @@ public class ConnectionStore
 
         connection.Name = Path.GetFileNameWithoutExtension(targetPath);
 
-        var json = JsonSerializer.Serialize(connection, JsonOptions);
+        var json = JsonSerializer.Serialize(connection, RemoteManagerJsonContext.Default.Connection);
         SharedDataFile.WriteAllTextAtomic(targetPath, json);
 
         if (!string.IsNullOrEmpty(previousFilePath)

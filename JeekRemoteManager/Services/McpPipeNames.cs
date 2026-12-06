@@ -9,18 +9,15 @@ namespace JeekRemoteManager.Services;
 /// Named-pipe naming convention shared by the app and the <c>JeekRemoteManagerMcp</c> stdio adapter.
 /// Compiled into both (the adapter links this file), so the two sides can never drift.
 ///
-/// A pipe replaces the loopback HTTP endpoint for MCP: nothing to allocate, so the name is
-/// stable forever and can be hard-coded in a user's project config. Release builds use the
-/// bare names; Debug builds append an instance id derived from the executable directory so
-/// parallel worktree instances never answer for each other.
+/// A single unified MCP surface is served in both Debug and Release builds. Release builds use the
+/// bare name; Debug builds append an instance id derived from the executable directory so parallel
+/// worktree instances never answer for each other.
 /// </summary>
 public static class McpPipeNames
 {
-    /// <summary>Product surface: connections, sessions, terminal tools. Shipped to users.</summary>
     public const string ProductBase = "JeekRemoteManager.Mcp";
 
-    /// <summary>Debug surface: object graph, visual tree, probes. Listens in every build.</summary>
-    public const string DebugBase = "JeekRemoteManager.Mcp.Debug";
+    public const string DebugBase = ProductBase;
 
     /// <summary>
     /// Stable 12-hex identity of an installation, hashed from its executable directory.
@@ -33,13 +30,10 @@ public static class McpPipeNames
 
     public static string Product(string? instanceId) => Compose(ProductBase, instanceId);
 
-    public static string Debug(string? instanceId) => Compose(DebugBase, instanceId);
+    public static string Debug(string? instanceId) => Compose(ProductBase, instanceId);
 
-    /// <summary>Resolves "product"/"debug" plus an optional instance id to a pipe name.</summary>
-    public static string Resolve(string surface, string? instanceId) =>
-        surface.Equals("debug", StringComparison.OrdinalIgnoreCase)
-            ? Debug(instanceId)
-            : Product(instanceId);
+    /// <summary>Resolves any surface alias plus an optional instance id to the unified pipe name.</summary>
+    public static string Resolve(string? surface, string? instanceId) => Compose(ProductBase, instanceId);
 
     private static string Compose(string baseName, string? instanceId) =>
         string.IsNullOrWhiteSpace(instanceId)

@@ -382,9 +382,9 @@ public static class AgentMcpConfigCatalog
             return entry;
         }
 
-        var command = new JsonArray { launch.Command };
+        var command = new JsonArray((JsonNode)JsonValue.Create(launch.Command)!);
         foreach (var argument in launch.Arguments)
-            command.Add(argument);
+            command.Add((JsonNode)JsonValue.Create(argument)!);
         var local = new JsonObject
         {
             ["type"] = "local",
@@ -499,7 +499,7 @@ public static class AgentMcpConfigCatalog
             return;
         var args = new JsonArray();
         foreach (var argument in launch.Arguments)
-            args.Add(argument);
+            args.Add((JsonNode)JsonValue.Create(argument)!);
         entry["args"] = args;
     }
 

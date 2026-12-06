@@ -53,7 +53,7 @@ public static class StartupTiming
         var items = new JsonArray();
         foreach (var entry in milestones)
         {
-            items.Add(new JsonObject
+            items.Add((JsonNode)new JsonObject
             {
                 ["name"] = entry.Name,
                 ["elapsedMs"] = entry.ElapsedMs,
