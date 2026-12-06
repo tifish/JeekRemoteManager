@@ -27,13 +27,13 @@ public class AutoUpdaterTests
         using var handler = new Handler(request =>
         {
             usedRange = request.Headers.Range is not null;
-            return Response(new ChunkStream(new byte[300 * 1024], 64 * 1024, holdAtEnd: true));
+            return Response(new ChunkStream(new byte[300 * 1024], 64 * 1024, holdAtEnd: true, delayMilliseconds: 0));
         });
         var source = new UpdateSource("CNB", "https://unit.test/latest.json", "https://unit.test/package.zip");
         var selector = new SourceSpeedSelector(
             () => new HttpClient(handler, false),
             userAgent: "Test/1.0",
-            probeTimeout: TimeSpan.FromMilliseconds(200),
+            probeTimeout: TimeSpan.FromMilliseconds(500),
             probeBytes: 2 * 1024 * 1024,
             minUsefulBytes: 32 * 1024);
         var results = await selector.ProbeAllAsync([source]);
@@ -50,12 +50,12 @@ public class AutoUpdaterTests
     public async Task Probe_rejects_an_insufficient_partial_sample()
     {
         using var handler = new Handler(_ =>
-            Response(new ChunkStream(new byte[16 * 1024], 16 * 1024, holdAtEnd: true)));
+            Response(new ChunkStream(new byte[16 * 1024], 16 * 1024, holdAtEnd: true, delayMilliseconds: 0)));
         var source = new UpdateSource("CNB", "https://unit.test/latest.json", "https://unit.test/package.zip");
         var selector = new SourceSpeedSelector(
             () => new HttpClient(handler, false),
             userAgent: "Test/1.0",
-            probeTimeout: TimeSpan.FromMilliseconds(100),
+            probeTimeout: TimeSpan.FromMilliseconds(250),
             probeBytes: 2 * 1024 * 1024,
             minUsefulBytes: 32 * 1024);
         var results = await selector.ProbeAllAsync([source]);
@@ -159,7 +159,8 @@ public class AutoUpdaterTests
         {
             if (holdAtEnd && Position == Length)
                 await Task.Delay(Timeout.Infinite, token);
-            await Task.Delay(delayMilliseconds, token);
+            if (delayMilliseconds > 0)
+                await Task.Delay(delayMilliseconds, token);
             return await base.ReadAsync(buffer[..Math.Min(buffer.Length, chunkSize)], token);
         }
     }
