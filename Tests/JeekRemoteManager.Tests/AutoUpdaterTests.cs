@@ -1,11 +1,25 @@
 using System.IO.Compression;
 using System.Net;
-using JeekTools;
+using System.Security.Cryptography;
+using System.Text;
+using JeekRemoteManager.Services;
+using JeekTools.Update;
 
 namespace JeekRemoteManager.Tests;
 
 public class AutoUpdaterTests
 {
+    [Theory]
+    [InlineData("JeekRemoteManager.exe", true)]
+    [InlineData("Data/Scripts/Demo/run.sh", true)]
+    [InlineData("Data/Languages.tab", true)]
+    [InlineData("Config/settings.json", false)]
+    [InlineData("Connections/prod.json", false)]
+    [InlineData("Scripts/custom.sh", false)]
+    [InlineData("Logs/app.log", false)]
+    public void Payload_filter_preserves_root_user_folders_and_allows_bundled_data_scripts(string rel, bool expected) =>
+        Assert.Equal(expected, AutoUpdateService.IsUpdatePayloadFile(rel));
+
     [Fact]
     public async Task Probe_keeps_a_useful_partial_sample_at_its_deadline_and_uses_normal_get()
     {
@@ -15,9 +29,16 @@ public class AutoUpdaterTests
             usedRange = request.Headers.Range is not null;
             return Response(new ChunkStream(new byte[300 * 1024], 64 * 1024, holdAtEnd: true));
         });
-        var result = await GitHubMirrors.ProbeThroughputAsync("https://unit.test/package.zip", 0,
-            2 * 1024 * 1024, TimeSpan.FromMilliseconds(200), default, new HttpClient(handler, false));
+        var source = new UpdateSource("CNB", "https://unit.test/latest.json", "https://unit.test/package.zip");
+        var selector = new SourceSpeedSelector(
+            () => new HttpClient(handler, false),
+            userAgent: "Test/1.0",
+            probeTimeout: TimeSpan.FromMilliseconds(200),
+            probeBytes: 2 * 1024 * 1024,
+            minUsefulBytes: 32 * 1024);
+        var results = await selector.ProbeAllAsync([source]);
 
+        var result = Assert.Single(results);
         Assert.False(usedRange);
         Assert.True(result.Ok);
         Assert.True(result.TimedOut);
@@ -30,98 +51,53 @@ public class AutoUpdaterTests
     {
         using var handler = new Handler(_ =>
             Response(new ChunkStream(new byte[16 * 1024], 16 * 1024, holdAtEnd: true)));
-        var result = await GitHubMirrors.ProbeThroughputAsync("https://unit.test/package.zip", 0,
-            2 * 1024 * 1024, TimeSpan.FromMilliseconds(100), default, new HttpClient(handler, false));
+        var source = new UpdateSource("CNB", "https://unit.test/latest.json", "https://unit.test/package.zip");
+        var selector = new SourceSpeedSelector(
+            () => new HttpClient(handler, false),
+            userAgent: "Test/1.0",
+            probeTimeout: TimeSpan.FromMilliseconds(100),
+            probeBytes: 2 * 1024 * 1024,
+            minUsefulBytes: 32 * 1024);
+        var results = await selector.ProbeAllAsync([source]);
 
+        var result = Assert.Single(results);
         Assert.False(result.Ok);
         Assert.True(result.TimedOut);
         Assert.Equal(16 * 1024, result.Bytes);
     }
 
     [Fact]
-    public async Task Caller_cancellation_is_not_reported_as_a_successful_probe()
-    {
-        using var handler = new Handler(_ => Response(new ChunkStream([], 1, holdAtEnd: true)));
-        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(30));
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            GitHubMirrors.ProbeThroughputAsync("https://unit.test/package.zip", 0,
-                2 * 1024 * 1024, TimeSpan.FromSeconds(5), cts.Token, new HttpClient(handler, false)));
-    }
-
-    [Fact]
-    public async Task All_slow_sources_retry_the_fastest_observed_source_and_stage_a_valid_package()
+    public async Task AppUpdateClient_fetches_manifest_verifies_sha256_and_stages_executable()
     {
         using var fixture = new DownloadFixture();
-        var updater = fixture.CreateUpdater();
-        Assert.Equal(UpdateCheckOutcome.Available, await updater.HasUpdateAsync());
+        var client = fixture.CreateClient();
+        var check = await client.CheckAsync(allowDevCheck: true);
+        Assert.NotNull(check);
+        Assert.Equal(1000, check.Manifest.Version);
 
-        var staged = await updater.DownloadAndStageAsync(DownloadFixture.Urls);
-
-        Assert.NotNull(staged);
-        Assert.Equal(["first", "fastest", "last", "fastest"], fixture.Downloads);
-        Assert.Equal(DownloadFixture.Urls[1], updater.DownloadUrl);
-        Assert.Equal(fixture.Payload, await File.ReadAllBytesAsync(Path.Combine(staged, "TestApp.exe")));
-        Assert.Equal("1000", await File.ReadAllTextAsync(updater.StagedVersionPath));
-        Assert.False(File.Exists(updater.StagedZipPath));
+        var (stagedExe, winner) = await client.DownloadAndStageAsync(check);
+        Assert.True(File.Exists(stagedExe));
+        Assert.Equal("TestApp.exe", Path.GetFileName(stagedExe));
+        Assert.Equal(fixture.Payload, await File.ReadAllBytesAsync(stagedExe));
+        Assert.Equal("GitHub", winner.Name);
     }
 
     [Fact]
-    public async Task Http_failures_are_not_retried_as_slow_sources()
+    public async Task Http_failures_throw_across_all_sources()
     {
         using var fixture = new DownloadFixture(httpFailures: true);
-        var updater = fixture.CreateUpdater();
-        await updater.HasUpdateAsync();
+        var client = fixture.CreateClient();
+        var check = await client.CheckAsync(allowDevCheck: true);
+        Assert.NotNull(check);
 
-        Assert.Null(await updater.DownloadAndStageAsync(DownloadFixture.Urls));
-        Assert.Equal(["first", "fastest", "last"], fixture.Downloads);
-        Assert.Contains("HTTP 503", updater.FailureReason);
-        Assert.False(Directory.Exists(updater.UpdateRoot));
-    }
-
-    [Fact]
-    public async Task Cancellation_before_mirror_selection_does_not_start_a_download()
-    {
-        using var fixture = new DownloadFixture();
-        var updater = fixture.CreateUpdater();
-        await updater.HasUpdateAsync();
-        using var cts = new CancellationTokenSource();
-        cts.Cancel();
-
-        Assert.Null(await updater.DownloadAndStageAsync(cancellationToken: cts.Token));
-        Assert.Empty(fixture.Downloads);
-        Assert.Equal("download cancelled", updater.FailureReason);
-    }
-
-    [Fact]
-    public async Task Cancellation_during_slow_retry_cleans_up_and_stops_trying_sources()
-    {
-        using var fixture = new DownloadFixture();
-        var updater = fixture.CreateUpdater();
-        await updater.HasUpdateAsync();
-        using var cts = new CancellationTokenSource();
-
-        var staged = await updater.DownloadAndStageAsync(DownloadFixture.Urls,
-            new CancelProgress(cts), cts.Token);
-
-        Assert.Null(staged);
-        Assert.Equal(["first", "fastest", "last", "fastest"], fixture.Downloads);
-        Assert.Equal("download cancelled", updater.FailureReason);
-        Assert.False(Directory.Exists(updater.UpdateRoot));
-    }
-
-    private sealed class CancelProgress(CancellationTokenSource cts) : IProgress<UpdateDownloadProgress>
-    {
-        public void Report(UpdateDownloadProgress value) => cts.Cancel();
+        await Assert.ThrowsAsync<IOException>(() => client.DownloadAndStageAsync(check));
     }
 
     private sealed class DownloadFixture : IDisposable
     {
-        public static readonly string[] Urls =
-            ["https://unit.test/first", "https://unit.test/fastest", "https://unit.test/last"];
         private readonly string _root = Path.Combine(Path.GetTempPath(), "JrmUpdaterTests", Guid.NewGuid().ToString("N"));
         private readonly Handler _handler;
-        public byte[] Payload { get; } = new byte[20 * 1024];
-        public List<string> Downloads { get; } = [];
+        public byte[] Payload { get; } = Encoding.UTF8.GetBytes("test-binary-payload-1234567890");
 
         public DownloadFixture(bool httpFailures = false)
         {
@@ -130,27 +106,32 @@ public class AutoUpdaterTests
             using (var entry = zip.CreateEntry("TestApp.exe", CompressionLevel.NoCompression).Open())
                 entry.Write(Payload);
             var package = archive.ToArray();
+            var sha = Convert.ToHexString(SHA256.HashData(package)).ToLowerInvariant();
+            var manifestJson = $"{{\"version\":1000,\"displayVersion\":\"v1000\",\"tag\":\"latest\",\"file\":\"TestApp.zip\",\"size\":{package.Length},\"sha256\":\"{sha}\",\"notes\":\"test\"}}";
+
             _handler = new Handler(request =>
             {
-                if (request.RequestUri!.AbsolutePath.EndsWith("version.txt"))
-                    return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("1000") };
-                var source = request.RequestUri.AbsolutePath.Trim('/');
-                Downloads.Add(source);
-                if (httpFailures)
+                if (request.RequestUri!.AbsolutePath.EndsWith("latest.json"))
+                    return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(manifestJson) };
+                if (httpFailures || request.RequestUri.Host == "cnb.test")
                     return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
-                var chunk = source switch { "first" => 512, "fastest" => 4096, _ => 128 };
-                return Response(new ChunkStream(package, chunk, delayMilliseconds: 25));
+                return Response(new ChunkStream(package, 4096, delayMilliseconds: 1));
             });
         }
 
-        public AutoUpdater CreateUpdater() => new(new AutoUpdaterOptions
+        public AppUpdateClient CreateClient() => new(new UpdateOptions
         {
+            Sources =
+            [
+                new UpdateSource("CNB", "https://cnb.test/latest.json", "https://cnb.test/TestApp.zip"),
+                new UpdateSource("GitHub", "https://gh.test/latest.json", "https://gh.test/TestApp.zip"),
+            ],
             AppExeName = "TestApp.exe",
-            ReleaseZipUrl = "https://unit.test/package.zip",
-            VersionTxtUrl = "https://unit.test/version.txt",
-            GetLocalVersion = () => 10,
-            UpdateRoot = _root,
-        }, () => new HttpClient(_handler, false), TimeSpan.FromMilliseconds(1));
+            StagingRoot = Path.Combine(_root, "stage"),
+            PreferredSourceCachePath = Path.Combine(_root, "source.json"),
+            CurrentVersion = 10,
+            ProbeTimeout = TimeSpan.FromMilliseconds(200),
+        }, () => new HttpClient(_handler, false));
 
         public void Dispose()
         {

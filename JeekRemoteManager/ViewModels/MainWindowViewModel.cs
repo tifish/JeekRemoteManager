@@ -945,7 +945,11 @@ public partial class MainWindowViewModel : ViewModelBase
         get
         {
             var version = AutoUpdateService.GetLocalCommitCount();
-            return version > 0 ? L("StatusBuild", version) : L("StatusDevBuild");
+            if (version > 0)
+                return L("StatusBuild", version);
+            return string.IsNullOrEmpty(AutoUpdateService.BuildTimeText)
+                ? L("StatusDevBuild")
+                : $"{L("StatusDevBuild")} ({AutoUpdateService.BuildTimeText})";
         }
     }
 

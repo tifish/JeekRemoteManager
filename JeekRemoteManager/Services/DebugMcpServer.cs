@@ -23,6 +23,7 @@ using JeekRemoteManager.Controls;
 using JeekRemoteManager.Models;
 using JeekRemoteManager.ViewModels;
 using JeekTools;
+using JeekTools.Update;
 using JeekRemoteManager.Views;
 using Microsoft.Extensions.Logging;
 using Renci.SshNet;
@@ -1369,70 +1370,82 @@ internal static partial class DebugMcpServer
 
     private static async Task<JsonObject> AutoUpdateMirrorCheckAsync(JsonObject args)
     {
-        const string url = "https://github.com/tifish/JeekRemoteManager/releases/download/latest_release/JeekRemoteManager.zip";
-        var results = await GitHubMirrors.ProbeMirrorsAsync(url, userAgent: "JeekRemoteManager-Updater/1.0");
-        var best = results.Where(r => r.Ok).OrderByDescending(r => r.BytesPerSecond).ThenBy(r => r.Index).FirstOrDefault();
+        var selector = new SourceSpeedSelector(
+            () => new HttpClient { Timeout = Timeout.InfiniteTimeSpan },
+            userAgent: $"JeekRemoteManager/{AutoUpdateService.LocalCommitCount}");
+        var results = await selector.ProbeAllAsync(AutoUpdateService.DefaultSources);
+        var best = results.Where(r => r.Ok).OrderByDescending(r => r.BytesPerSecond).FirstOrDefault();
         var report = string.Join("\n", results.Select(r =>
-            $"{r.Url}: usable={r.Ok}, bytes={r.Bytes}, speed={r.BytesPerSecond / (1024 * 1024):0.00} MB/s, timedOut={r.TimedOut}"));
-        return ToolText($"{(best is null ? "FAIL: no usable mirror" : "PASS: selected " + best.Url)}\n{report}", isError: best is null);
+            $"{r.Source.Name} ({r.Source.PackageUrl}): usable={r.Ok}, bytes={r.Bytes}, speed={r.BytesPerSecond / (1024 * 1024):0.00} MB/s, timedOut={r.TimedOut}"));
+        return ToolText($"{(best is null ? "FAIL: no usable mirror" : "PASS: selected " + best.Source.Name + " " + best.Source.PackageUrl)}\n{report}", isError: best is null);
     }
 
     private static async Task<JsonObject> AutoUpdateStageCheckAsync(JsonObject args)
     {
-        // Exercises the in-app update pipeline (download -> extract -> verify)
-        // against the real release URL. Runs off the UI thread; the staging
-        // folder is instance-isolated in Debug builds, so parallel worktree
-        // instances don't collide.
+        // Exercises the in-app update pipeline (manifest -> download -> verify -> extract)
+        // against the real fixed latest channel. Runs off the UI thread in an isolated temp folder.
         var url = args["url"]?.GetValue<string>();
         var keep = args["keep"]?.GetValue<bool>() ?? false;
-        IReadOnlyList<string>? urls = string.IsNullOrWhiteSpace(url)
-            ? null
-            : [url];
+        var sources = string.IsNullOrWhiteSpace(url)
+            ? AutoUpdateService.DefaultSources
+            : [new UpdateSource("Custom", AutoUpdateService.DefaultSources[0].ManifestUrl, url)];
 
-        // Exercise the real downloader without enabling self-updates on the Debug
-        // app or sharing the user's Release staging folder.
-        var updater = new AutoUpdater(new AutoUpdaterOptions
+        var stagingRoot = Path.Combine(DebugInstanceContext.RuntimeTempRoot, "AutoUpdateProbe", "Update");
+        var client = new AppUpdateClient(new UpdateOptions
         {
+            Sources = sources,
             AppExeName = "JeekRemoteManager.exe",
-            ReleaseZipUrl = "https://github.com/tifish/JeekRemoteManager/releases/download/latest_release/JeekRemoteManager.zip",
-            VersionTxtUrl = "https://github.com/tifish/JeekRemoteManager/releases/download/latest_release/version.txt",
-            UserAgent = "JeekRemoteManager-Updater/1.0",
-            GetLocalVersion = () => 10,
-            UpdateRoot = Path.Combine(DebugInstanceContext.RuntimeTempRoot, "AutoUpdateProbe", "Update"),
+            StagingRoot = stagingRoot,
+            PreferredSourceCachePath = Path.Combine(stagingRoot, "update-source.json"),
+            UserAgent = "JeekRemoteManager-Probe/1.0",
+            CurrentVersion = 1,
         });
-        if (await updater.HasUpdateAsync() == UpdateCheckOutcome.Failed)
-            return ToolText($"FAIL: version check failed: {updater.FailureReason}", isError: true);
+
+        UpdateCheckResult? check;
+        try
+        {
+            check = await client.CheckAsync(allowDevCheck: true);
+        }
+        catch (Exception ex)
+        {
+            return ToolText($"FAIL: manifest check failed: {ex.Message}", isError: true);
+        }
+
+        if (check is null)
+            return ToolText("FAIL: no newer version reported for test version 1", isError: true);
 
         UpdateDownloadProgress? last = null;
         var progress = new SynchronousProgress<UpdateDownloadProgress>(p => Volatile.Write(ref last, p));
 
         var stopwatch = Stopwatch.StartNew();
         using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(5));
-        var stagedDir = await updater.DownloadAndStageAsync(urls, progress, cts.Token);
+        string stagedExe;
+        UpdateSource winner;
+        try
+        {
+            (stagedExe, winner) = await client.DownloadAndStageAsync(check, progress, cts.Token);
+        }
+        catch (Exception ex)
+        {
+            return ToolText($"FAIL: download/stage failed after {stopwatch.Elapsed.TotalSeconds:0}s: {ex.Message}", isError: true);
+        }
         stopwatch.Stop();
 
-        if (stagedDir is null)
-        {
-            return ToolText(
-                $"FAIL: download/stage failed after {stopwatch.Elapsed.TotalSeconds:0}s: {updater.FailureReason}",
-                isError: true);
-        }
-
-        var exePath = Path.Combine(stagedDir, "JeekRemoteManager.exe");
-        var exeSize = File.Exists(exePath) ? new FileInfo(exePath).Length : 0;
+        var stagedDir = Path.GetDirectoryName(stagedExe)!;
+        var exeSize = File.Exists(stagedExe) ? new FileInfo(stagedExe).Length : 0;
         var fileCount = Directory.EnumerateFileSystemEntries(stagedDir, "*", SearchOption.AllDirectories).Count();
+        var lastProgress = Volatile.Read(ref last);
         var report =
             $"PASS: staged at {stagedDir}\n"
             + $"Files: {fileCount}, JeekRemoteManager.exe: {exeSize} bytes\n"
-            + $"Downloaded {Volatile.Read(ref last)?.ReceivedBytes ?? 0} bytes in {stopwatch.Elapsed.TotalSeconds:0.0}s "
-            + $"(mirror {(Volatile.Read(ref last)?.MirrorIndex ?? 0) + 1}/{updater.DownloadUrls.Count})\n"
-            + $"Selected URL: {updater.DownloadUrl}";
+            + $"Downloaded {lastProgress?.ReceivedBytes ?? 0} bytes in {stopwatch.Elapsed.TotalSeconds:0.0}s "
+            + $"(source {winner.Name}: {winner.PackageUrl})";
 
         if (!keep)
         {
             try
             {
-                Directory.Delete(Path.GetDirectoryName(stagedDir)!, recursive: true);
+                Directory.Delete(stagingRoot, recursive: true);
                 report += "\nStaged folder cleaned up.";
             }
             catch (Exception ex)

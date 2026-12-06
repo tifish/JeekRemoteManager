@@ -11,19 +11,14 @@ $ErrorActionPreference = "Stop"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 $AppName = "JeekRemoteManager"
-$ZipName = "$AppName.zip"
+$ZipName = "$AppName-win-x64.zip"
 $InstallDir = Join-Path $env:LOCALAPPDATA "Programs\$AppName"
 $ShortcutPath = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\$AppName.lnk"
 
-# Fixed download address of the latest release; no GitHub API calls
-# (api.github.com is rate-limited and unreachable from mainland China).
-$DownloadUrl = "https://github.com/tifish/$AppName/releases/latest/download/$ZipName"
-
-# Same mirror list as GitHubMirrors in JeekTools.NET, with GitHub first.
+# Fixed CNB + GitHub mirrors (matches JeekTools.Update).
 $Mirrors = @(
-    $DownloadUrl,
-    ($DownloadUrl -replace '^https://github\.com/', 'https://ghfast.top/https://github.com/'),
-    ($DownloadUrl -replace '^https://github\.com/', 'https://gh-proxy.com/github.com/')
+    "https://cnb.cool/tifish-dev/$AppName/-/releases/download/latest/$ZipName",
+    "https://github.com/tifish/$AppName/releases/download/latest/$ZipName"
 )
 
 # Abandon a mirror whose average speed over the last 10 seconds stays below

@@ -14,6 +14,7 @@ using Jeek.Avalonia.Localization;
 using JeekRemoteManager.Models;
 using JeekRemoteManager.Services;
 using JeekTools;
+using JeekTools.Update;
 
 namespace JeekRemoteManager.ViewModels;
 
@@ -67,6 +68,7 @@ public partial class MainWindowViewModel
     /// </summary>
     public async Task RunBackgroundUpdateChecksAsync()
     {
+        AutoUpdateService.CleanUp();
         try
         {
             await Task.Delay(TimeSpan.FromSeconds(5)).ConfigureAwait(false);

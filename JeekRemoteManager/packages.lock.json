@@ -297,6 +297,11 @@
         "resolved": "8.0.0",
         "contentHash": "bXJEZrW9ny8vjMF1JV253WeLhpEVzFo1lyaZu1vQ4ZxWUlVvknZ/+ftFgVheLubb4eZPSwwxBeqS1JkCOjxd8g=="
       },
+      "Net.Codecrete.QrCodeGenerator": {
+        "type": "Transitive",
+        "resolved": "3.2.1",
+        "contentHash": "MLseDo4x2T8+7gbXDt5vLjC4b6v4SavtrwoM+adKjlicnTHAqII4zAWy8VL5D94oB3VA8qz7bvMyOxfVLJnARg=="
+      },
       "SkiaSharp": {
         "type": "Transitive",
         "resolved": "4.154.0",
@@ -360,7 +365,18 @@
         "type": "Project",
         "dependencies": {
           "DotNetRunCmd": "[2.2.2, )",
+          "JeekTools.Sync": "[1.0.0, )",
+          "JeekTools.Update": "[1.0.0, )",
           "ZLogger": "[2.6.2, )"
+        }
+      },
+      "jeektools.sync": {
+        "type": "Project"
+      },
+      "jeektools.update": {
+        "type": "Project",
+        "dependencies": {
+          "Net.Codecrete.QrCodeGenerator": "[3.2.1, )"
         }
       }
     },

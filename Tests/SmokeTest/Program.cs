@@ -2807,65 +2807,22 @@ try
           && builtInScriptsRoot.EndsWith(Path.Combine("Data", "Scripts"), StringComparison.OrdinalIgnoreCase),
           "Built-in scripts root resolves under app Data");
     var autoUpdateScriptPath = Path.Combine(FindRepoRoot(), "bin", "AutoUpdate.ps1");
-    var autoUpdateScript = File.Exists(autoUpdateScriptPath)
-        ? File.ReadAllText(autoUpdateScriptPath)
-        : "";
-    Check(!autoUpdateScript.Contains("HttpClient")
-          && !autoUpdateScript.Contains("Download-FileWithProgress"),
-          "Auto-update script no longer downloads; the app stages the package before launching it");
-    Check(autoUpdateScript.Contains("Staged update package is missing $appName.exe")
-          && autoUpdateScript.Contains("WaitForExit"),
-          "Auto-update script validates the staged package and waits for the app to exit");
-    Check(autoUpdateScript.Contains("Best effort: bring the app back even if the install failed."),
-          "Auto-update script restarts the app even when the install fails");
-    Check(autoUpdateScript.Contains("$updateRootName -eq \"Update\"")
-          && autoUpdateScript.Contains("version.txt"),
-          "Auto-update script cleans the LocalAppData Update root including version sidecar");
-    var autoUpdateServicePath = Path.Combine(FindRepoRoot(), "JeekTools.NET", "AutoUpdater.cs");
-    var autoUpdateService = File.Exists(autoUpdateServicePath)
-        ? File.ReadAllText(autoUpdateServicePath)
-        : "";
-    Check(autoUpdateService.Contains("DownloadAndStageAsync")
-          && autoUpdateService.Contains("ZipFile.ExtractToDirectory")
-          && autoUpdateService.Contains("LaunchInstall"),
-          "App downloads, extracts, and verifies the package before handing off to the installer script");
-    Check(autoUpdateService.Contains("No download data received"),
-          "In-app downloader abandons stalled mirror downloads");
-    Check(autoUpdateService.Contains("MinimumDownloadBytesPerSecond = 512 * 1024")
-          && autoUpdateService.Contains("Download speed stayed below")
-          && autoUpdateService.Contains("fastestSlowUrl")
-          && autoUpdateService.Contains("retrySlowMirror"),
-          "In-app downloader compares slow mirrors and retries the fastest instead of keeping the last");
-    Check(autoUpdateService.Contains("DownloadUrls")
-          && autoUpdateService.Contains("BuildDownloadUrlsForPackageAsync")
-          && autoUpdateService.Contains("GetFastestMirror")
-          && autoUpdateService.Contains("_preferredMirrorIndex")
-          && autoUpdateService.Contains("RememberPreferredMirror"),
-          "First package download probes fastest mirror; later downloads prefer last success");
-    var githubMirrorsPath = Path.Combine(FindRepoRoot(), "JeekTools.NET", "GitHubMirrors.cs");
-    var githubMirrors = File.Exists(githubMirrorsPath) ? File.ReadAllText(githubMirrorsPath) : "";
-    Check(githubMirrors.Contains("GetFastestMirror")
-          && githubMirrors.Contains("DefaultProbeBytes")
-          && githubMirrors.Contains("BytesPerSecond")
-          && githubMirrors.Contains("GetMirrors")
-          && !githubMirrors.Contains("RememberPreferredMirror"),
-          "GitHubMirrors lists mirrors and probes throughput without download preference state");
-    Check(autoUpdateService.Contains("StagedVersionPath")
-          && autoUpdateService.Contains("StagedZipPath")
-          && autoUpdateService.Contains("Path.GetFileName(_options.VersionTxtUrl)")
-          && autoUpdateService.Contains("Path.GetFileName(_options.ReleaseZipUrl)")
-          && autoUpdateService.Contains("TryGetReusableStagedPackageDir")
-          && autoUpdateService.Contains("LocalApplicationData")
-          && autoUpdateService.Contains("UpdateRoot"),
-          "Updater stores downloads under LocalAppData using original release file names");
+    Check(!File.Exists(autoUpdateScriptPath),
+          "Legacy AutoUpdate.ps1 script is removed in favor of EXE --apply-update");
+    var selfUpdateApplierPath = Path.Combine(FindRepoRoot(), "JeekTools.NET", "Update", "SelfUpdateApplier.cs");
+    var selfUpdateApplier = File.Exists(selfUpdateApplierPath) ? File.ReadAllText(selfUpdateApplierPath) : "";
+    Check(selfUpdateApplier.Contains("TryHandleApplyUpdate")
+          && selfUpdateApplier.Contains("LaunchApplyUpdate"),
+          "JeekTools.Update provides in-process EXE --apply-update self-replacement");
     var autoUpdateAppServicePath = Path.Combine(FindRepoRoot(), "JeekRemoteManager", "Services", "AutoUpdateService.cs");
     var autoUpdateAppService = File.Exists(autoUpdateAppServicePath)
         ? File.ReadAllText(autoUpdateAppServicePath)
         : "";
     Check(autoUpdateAppService.Contains("LocalApplicationData")
           && autoUpdateAppService.Contains("\"Update\"")
+          && autoUpdateAppService.Contains("AppUpdateClient")
           && autoUpdateAppService.Contains("TryGetReusableStagedPackageDir"),
-          "App update service stages under %LOCALAPPDATA%\\JeekRemoteManager\\Update");
+          "App update service uses JeekTools.Update.AppUpdateClient and stages under %LOCALAPPDATA%\\JeekRemoteManager\\Update");
     var mainWindowVmPath = Path.Combine(FindRepoRoot(), "JeekRemoteManager", "ViewModels", "MainWindowViewModel.cs");
     var mainWindowVm = File.Exists(mainWindowVmPath) ? ReadClassSource(mainWindowVmPath) : "";
     Check(mainWindowVm.Contains("TryGetReusableStagedPackageDir")

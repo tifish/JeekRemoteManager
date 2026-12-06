@@ -7,6 +7,7 @@ using Avalonia;
 using Avalonia.Media;
 using JeekRemoteManager.Services;
 using JeekTools;
+using JeekTools.Update;
 using Microsoft.Extensions.Logging;
 using ZLogger;
 
@@ -25,6 +26,16 @@ internal static class Program
     [STAThread]
     public static void Main(string[] args)
     {
+        if (SelfUpdateApplier.TryHandleApplyUpdate(
+                args,
+                out var applyExitCode,
+                isPayloadFile: AutoUpdateService.IsUpdatePayloadFile,
+                targetExeName: "JeekRemoteManager.exe"))
+        {
+            Environment.ExitCode = applyExitCode;
+            return;
+        }
+
         StartupTiming.Reset();
         StartupTiming.Mark("main_start");
 

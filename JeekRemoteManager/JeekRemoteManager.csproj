@@ -13,8 +13,8 @@
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <RootNamespace>JeekRemoteManager</RootNamespace>
     <AssemblyName>JeekRemoteManager</AssemblyName>
-    <!-- Dev builds are always 0.0.0.0; CI overrides with /p:Version=<commit count>. -->
-    <Version>0.0.0.0</Version>
+    <!-- Dev builds are always 0.0.0; CI overrides with -p:Version=<commit count>.0.0. -->
+    <Version>0.0.0</Version>
     <OutDir>..\bin</OutDir>
     <PlatformTarget>x64</PlatformTarget>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
@@ -87,7 +87,9 @@
   </ItemGroup>
 
   <ItemGroup>
+    <AssemblyMetadata Include="BuildTimeUtc" Value="$([System.DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ'))" />
     <ProjectReference Include="..\JeekTools.NET\JeekTools.csproj" />
+    <ProjectReference Include="..\JeekTools.NET\Update\JeekTools.Update.csproj" />
   </ItemGroup>
 
   <!--
