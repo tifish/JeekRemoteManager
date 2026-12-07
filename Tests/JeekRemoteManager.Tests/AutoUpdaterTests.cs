@@ -93,6 +93,117 @@ public class AutoUpdaterTests
         await Assert.ThrowsAsync<IOException>(() => client.DownloadAndStageAsync(check));
     }
 
+    [Fact]
+    public void ApplyUpdate_cleans_obsolete_managed_runtime_artifacts_while_preserving_user_data_and_new_payload()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "JrmApplyCleanupTests", Guid.NewGuid().ToString("N"));
+        var stage = Path.Combine(root, "stage");
+        var target = Path.Combine(root, "target");
+        try
+        {
+            // Simulated old non-AOT installation layout
+            Directory.CreateDirectory(Path.Combine(target, "Runtime"));
+            Directory.CreateDirectory(Path.Combine(target, "lib"));
+            Directory.CreateDirectory(Path.Combine(target, "runtimes", "win-x64", "native"));
+            Directory.CreateDirectory(Path.Combine(target, "Config"));
+            Directory.CreateDirectory(Path.Combine(target, "Scripts"));
+            Directory.CreateDirectory(Path.Combine(target, "ja"));
+            Directory.CreateDirectory(Path.Combine(target, "zh-CN"));
+
+            File.WriteAllText(Path.Combine(target, "JeekRemoteManager.exe"), "old-exe");
+            File.WriteAllText(Path.Combine(target, "JeekRemoteManager.dll"), "old-managed");
+            File.WriteAllText(Path.Combine(target, "JeekRemoteManager.deps.json"), "{}");
+            File.WriteAllText(Path.Combine(target, "JeekRemoteManager.runtimeconfig.json"), "{}");
+            File.WriteAllText(Path.Combine(target, "Avalonia.Base.dll"), "old-avalonia");
+            File.WriteAllText(Path.Combine(target, "libSkiaSharp.dll"), "old-skia");
+            File.WriteAllText(Path.Combine(target, "AutoUpdate.ps1"), "# old updater");
+            File.WriteAllText(Path.Combine(target, "version.txt"), "509");
+            File.WriteAllText(Path.Combine(target, "user-notes.txt"), "keep-me");
+            File.WriteAllText(Path.Combine(target, "Runtime", "App.dll"), "nested");
+            File.WriteAllText(Path.Combine(target, "lib", "Old.dll"), "netbeauty");
+            File.WriteAllText(Path.Combine(target, "runtimes", "win-x64", "native", "old.dll"), "rid");
+            File.WriteAllText(Path.Combine(target, "Config", "settings.json"), "keep-config");
+            File.WriteAllText(Path.Combine(target, "Scripts", "AutoUpdate.ps1"), "keep-user-script");
+            File.WriteAllText(Path.Combine(target, "ja", "Old.resources.dll"), "old-sat");
+            File.WriteAllText(Path.Combine(target, "zh-CN", "App.resources.dll"), "old-zh");
+            File.WriteAllText(Path.Combine(target, "zh-CN", "Stale.resources.dll"), "stale-zh");
+
+            // Simulated new Native AOT payload
+            Directory.CreateDirectory(Path.Combine(stage, "zh-CN"));
+            File.WriteAllText(Path.Combine(stage, "JeekRemoteManager.exe"), "new-aot-exe");
+            File.WriteAllText(Path.Combine(stage, "libSkiaSharp.dll"), "new-skia");
+            File.WriteAllText(Path.Combine(stage, "zh-CN", "App.resources.dll"), "new-zh");
+
+            var exitCode = SelfUpdateApplier.ApplyUpdate(
+                stage,
+                target,
+                waitProcessId: null,
+                isPayloadFile: AutoUpdateService.IsUpdatePayloadFile,
+                targetExeName: "JeekRemoteManager.exe",
+                launchUpdatedExe: false);
+
+            Assert.Equal(0, exitCode);
+            Assert.Equal("new-aot-exe", File.ReadAllText(Path.Combine(target, "JeekRemoteManager.exe")));
+            Assert.Equal("new-skia", File.ReadAllText(Path.Combine(target, "libSkiaSharp.dll")));
+            Assert.Equal("new-zh", File.ReadAllText(Path.Combine(target, "zh-CN", "App.resources.dll")));
+
+            // Obsolete managed runtime artifacts removed
+            Assert.False(Directory.Exists(Path.Combine(target, "Runtime")));
+            Assert.False(Directory.Exists(Path.Combine(target, "lib")));
+            Assert.False(Directory.Exists(Path.Combine(target, "runtimes")));
+            Assert.False(Directory.Exists(Path.Combine(target, "ja")));
+            Assert.False(File.Exists(Path.Combine(target, "JeekRemoteManager.dll")));
+            Assert.False(File.Exists(Path.Combine(target, "JeekRemoteManager.deps.json")));
+            Assert.False(File.Exists(Path.Combine(target, "JeekRemoteManager.runtimeconfig.json")));
+            Assert.False(File.Exists(Path.Combine(target, "Avalonia.Base.dll")));
+            Assert.False(File.Exists(Path.Combine(target, "AutoUpdate.ps1")));
+            Assert.False(File.Exists(Path.Combine(target, "version.txt")));
+            Assert.False(File.Exists(Path.Combine(target, "zh-CN", "Stale.resources.dll")));
+
+            // User data, preserved folders, and non-artifact user files kept intact
+            Assert.Equal("keep-config", File.ReadAllText(Path.Combine(target, "Config", "settings.json")));
+            Assert.Equal("keep-user-script", File.ReadAllText(Path.Combine(target, "Scripts", "AutoUpdate.ps1")));
+            Assert.Equal("keep-me", File.ReadAllText(Path.Combine(target, "user-notes.txt")));
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void ApplyUpdate_removes_legacy_scripts_autoupdate_when_not_preserved()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "JrmApplyScriptsTests", Guid.NewGuid().ToString("N"));
+        var stage = Path.Combine(root, "stage");
+        var target = Path.Combine(root, "target");
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(target, "Scripts"));
+            File.WriteAllText(Path.Combine(target, "Scripts", "AutoUpdate.ps1"), "# legacy launcher updater");
+            Directory.CreateDirectory(stage);
+            File.WriteAllText(Path.Combine(stage, "JeekLauncher.exe"), "new-aot");
+
+            var exitCode = SelfUpdateApplier.ApplyUpdate(
+                stage,
+                target,
+                waitProcessId: null,
+                isPayloadFile: SelfUpdateApplier.IsDefaultPayloadFile,
+                targetExeName: "JeekLauncher.exe",
+                launchUpdatedExe: false);
+
+            Assert.Equal(0, exitCode);
+            Assert.False(File.Exists(Path.Combine(target, "Scripts", "AutoUpdate.ps1")));
+            Assert.False(Directory.Exists(Path.Combine(target, "Scripts")));
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
     private sealed class DownloadFixture : IDisposable
     {
         private readonly string _root = Path.Combine(Path.GetTempPath(), "JrmUpdaterTests", Guid.NewGuid().ToString("N"));
