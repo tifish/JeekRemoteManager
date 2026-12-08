@@ -2,39 +2,30 @@
 
 English | [简体中文](README.zh-CN.md)
 
-A remote connection manager for Windows that organizes SSH, RDP, and VNC connections in one place.
+A **Windows remote connection & AI-native ops workstation**: manage SSH, RDP, VNC, and local WSL connections in one clean folder tree, with a tabbed SSH terminal, SFTP remote editing, live server monitoring, bastion/TOTP automation, and deep AI Agent / MCP integration.
 
-Built with .NET 10 and Avalonia. Windows only.
+**Download**: [Windows Installer (install.cmd)](https://github.com/tifish/JeekRemoteManager/releases/download/latest/install.cmd) | [Windows Portable (zip)](https://github.com/tifish/JeekRemoteManager/releases/download/latest/JeekRemoteManager-win-x64.zip)
 
-## Features
+## Key Features
 
-- Manage SSH, RDP, and VNC connections in a folder tree
-- VNC opens in the TigerVNC viewer (installed through winget on first use), optionally through an SSH tunnel
-- Built-in SSH terminal with tabs, drag-to-reorder, session logging, and ZMODEM (rz/sz) file transfer
-- SSH jump hosts, local/remote/dynamic port forwarding, and managed background loopback port forwards
-- Bastion login templates with automatic session reuse and shared SSH MFA profiles (Google Authenticator QR import and automatic TOTP entry)
-- Built-in live server monitor panel (CPU, memory, disk, network) over SSH
-- Integrated AI agents: use Antigravity, Claude, Codex, GitHub Copilot, Grok, OpenCode, Pi, or T3 Code to operate the current SSH terminal, or use the global AI Agent to manage the application and work across multiple connections; desktop apps and IDEs (Antigravity, Claude, Codex, GitHub Copilot, Grok, T3 Code) open the prepared workspace directly
-- SFTP file browser with remote editing for remote hosts
-- WSL support: open terminals and browse files in local WSL distros
-- Remote scripts: define reusable scripts with parameters and run them on connections
-- Import connections from FinalShell, SecureCRT, and Xshell
-- Passwords encrypted with a master key
-- One-click public key installation to remote hosts
-- Auto update
+### Unified SSH, RDP, VNC & WSL Workspace
+- **Folder-Tree Connection Hub**: Organize SSH, RDP, VNC (via TigerVNC, auto-installed through winget on first use and tunnelable over SSH), and local WSL distros side by side — with one-click import from **FinalShell**, **SecureCRT**, and **Xshell**.
+- **Built-in Tabbed SSH Terminal**: Multi-tab terminal with drag-to-reorder, session logging, ZMODEM (`rz`/`sz`) file transfers, and one-click SSH public key deployment.
+- **SFTP Browser & Live Server Monitor**: Browse remote and WSL files, edit remote files in your local editor with automatic upload-back, and watch live CPU, memory, disk, and network stats over SSH.
 
-## Installation
+### Advanced Networking, Bastion & MFA Automation
+- **Jump Hosts & Managed Port Forwarding**: Native SSH jump hosts plus local, remote, dynamic (SOCKS), and standalone background loopback port forwards.
+- **Bastion Templates & Auto-TOTP MFA**: Reusable bastion login templates with automatic session reuse, plus shared SSH MFA profiles (import Google Authenticator QR codes and auto-fill TOTP codes).
+- **Parameterized Remote Scripts**: Define reusable shell scripts with typed parameters and run them across connections in one click.
 
-Run in PowerShell:
+### Deep AI Agent & Native MCP Integration
+- **Operate Terminals & Fleet with Your Favorite AI**: Integrates directly with **Antigravity, Claude, Codex, GitHub Copilot, Grok, OpenCode, Pi, and T3 Code** — operate the active SSH terminal or launch a global AI Agent across multiple connections, opening prepared workspaces straight in supported desktop apps and IDEs.
+- **Built-in Product MCP Surface**: Ships with `JeekRemoteManagerMcp.exe` over Windows named pipes with strict secret isolation (passwords and keys are write-only, never exposed to agents).
 
-```powershell
-irm https://raw.githubusercontent.com/tifish/JeekRemoteManager/main/install.ps1 | iex
-```
+### Security, Portable AOT & Dual-Mirror Updates
+- **Master-Key Credential Encryption**: Encrypts stored passwords locally with a master key; zero cloud accounts or telemetry.
+- **Self-Contained Native AOT**: No .NET installation required, preserves `Config/`, `Connections/`, `Scripts/`, and `Logs/` across in-place upgrades, with automatic CNB/GitHub mirror selection.
 
-If GitHub is hard to reach (e.g. in mainland China), use the mirror:
+## Development
 
-```powershell
-irm https://ghfast.top/https://raw.githubusercontent.com/tifish/JeekRemoteManager/main/install.ps1 | iex
-```
-
-The app is installed to `%LOCALAPPDATA%\Programs\JeekRemoteManager` with a Start Menu shortcut. No registry entries are written; to uninstall, quit the app and delete the install directory and the shortcut.
+Built with .NET 10 + Avalonia (Windows only). See [docs/README.md](docs/README.md) and [AGENTS.md](AGENTS.md). Run `Run.cmd` for Debug development.
