@@ -772,4 +772,114 @@ public sealed class AuditRegressionTests
             Directory.Delete(root, recursive: true);
         }
     }
+
+    [Fact]
+    public void AgentProjectLink_global_t3_antigravity_supports_custom_home_default_hash_and_multiple_instances()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "jrm-t3-antigravity-mcp-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            // Default SHA-256("antigravity") matches T3 Code's provider folder name.
+            Assert.Equal(
+                "ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32",
+                AgentMcpConfigCatalog.DefaultT3AntigravityInstanceHash);
+
+            var t3Target = AgentMcpConfigCatalog.GlobalAll.Single(t => t.Id == "antigravity-t3");
+
+            // When no T3 provider directories exist yet, fall back to the default instance hash.
+            var emptyEnv = AgentMcpConfigCatalog.GlobalConfigEnvironment.Isolated(root);
+            var fallbackPath = Path.Combine(
+                root,
+                ".t3",
+                "userdata",
+                "providers",
+                "antigravity",
+                AgentMcpConfigCatalog.DefaultT3AntigravityInstanceHash,
+                "config",
+                "mcp_config.json");
+            Assert.Equal([fallbackPath], t3Target.ResolvePaths(emptyEnv));
+
+            // Honor T3CODE_HOME and discover both existing instance directories and enabled
+            // settings.json Antigravity instances (while ignoring disabled/other drivers and stray folders).
+            var customT3Home = Path.Combine(root, "custom-t3");
+            var userDataDir = Path.Combine(customT3Home, "userdata");
+            var antigravityRoot = Path.Combine(userDataDir, "providers", "antigravity");
+            var defaultHash = AgentMcpConfigCatalog.DefaultT3AntigravityInstanceHash;
+            var workHash = AgentMcpConfigCatalog.ComputeT3ProviderInstanceHash("antigravity-work");
+            var disabledHash = AgentMcpConfigCatalog.ComputeT3ProviderInstanceHash("antigravity-disabled");
+
+            var defaultConfigDir = Path.Combine(antigravityRoot, defaultHash, "config");
+            Directory.CreateDirectory(defaultConfigDir);
+            Directory.CreateDirectory(Path.Combine(antigravityRoot, "stray-empty-dir"));
+            var defaultConfigPath = Path.Combine(defaultConfigDir, "mcp_config.json");
+            File.WriteAllText(
+                defaultConfigPath,
+                """{"mcpServers": {"windows-mcp": {"command": "windows-mcp.exe"}}}""");
+
+            Directory.CreateDirectory(userDataDir);
+            File.WriteAllText(
+                Path.Combine(userDataDir, "settings.json"),
+                """
+                {
+                  "providerInstances": {
+                    "antigravity": { "driver": "antigravity", "enabled": true },
+                    "antigravity-work": { "driver": "antigravity", "enabled": true },
+                    "antigravity-disabled": { "driver": "antigravity", "enabled": false },
+                    "codex": { "driver": "codex", "enabled": true }
+                  }
+                }
+                """);
+
+            var customEnv = AgentMcpConfigCatalog.GlobalConfigEnvironment.Isolated(
+                root,
+                new Dictionary<string, string?> { ["T3CODE_HOME"] = customT3Home });
+
+            var workConfigPath = Path.Combine(antigravityRoot, workHash, "config", "mcp_config.json");
+            var disabledConfigPath = Path.Combine(antigravityRoot, disabledHash, "config", "mcp_config.json");
+            var expectedPaths = new[] { defaultConfigPath, workConfigPath }
+                .OrderBy(p => p, StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+            Assert.Equal(expectedPaths, t3Target.ResolvePaths(customEnv));
+            Assert.DoesNotContain(disabledConfigPath, t3Target.ResolvePaths(customEnv));
+
+            // Write installs into every resolved T3 Antigravity instance and preserves existing servers.
+            var written = AgentProjectLink.WriteGlobalApplication(["antigravity-t3"], customEnv);
+            Assert.Equal(["antigravity-t3"], written);
+            Assert.Equal(["antigravity-t3"], AgentProjectLink.ListWrittenGlobalApplicationTargetIds(customEnv));
+            Assert.False(File.Exists(Path.Combine(root, ".gemini", "config", "mcp_config.json")));
+
+            var defaultJson = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(defaultConfigPath))!.AsObject();
+            Assert.NotNull(defaultJson["mcpServers"]!["windows-mcp"]);
+            Assert.Equal(
+                AgentWorkspaceLink.AdapterPath,
+                defaultJson["mcpServers"]![AgentProjectLink.ApplicationMcpServerName]!["command"]!.GetValue<string>());
+
+            var workJson = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(workConfigPath))!.AsObject();
+            Assert.Equal(
+                AgentWorkspaceLink.AdapterPath,
+                workJson["mcpServers"]![AgentProjectLink.ApplicationMcpServerName]!["command"]!.GetValue<string>());
+
+            // If one instance loses the entry, detection treats the multi-instance target as incomplete.
+            File.Delete(workConfigPath);
+            Assert.Empty(AgentProjectLink.ListWrittenGlobalApplicationTargetIds(customEnv));
+
+            // Re-writing restores both; removing clears both while preserving windows-mcp and parent folders.
+            AgentProjectLink.WriteGlobalApplication(["antigravity-t3"], customEnv);
+            Assert.Equal(["antigravity-t3"], AgentProjectLink.ListWrittenGlobalApplicationTargetIds(customEnv));
+
+            AgentProjectLink.RemoveGlobalApplication(customEnv);
+            Assert.Empty(AgentProjectLink.ListWrittenGlobalApplicationTargetIds(customEnv));
+            Assert.False(File.Exists(workConfigPath));
+            Assert.True(Directory.Exists(Path.GetDirectoryName(workConfigPath)!));
+
+            var restoredDefault = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(defaultConfigPath))!.AsObject();
+            Assert.NotNull(restoredDefault["mcpServers"]!["windows-mcp"]);
+            Assert.Null(restoredDefault["mcpServers"]![AgentProjectLink.ApplicationMcpServerName]);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
 }
