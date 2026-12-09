@@ -971,8 +971,8 @@ public static class AgentProjectLink
     /// path, so a committed AGENTS.md block still points at the right file on every computer.
     /// </summary>
     internal static string PortableWorkspaceAgentsPath(string relativePath) =>
-        @"%LocalAppData%\JeekRemoteManager\"
-        + AgentCliWorkspace.RootFolderName + @"\"
+        @"%LocalAppData%\"
+        + AgentCliWorkspace.RootRelativePath + @"\"
         + relativePath.Replace('/', '\\').Trim('\\')
         + @"\AGENTS.md";
 

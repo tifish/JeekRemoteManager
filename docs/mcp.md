@@ -86,6 +86,8 @@ Release 构建用裸管道名（产品面和调试面都是）。Debug 构建在
 
 `DebugInstanceContext` 把这套身份扩展到别的地方：单实例互斥体名、激活事件名、AppUserModelId、运行时临时目录、窗口标题装饰。所以并行的 Debug worktree 各跑各的，互不顶掉，也不互相应答。
 
+AI 工作区根目录也按实例隔离：Debug 构建写到 `%LOCALAPPDATA%\JeekRemoteManager\Debug\<实例 id>\AgentWorkspaces`，不写 Release 的 `AgentWorkspaces`（`AgentCliWorkspace.RootRelativePath`）。Debug 生成的配置带 `--instance <id>`，而固定适配器在产品面会按 HKCU 登记的路径自动拉起应用；如果两者共用一个根目录，用户在正式版里打开的 agent 一调用工具就会把 Debug 构建拉起来。
+
 ## 固定路径的适配器
 
 agent 启动的是 `%LocalAppData%\JeekRemoteManager\Mcp\JeekRemoteManagerMcp.exe`（产品配置），或者仓库根的 `JeekRemoteManagerDebugMcp.cmd`（不在 `bin\` 下）。排查 Release 安装时，用固定适配器加 `--surface debug`、不带 `--app`，它会连到裸管道 `JeekRemoteManager.Mcp.Debug`。

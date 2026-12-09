@@ -25,13 +25,23 @@ public static class AgentCliWorkspace
     public const string McpServerName = "jrm-remote";
 
     /// <summary>
-    /// Always under <c>%LOCALAPPDATA%\JeekRemoteManager\AgentWorkspaces</c>
-    /// (machine-local; not tied to portable/roaming config roots).
+    /// Workspace root relative to <c>%LOCALAPPDATA%</c>. Release:
+    /// <c>JeekRemoteManager\AgentWorkspaces</c>. Debug builds use
+    /// <c>JeekRemoteManager\Debug\&lt;instance id&gt;\AgentWorkspaces</c>: their configs pin
+    /// <c>--instance &lt;id&gt;</c>, and the fixed adapter auto-launches the app registered for that id,
+    /// so sharing the Release root would make the user's agents start a Debug build.
+    /// </summary>
+    public static string RootRelativePath { get; } = DebugInstanceContext.IsDebugBuild
+        ? Path.Combine("JeekRemoteManager", "Debug", DebugInstanceContext.InstanceId, RootFolderName)
+        : Path.Combine("JeekRemoteManager", RootFolderName);
+
+    /// <summary>
+    /// Machine-local root under <c>%LOCALAPPDATA%</c> (not tied to portable/roaming config
+    /// roots); Debug builds get their own per-instance root, see <see cref="RootRelativePath"/>.
     /// </summary>
     public static string RootPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "JeekRemoteManager",
-        RootFolderName);
+        RootRelativePath);
 
     /// <summary>
     /// Relative path matching the connection tree, without the <c>.json</c> extension

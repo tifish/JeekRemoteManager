@@ -1596,10 +1596,11 @@ try
     var bwgFile = Path.Combine(connectionsRoot, "vps", "bwg.json");
     File.WriteAllText(bwgFile, "{}");
     var relative = AgentCliWorkspace.ResolveRelativePath(connectionsRoot, bwgFile, new Connection { Name = "bwg" });
-    var localRoot = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "JeekRemoteManager",
-        "AgentWorkspaces");
+    var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+    var releaseWorkspaceRoot = Path.Combine(localAppData, "JeekRemoteManager", "AgentWorkspaces");
+    var localRoot = DebugInstanceContext.IsDebugBuild
+        ? Path.Combine(localAppData, "JeekRemoteManager", "Debug", DebugInstanceContext.InstanceId, "AgentWorkspaces")
+        : releaseWorkspaceRoot;
     var isolatedWorkspaceRoot = Path.Combine(
         root,
         "jrm-agent-ws-smoke",
@@ -1608,7 +1609,13 @@ try
               Path.GetFullPath(AgentCliWorkspace.RootPath),
               Path.GetFullPath(localRoot),
               StringComparison.OrdinalIgnoreCase),
-          "AI CLI workspace root is %LOCALAPPDATA%\\JeekRemoteManager\\AgentWorkspaces");
+          "AI CLI workspace root is %LOCALAPPDATA%\\JeekRemoteManager\\AgentWorkspaces (Debug: Debug\\<instance>\\AgentWorkspaces)");
+    Check(!DebugInstanceContext.IsDebugBuild
+          || !string.Equals(
+              Path.GetFullPath(AgentCliWorkspace.RootPath),
+              Path.GetFullPath(releaseWorkspaceRoot),
+              StringComparison.OrdinalIgnoreCase),
+          "Debug builds never write agent workspaces into the Release root");
     // The workspace now points agents at the local stdio adapter instead of a loopback URL.
     const string smokeAdapter = "JeekRemoteManagerMcp.exe";
     var workspace = AgentCliWorkspace.Ensure(

@@ -87,7 +87,7 @@ Tests/SmokeTest/                 控制台断言集，直接引用主工程的�
 | `%LOCALAPPDATA%\JeekRemoteManager\` | DPAPI 主密码缓存（`master-password.bin`） | 与机器/账户绑定，不该跟着漫游或便携数据走 |
 | `%LOCALAPPDATA%\JeekRemoteManager\Config` | 机器本地设置、known_hosts | 与机器/账户绑定，不该跟着漫游或便携数据走 |
 | 活动存储位置的 `Config\` | 漫游偏好、连接树、脚本套件、堡垒机模板 | 可以跟着 AppData / 便携目录 / 自定义目录搬家 |
-| `%LOCALAPPDATA%\JeekRemoteManager\AgentWorkspaces` | 每个终端标签页的 AI 工作区 | 生成物，机器本地，与便携模式无关 |
+| `%LOCALAPPDATA%\JeekRemoteManager\AgentWorkspaces` | 每个终端标签页的 AI 工作区 | 生成物，机器本地，与便携模式无关；Debug 构建用 `Debug\<实例 id>\AgentWorkspaces`，不碰这里 |
 | `%LOCALAPPDATA%\JeekRemoteManager\Mcp` | 固定路径的 MCP 适配器 | agent 配置里要写死这个路径，必须永不变化 |
 | `%LOCALAPPDATA%\JeekRemoteManager\Update` | 暂存的更新包 | 放系统 temp 会被清理，推迟安装就失效了 |
 

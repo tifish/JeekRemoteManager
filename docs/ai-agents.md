@@ -9,7 +9,7 @@
 
 ## 核心设计决定：上下文写进工作区，不写进命令行
 
-每个终端标签页有一个持久的本地工作目录，位于 `%LOCALAPPDATA%\JeekRemoteManager\AgentWorkspaces\<树相对路径>`，里面放：
+每个终端标签页有一个持久的本地工作目录，位于 `%LOCALAPPDATA%\JeekRemoteManager\AgentWorkspaces\<树相对路径>`（Debug 构建是 `%LOCALAPPDATA%\JeekRemoteManager\Debug\<实例 id>\AgentWorkspaces\<树相对路径>`，见 [MCP 架构](mcp.md#实例-id-与并行-worktree)），里面放：
 
 - `AGENTS.md` —— 完整的远程服务器上下文（每次启动前刷新）
 - `CLAUDE.md` —— 一行 `@AGENTS.md` 的引用（只有 Claude 需要，别的 agent 本来就读 `AGENTS.md`）
