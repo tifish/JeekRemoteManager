@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace JeekRemoteManager.Services;
@@ -105,15 +107,48 @@ public static class AgentMcpConfigCatalog
         string Id,
         string Label,
         ConfigFormat Format,
-        Func<GlobalConfigEnvironment, string> ResolvePathFunc,
+        Func<GlobalConfigEnvironment, IReadOnlyList<string>> ResolvePathsFunc,
         string? JsonRootKey = null,
         bool SupportsApprovalMode = false,
         JsonEntryStyle JsonStyle = JsonEntryStyle.Stdio,
         bool IncludeAllTools = false)
     {
-        /// <summary>Absolute path of this global config in <paramref name="environment"/>.</summary>
+        public GlobalTarget(
+            string id,
+            string label,
+            ConfigFormat format,
+            Func<GlobalConfigEnvironment, string> resolvePathFunc,
+            string? jsonRootKey = null,
+            bool supportsApprovalMode = false,
+            JsonEntryStyle jsonStyle = JsonEntryStyle.Stdio,
+            bool includeAllTools = false)
+            : this(
+                id,
+                label,
+                format,
+                env => [resolvePathFunc(env)],
+                jsonRootKey,
+                supportsApprovalMode,
+                jsonStyle,
+                includeAllTools)
+        {
+        }
+
+        /// <summary>Primary absolute path of this global config in <paramref name="environment"/>.</summary>
         public string ResolvePath(GlobalConfigEnvironment? environment = null) =>
-            Path.GetFullPath(ResolvePathFunc(environment ?? GlobalConfigEnvironment.Current));
+            ResolvePaths(environment)[0];
+
+        /// <summary>
+        /// All absolute config paths for this target in <paramref name="environment"/>. Most
+        /// agents use one file; hosts that isolate per-instance homes (such as T3 Code's
+        /// Antigravity provider) can resolve multiple config files.
+        /// </summary>
+        public IReadOnlyList<string> ResolvePaths(GlobalConfigEnvironment? environment = null) =>
+            ResolvePathsFunc(environment ?? GlobalConfigEnvironment.Current)
+                .Where(path => !string.IsNullOrWhiteSpace(path))
+                .Select(Path.GetFullPath)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
 
         /// <summary>
         /// Projects this global target onto <see cref="Target"/> so JSON/TOML entry builders and
@@ -147,7 +182,8 @@ public static class AgentMcpConfigCatalog
 
     /// <summary>
     /// Every user-level global MCP config supported for application-wide writing, sorted
-    /// alphabetically by label. T3 Code inherits the global configs of the agents it hosts.
+    /// alphabetically by label. Most T3 Code agents inherit their standard global configs, while
+    /// T3 Code isolates Antigravity under its own per-instance provider home.
     /// </summary>
     public static IReadOnlyList<GlobalTarget> GlobalAll { get; } =
     [
@@ -156,19 +192,25 @@ public static class AgentMcpConfigCatalog
             "Antigravity (CLI / 2.0 / IDE)",
             ConfigFormat.Json,
             env => Path.Combine(env.UserProfile, ".gemini", "config", "mcp_config.json"),
+            jsonRootKey: "mcpServers"),
+        new(
+            "antigravity-t3",
+            "Antigravity (T3 Code)",
+            ConfigFormat.Json,
+            ResolveT3AntigravityConfigPaths,
             JsonRootKey: "mcpServers"),
         new(
             "claude-code",
             "Claude Code",
             ConfigFormat.Json,
             env => Path.Combine(env.UserProfile, ".claude.json"),
-            JsonRootKey: "mcpServers"),
+            jsonRootKey: "mcpServers"),
         new(
             "claude-desktop",
             "Claude Desktop",
             ConfigFormat.Json,
             ResolveClaudeDesktopConfigPath,
-            JsonRootKey: "mcpServers"),
+            jsonRootKey: "mcpServers"),
         new(
             "codex",
             "Codex",
@@ -176,7 +218,7 @@ public static class AgentMcpConfigCatalog
             env => Path.Combine(
                 ResolveEnvHome(env, "CODEX_HOME", Path.Combine(env.UserProfile, ".codex")),
                 "config.toml"),
-            SupportsApprovalMode: true),
+            supportsApprovalMode: true),
         new(
             "copilot",
             "GitHub Copilot (CLI / Desktop)",
@@ -184,8 +226,8 @@ public static class AgentMcpConfigCatalog
             env => Path.Combine(
                 ResolveEnvHome(env, "COPILOT_HOME", Path.Combine(env.UserProfile, ".copilot")),
                 "mcp-config.json"),
-            JsonRootKey: "mcpServers",
-            IncludeAllTools: true),
+            jsonRootKey: "mcpServers",
+            includeAllTools: true),
         new(
             "grok",
             "Grok CLI",
@@ -198,14 +240,14 @@ public static class AgentMcpConfigCatalog
             "Grok Desktop",
             ConfigFormat.Json,
             env => Path.Combine(env.UserProfile, ".cursor", "mcp.json"),
-            JsonRootKey: "mcpServers"),
+            jsonRootKey: "mcpServers"),
         new(
             "opencode",
             "OpenCode",
             ConfigFormat.Json,
             env => Path.Combine(env.UserProfile, ".config", "opencode", "opencode.json"),
-            JsonRootKey: "mcp",
-            JsonStyle: JsonEntryStyle.OpenCodeLocal),
+            jsonRootKey: "mcp",
+            jsonStyle: JsonEntryStyle.OpenCodeLocal),
         new(
             "pi",
             "Pi",
@@ -213,7 +255,7 @@ public static class AgentMcpConfigCatalog
             env => Path.Combine(
                 ResolveEnvHome(env, "PI_CODING_AGENT_DIR", Path.Combine(env.UserProfile, ".pi", "agent")),
                 "mcp.json"),
-            JsonRootKey: "mcpServers"),
+            jsonRootKey: "mcpServers"),
     ];
 
     private static string ResolveEnvHome(
@@ -223,6 +265,133 @@ public static class AgentMcpConfigCatalog
     {
         var configured = environment.GetEnvironmentVariable(variableName);
         return string.IsNullOrWhiteSpace(configured) ? fallback : configured.Trim();
+    }
+
+    /// <summary>
+    /// SHA-256 folder name T3 Code derives for a provider instance ID (default <c>"antigravity"</c>).
+    /// </summary>
+    internal static string ComputeT3ProviderInstanceHash(string instanceId)
+    {
+        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(instanceId));
+        return Convert.ToHexString(bytes).ToLowerInvariant();
+    }
+
+    /// <summary>
+    /// Default T3 Code Antigravity provider folder name (<c>sha256("antigravity")</c>).
+    /// </summary>
+    internal static string DefaultT3AntigravityInstanceHash { get; } =
+        ComputeT3ProviderInstanceHash("antigravity");
+
+    /// <summary>
+    /// T3 Code isolates Antigravity by setting <c>GEMINI_HOME</c> to
+    /// <c>%T3CODE_HOME%\userdata\providers\antigravity\&lt;sha256(instanceId)&gt;</c>, so
+    /// global MCP entries live under that folder's <c>config\mcp_config.json</c> instead of
+    /// <c>~/.gemini/config/mcp_config.json</c>. Discovers every initialized instance directory
+    /// and enabled Antigravity entry in <c>userdata\settings.json</c>, falling back to the
+    /// default <c>"antigravity"</c> instance path when T3 Code has not created one yet.
+    /// </summary>
+    private static IReadOnlyList<string> ResolveT3AntigravityConfigPaths(GlobalConfigEnvironment environment)
+    {
+        var t3Home = ResolveEnvHome(environment, "T3CODE_HOME", Path.Combine(environment.UserProfile, ".t3"));
+        var userDataDir = Path.Combine(t3Home, "userdata");
+        var antigravityRoot = Path.Combine(userDataDir, "providers", "antigravity");
+        var instanceDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        try
+        {
+            if (Directory.Exists(antigravityRoot))
+            {
+                foreach (var dir in Directory.EnumerateDirectories(antigravityRoot))
+                {
+                    var name = Path.GetFileName(dir);
+                    if (string.IsNullOrWhiteSpace(name))
+                        continue;
+
+                    if (IsSha256Hex(name)
+                        || Directory.Exists(Path.Combine(dir, "config"))
+                        || Directory.Exists(Path.Combine(dir, "antigravity-acp")))
+                    {
+                        instanceDirs.Add(name);
+                    }
+                }
+            }
+        }
+        catch
+        {
+            // Fall through to settings / default instance path.
+        }
+
+        TryCollectEnabledT3AntigravityInstanceHashes(Path.Combine(userDataDir, "settings.json"), instanceDirs);
+
+        if (instanceDirs.Count == 0)
+            instanceDirs.Add(DefaultT3AntigravityInstanceHash);
+
+        return instanceDirs
+            .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
+            .Select(name => Path.Combine(antigravityRoot, name, "config", "mcp_config.json"))
+            .ToArray();
+    }
+
+    private static void TryCollectEnabledT3AntigravityInstanceHashes(
+        string settingsPath,
+        HashSet<string> instanceDirs)
+    {
+        if (!File.Exists(settingsPath))
+            return;
+
+        try
+        {
+            var text = File.ReadAllText(settingsPath);
+            if (string.IsNullOrWhiteSpace(text.TrimStart('\uFEFF')))
+                return;
+
+            var root = JsonNode.Parse(
+                text,
+                documentOptions: new JsonDocumentOptions
+                {
+                    CommentHandling = JsonCommentHandling.Skip,
+                    AllowTrailingCommas = true,
+                }) as JsonObject;
+            if (root?["providerInstances"] is not JsonObject providers)
+                return;
+
+            foreach (var (instanceId, node) in providers)
+            {
+                if (string.IsNullOrWhiteSpace(instanceId) || node is not JsonObject provider)
+                    continue;
+
+                var driver = provider["driver"]?.GetValue<string>();
+                if (!string.Equals(driver, "antigravity", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                if (provider["enabled"] is JsonValue enabledValue
+                    && enabledValue.TryGetValue<bool>(out var enabled)
+                    && !enabled)
+                {
+                    continue;
+                }
+
+                instanceDirs.Add(ComputeT3ProviderInstanceHash(instanceId));
+            }
+        }
+        catch
+        {
+            // Ignore unreadable or malformed T3 settings.json and rely on discovered folders / default.
+        }
+    }
+
+    private static bool IsSha256Hex(string value)
+    {
+        if (value.Length != 64)
+            return false;
+
+        foreach (var ch in value)
+        {
+            if (!Uri.IsHexDigit(ch))
+                return false;
+        }
+
+        return true;
     }
 
     /// <summary>

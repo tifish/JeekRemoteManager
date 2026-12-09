@@ -251,22 +251,24 @@ public static class AgentProjectLink
 
         foreach (var target in selected)
         {
-            var path = target.ResolvePath(env);
             var shape = target.AsTarget();
-            if (target.Format == AgentMcpConfigCatalog.ConfigFormat.Json)
+            foreach (var path in target.ResolvePaths(env))
             {
-                MergeMcpJson(
-                    path,
-                    shape,
-                    ApplicationMcpServerName,
-                    AgentMcpConfigCatalog.BuildJsonEntry(shape, launch));
-            }
-            else
-            {
-                UpsertTomlBlock(
-                    path,
-                    ApplicationMarker,
-                    AgentMcpConfigCatalog.BuildTomlEntry(shape, ApplicationMcpServerName, launch));
+                if (target.Format == AgentMcpConfigCatalog.ConfigFormat.Json)
+                {
+                    MergeMcpJson(
+                        path,
+                        shape,
+                        ApplicationMcpServerName,
+                        AgentMcpConfigCatalog.BuildJsonEntry(shape, launch));
+                }
+                else
+                {
+                    UpsertTomlBlock(
+                        path,
+                        ApplicationMarker,
+                        AgentMcpConfigCatalog.BuildTomlEntry(shape, ApplicationMcpServerName, launch));
+                }
             }
         }
 
@@ -309,37 +311,51 @@ public static class AgentProjectLink
         AgentMcpConfigCatalog.GlobalConfigEnvironment environment,
         string serverName)
     {
-        var path = target.ResolvePath(environment);
-        if (!File.Exists(path))
+        var paths = target.ResolvePaths(environment);
+        if (paths.Count == 0)
             return false;
 
-        if (target.Format == AgentMcpConfigCatalog.ConfigFormat.Json)
+        foreach (var path in paths)
         {
-            var root = ParseJsonObject(path);
-            return root?[target.JsonRootKey!]?[serverName] is not null;
+            if (!File.Exists(path))
+                return false;
+
+            if (target.Format == AgentMcpConfigCatalog.ConfigFormat.Json)
+            {
+                var root = ParseJsonObject(path);
+                if (root?[target.JsonRootKey!]?[serverName] is null)
+                    return false;
+            }
+            else if (!ReadTextOrEmpty(path).Contains(
+                         $"[mcp_servers.{serverName}]",
+                         StringComparison.Ordinal))
+            {
+                return false;
+            }
         }
 
-        return ReadTextOrEmpty(path).Contains(
-            $"[mcp_servers.{serverName}]",
-            StringComparison.Ordinal);
+        return true;
     }
 
     private static void RemoveGlobalTargetEntry(
         AgentMcpConfigCatalog.GlobalTarget target,
         AgentMcpConfigCatalog.GlobalConfigEnvironment environment)
     {
-        var path = target.ResolvePath(environment);
-        if (!File.Exists(path))
-            return;
+        var shape = target.AsTarget();
+        foreach (var path in target.ResolvePaths(environment))
+        {
+            if (!File.Exists(path))
+                continue;
 
-        if (target.Format == AgentMcpConfigCatalog.ConfigFormat.Json)
-        {
-            RemoveMcpJsonServer(path, target.AsTarget(), ApplicationMcpServerName);
-        }
-        else
-        {
-            RemoveTomlBlock(path, ApplicationMarker);
-            DeleteIfEmpty(path, removeEmptyFolder: false);
+            if (target.Format == AgentMcpConfigCatalog.ConfigFormat.Json)
+            {
+                RemoveMcpJsonServer(path, shape, ApplicationMcpServerName);
+            }
+            else
+            {
+                RemoveTomlBlock(path, ApplicationMarker);
+                DeleteIfEmpty(path, removeEmptyFolder: false);
+            }
         }
     }
 

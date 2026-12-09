@@ -640,7 +640,9 @@ public sealed class McpProjectLinkDialog : Window
             foreach (var target in AgentMcpConfigCatalog.GlobalAll
                          .OrderBy(item => item.Label, StringComparer.OrdinalIgnoreCase))
             {
-                var displayPath = target.ResolvePath(_globalOptions.Environment);
+                var displayPath = string.Join(
+                    Environment.NewLine,
+                    target.ResolvePaths(_globalOptions.Environment));
                 AddAgentRow("McpGlobalAgent_" + AgentSlug(target.Id), target.Id, target.Label, displayPath);
             }
             return;

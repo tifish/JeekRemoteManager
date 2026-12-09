@@ -62,7 +62,8 @@ AI 面板的选项菜单既能在资源管理器中打开工作区，也能复�
 
 “写入本软件MCP”对话框支持在**全局配置（所有会话）**和**项目目录**之间切换（单连接的“写入本连接MCP”仅限项目目录）。`AgentMcpConfigCatalog.GlobalAll` 定义各家 agent 的用户级全局配置路径（按显示名排序）：
 
-- Antigravity：`~/.gemini/config/mcp_config.json`
+- Antigravity (CLI / 2.0 / IDE)：`~/.gemini/config/mcp_config.json`
+- Antigravity (T3 Code)：`%T3CODE_HOME%\userdata\providers\antigravity\<sha256(instanceId)>\config\mcp_config.json`（默认 `%USERPROFILE%\.t3`，自动发现已初始化的实例目录及 `userdata\settings.json` 中启用的 Antigravity 实例，空目录时回退到默认 `antigravity` 实例）
 - Claude Code：`~/.claude.json`
 - Claude Desktop：MSIX 包存在 `LocalCache\Roaming\Claude` 时写包内 `claude_desktop_config.json`，否则写 `%APPDATA%\Claude\claude_desktop_config.json`
 - Codex：`%CODEX_HOME%\config.toml`（默认 `~/.codex/config.toml`）
@@ -106,6 +107,7 @@ T3 Code（Electron，`%LOCALAPPDATA%\Programs\t3code\T3 Code (<渠道>).exe`）�
 - 启动桌面应用时**工作目录不能是工作区**：长期进程的当前目录会让这个文件夹无法改名或删除。
 - 冷启动可能要等十几秒，这期间 Start 在 `_startGate` 里 await。停止、切换和关闭面板都会**取消这次等待**（`SupersedeLaunches`），否则它们要排在门后面等打开超时。
 - T3 Code 不会给 Claude 传 `--allowedTools`，所以工作区的 `.claude/settings.local.json` 里同时写了 `permissions.allow: ["mcp__jrm-remote"]`——只放行我们这一个服务器，Claude Desktop 同样受益。
+- T3 Code 启动 Antigravity 时会按 provider 实例单独设置 `GEMINI_HOME` 到 `%T3CODE_HOME%\userdata\providers\antigravity\<sha256(instanceId)>`，不读 `~/.gemini/config/mcp_config.json`；因此在全局 MCP 目录中单独提供 `Antigravity (T3 Code)` 目标，支持多实例目录同步写入与摘除。
 
 ## 远程命令执行
 
