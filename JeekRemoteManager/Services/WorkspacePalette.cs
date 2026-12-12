@@ -9,16 +9,19 @@ namespace JeekRemoteManager.Services;
 internal sealed record WorkspacePalette(string Code, string StripStart, string StripEnd, string Active,
     WorkspacePalette.Tones Light, WorkspacePalette.Tones Dark)
 {
+    // The accent used for text and focus needs to be light on dark surfaces.
+    // A separate, deeper fill keeps white button labels readable in both modes.
     internal sealed record Tones(string Accent, string Hover, string Pressed, string Tint, string Selection,
-        string Edge, string Canvas, string Surface, string Inset, string Input)
+        string Edge, string Canvas, string Surface, string Inset, string Input, string? Fill = null)
     {
-        public ResourceDictionary Brushes(bool dark) => new()
+        public ResourceDictionary Brushes() => new()
         {
             ["AccentBrush"] = Brush(Accent),
             ["AccentHoverBrush"] = Brush(Hover),
             ["AccentPressedBrush"] = Brush(Pressed),
             ["AccentSoftBrush"] = Brush(Tint),
-            ["AccentForegroundBrush"] = Brush(dark ? "#0D1B24" : "#FFFFFF"),
+            ["AccentFillBrush"] = Brush(Fill ?? Accent),
+            ["AccentForegroundBrush"] = Brush("#FFFFFF"),
             ["SelectedBrush"] = Brush(Selection),
             ["SelectedBorderBrush"] = Brush(Edge),
             ["AppBackgroundBrush"] = Brush(Canvas),
@@ -26,7 +29,6 @@ internal sealed record WorkspacePalette(string Code, string StripStart, string S
             ["SurfaceAltBrush"] = Brush(Inset),
             ["ChromeSurfaceBrush"] = Brush(Inset),
             ["InputBackgroundBrush"] = Brush(Input),
-            ["FloatingActionBrush"] = Brush(Accent),
         };
     }
 
@@ -34,38 +36,51 @@ internal sealed record WorkspacePalette(string Code, string StripStart, string S
     [
         new("Ocean", "#0D243E", "#074B69", "#10608D",
             new("#0065BE", "#0057A6", "#004582", "#E3F1FF", "#D9ECFF", "#80B7EB", "#EDF2F8", "#FFFFFF", "#F5F8FC", "#FBFDFF"),
-            new("#74C5FF", "#99D6FF", "#53B3F3", "#163A57", "#153F60", "#468DBF", "#0C141F", "#192634", "#121E2B", "#0F1925")),
+            new("#8DBBFF", "#266ADF", "#174FB7", "#1C293D", "#20314B", "#42618D",
+                "#0D0F12", "#1B1E23", "#13161A", "#24282E", Fill: "#2162D4")),
         new("Pine", "#102E2B", "#12544B", "#116958",
             new("#006D53", "#005B44", "#004B39", "#DDF6EC", "#D2F0E5", "#6CB79C", "#EBF2EF", "#FFFFFF", "#F3F8F5", "#FBFDFC"),
-            new("#5EE3B7", "#8EF5CE", "#3DC79A", "#123F36", "#16463C", "#489C82", "#0C1817", "#192C2A", "#112220", "#0F1C1B")),
+            new("#80D5B5", "#087F60", "#075942", "#192E29", "#1C3931", "#3D7362",
+                "#0D100F", "#1B201F", "#131716", "#242A29", Fill: "#08785A")),
         new("Amber", "#2D2421", "#614025", "#89501C",
             new("#984709", "#813904", "#683005", "#FFF0D7", "#FFE8C3", "#DA9C50", "#F4EFE8", "#FFFDF9", "#FAF6EF", "#FFFCF6"),
-            new("#FFC166", "#FFD490", "#EFA649", "#49331E", "#50381D", "#B58442", "#1A1714", "#302923", "#241F1B", "#1D1916")),
+            new("#EBC388", "#A15C15", "#7C420C", "#30281F", "#3C3022", "#806341",
+                "#100F0E", "#201F1D", "#171614", "#2A2926", Fill: "#985313")),
         new("Iris", "#191E3F", "#392B73", "#534BA4",
             new("#5741D9", "#4631C4", "#3925A7", "#EEEBFF", "#E7E5FF", "#AEA3F6", "#EEF0F8", "#FFFFFF", "#F5F6FD", "#FBFCFF"),
-            new("#B5AAFF", "#CAC2FF", "#9E91FA", "#353064", "#3A356B", "#8E83E3", "#101122", "#20233C", "#191C32", "#15182C")),
+            new("#B9ACFE", "#7458D9", "#5036AD", "#272337", "#322C4C", "#685A97",
+                "#0F0F12", "#1E1D22", "#16151A", "#28272E", Fill: "#6850CE")),
     ];
 
     public static WorkspacePalette FromCode(string? code) => All.FirstOrDefault(p => p.Code == code) ?? All[0];
 
     private static SolidColorBrush Brush(string color) => new(Color.Parse(color));
 
-    public LinearGradientBrush CommandStrip() => new()
+    private static LinearGradientBrush Strip(string start, string end) => new()
     {
         StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
         EndPoint = new RelativePoint(1, 0, RelativeUnit.Relative),
-        GradientStops = { new GradientStop(Color.Parse(StripStart), 0), new GradientStop(Color.Parse(StripEnd), 1) },
+        GradientStops = { new GradientStop(Color.Parse(start), 0), new GradientStop(Color.Parse(end), 1) },
     };
 
-    public ResourceDictionary CreateResources() => new()
+    public ResourceDictionary CreateResources()
     {
-        ["CommandStripBrush"] = CommandStrip(),
-        ["CommandActiveBrush"] = Brush(Active),
-        ["BrandBrush"] = Brush(Light.Accent),
-        ThemeDictionaries =
+        var light = Light.Brushes();
+        light["CommandStripBrush"] = Strip(StripStart, StripEnd);
+        light["CommandActiveBrush"] = Brush(Active);
+        light["ButtonSurfaceBrush"] = Brush(Light.Surface);
+
+        var dark = Dark.Brushes();
+        dark["CommandStripBrush"] = Strip(Dark.Tint, Dark.Inset);
+        dark["CommandActiveBrush"] = Brush(Dark.Selection);
+        dark["ButtonSurfaceBrush"] = Brush(Dark.Input);
+        return new ResourceDictionary
         {
-            [ThemeVariant.Light] = Light.Brushes(false),
-            [ThemeVariant.Dark] = Dark.Brushes(true),
-        },
-    };
+            ThemeDictionaries =
+            {
+                [ThemeVariant.Light] = light,
+                [ThemeVariant.Dark] = dark,
+            },
+        };
+    }
 }

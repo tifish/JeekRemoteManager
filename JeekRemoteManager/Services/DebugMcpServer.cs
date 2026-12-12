@@ -934,18 +934,22 @@ internal static partial class DebugMcpServer
                     var original = app.ActivePalette;
                     var originalTheme = app.RequestedThemeVariant;
                     var themeBox = descendants.OfType<ComboBox>().Single(c => c.Name == "SettingsThemeBox");
-                    themeBox.SelectedIndex = 1;
-                    foreach (var palette in WorkspacePalette.All)
+                    foreach (var dark in new[] { false, true })
                     {
-                        var button = descendants.OfType<RadioButton>().Single(c => c.Name == "Palette" + palette.Code);
-                        button.IsChecked = true;
-                        dialog.UpdateLayout();
-                        paletteOk &= app.ActivePalette == palette && button.IsEffectivelyVisible
-                            && dialog.Background is ISolidColorBrush brush && brush.Color == Color.Parse(palette.Light.Canvas);
+                        themeBox.SelectedIndex = dark ? 2 : 1;
+                        foreach (var palette in WorkspacePalette.All)
+                        {
+                            var button = descendants.OfType<RadioButton>().Single(c => c.Name == "Palette" + palette.Code);
+                            var tones = dark ? palette.Dark : palette.Light;
+                            // Check the swatch before selection so an inherited app brush cannot mask a missing local one.
+                            paletteOk &= button.Content is StackPanel swatch && swatch.Children[0] is Border { Background: LinearGradientBrush strip }
+                                && strip.GradientStops[0].Color == Color.Parse(dark ? tones.Tint : palette.StripStart);
+                            button.IsChecked = true;
+                            dialog.UpdateLayout();
+                            paletteOk &= app.ActivePalette == palette && button.IsEffectivelyVisible
+                                && dialog.Background is ISolidColorBrush brush && brush.Color == Color.Parse(tones.Canvas);
+                        }
                     }
-                    themeBox.SelectedIndex = 2;
-                    paletteOk &= dialog.Background is ISolidColorBrush dark
-                        && dark.Color == Color.Parse(WorkspacePalette.All[^1].Dark.Canvas);
                     dialog.Close();
                     paletteOk &= app.ActivePalette == original && app.RequestedThemeVariant == originalTheme;
                     ok &= paletteOk;

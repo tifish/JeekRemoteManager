@@ -4,7 +4,7 @@
         <Setter Property="Template">
             <ControlTemplate>
                 <Viewbox>
-                    <Border Width="32" Height="32" CornerRadius="9" Background="{DynamicResource BrandBrush}">
+                    <Border Width="32" Height="32" CornerRadius="9" Background="{DynamicResource AccentFillBrush}">
                         <Panel Width="24" Height="24">
                             <Path Data="M5 4 H19 Q22 4 22 7 V14 M16 20 H5 Q2 20 2 17 V7 Q2 4 5 4 M7 9 L10 12 7 15 M13 15 H16"
                                   Stroke="White" StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round" />
@@ -63,54 +63,54 @@
 
     <!-- Restrict inverse colors to the command bar, leaving flyout contents theme-aware. -->
     <Style Selector="Grid#CommandBar Button.toolbar TextBlock">
-        <Setter Property="Foreground" Value="{StaticResource CommandTextBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource CommandTextBrush}" />
     </Style>
     <Style Selector="Grid#CommandBar TextBlock.toolbar-label">
         <Setter Property="FontWeight" Value="Medium" />
     </Style>
     <Style Selector="Grid#CommandBar TextBlock.toolbar-action-icon, Grid#CommandBar TextBlock.font-size-unit">
-        <Setter Property="Foreground" Value="{StaticResource CommandIconBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource CommandIconBrush}" />
     </Style>
     <Style Selector="Grid#CommandBar Path.workspace-icon">
-        <Setter Property="Stroke" Value="{StaticResource CommandIconBrush}" />
+        <Setter Property="Stroke" Value="{DynamicResource CommandIconBrush}" />
     </Style>
     <Style Selector="Grid#CommandBar Path.workspace-icon[Tag=Folder], Grid#CommandBar Path.workspace-icon[Tag=Vnc]">
-        <Setter Property="Stroke" Value="#FFD39B" />
+        <Setter Property="Stroke" Value="{DynamicResource CommandFolderBrush}" />
     </Style>
     <Style Selector="Grid#CommandBar Path.workspace-icon[Tag=Ssh]">
-        <Setter Property="Stroke" Value="#79E6D0" />
+        <Setter Property="Stroke" Value="{DynamicResource CommandSshBrush}" />
     </Style>
     <Style Selector="Grid#CommandBar Path.workspace-icon[Tag=Rdp]">
-        <Setter Property="Stroke" Value="#85D7FF" />
+        <Setter Property="Stroke" Value="{DynamicResource CommandRdpBrush}" />
     </Style>
     <Style Selector="Grid#CommandBar TextBlock.toolbar-action-icon.ai">
-        <Setter Property="Foreground" Value="#AAECD8" />
+        <Setter Property="Foreground" Value="{DynamicResource CommandAiBrush}" />
     </Style>
     <Style Selector="Grid#CommandBar Border.toolbar-separator">
-        <Setter Property="Background" Value="{StaticResource CommandEdgeBrush}" />
+        <Setter Property="Background" Value="{DynamicResource CommandEdgeBrush}" />
         <Setter Property="Height" Value="20" />
     </Style>
     <Style Selector="Grid#CommandBar Border.segmented-group">
-        <Setter Property="Background" Value="#310B0E2C" />
-        <Setter Property="BorderBrush" Value="{StaticResource CommandEdgeBrush}" />
+        <Setter Property="Background" Value="{DynamicResource CommandGroupBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource CommandEdgeBrush}" />
     </Style>
     <Style Selector="Grid#CommandBar TextBlock.font-size-value">
-        <Setter Property="Foreground" Value="{StaticResource CommandTextBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource CommandTextBrush}" />
     </Style>
     <Style Selector="Grid#CommandBar Button.toolbar:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Background" Value="{StaticResource CommandHoverBrush}" />
+        <Setter Property="Background" Value="{DynamicResource CommandHoverBrush}" />
         <Setter Property="BorderBrush" Value="Transparent" />
     </Style>
     <Style Selector="Grid#CommandBar Button.toolbar.panel-on /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="{DynamicResource CommandActiveBrush}" />
-        <Setter Property="BorderBrush" Value="{StaticResource CommandEdgeBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource CommandEdgeBrush}" />
     </Style>
     <Style Selector="Grid#CommandBar Button.toolbar.panel-on:pointerover /template/ ContentPresenter#PART_ContentPresenter,
                      Grid#CommandBar Button.toolbar:pressed /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Background" Value="#50FFFFFF" />
+        <Setter Property="Background" Value="{DynamicResource CommandPressedBrush}" />
     </Style>
     <Style Selector="Grid#CommandBar Button.toolbar:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="BorderBrush" Value="{StaticResource CommandTextBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource CommandTextBrush}" />
     </Style>
     <Style Selector="ListBox.connection-tree ListBoxItem:selected Border.selection-marker">
         <Setter Property="Background" Value="{DynamicResource AccentBrush}" />

@@ -29,8 +29,8 @@
                                        Accent="#0065BE"
                                        RegionColor="#EDF2F8" />
                 <ColorPaletteResources x:Key="Dark"
-                                       Accent="#74C5FF"
-                                       RegionColor="#0C141F" />
+                                       Accent="#8DBBFF"
+                                       RegionColor="#0D0F12" />
             </FluentTheme.Palettes>
         </FluentTheme>
         <!-- TerminalTheme is loaded lazily by TerminalAppearance.EnsureTerminalThemeLoaded()

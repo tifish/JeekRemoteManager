@@ -188,7 +188,8 @@ internal static class SettingsDialog
                     {
                         new Border
                         {
-                            Background = palette.CommandStrip(),
+                            Resources = palette.CreateResources(),
+                            [!Border.BackgroundProperty] = new DynamicResourceExtension("CommandStripBrush"),
                             Width = 26, Height = 18, CornerRadius = new CornerRadius(5),
                             BorderBrush = new SolidColorBrush(Color.Parse(palette.Dark.Accent)),
                             BorderThickness = new Thickness(0, 0, 6, 0),

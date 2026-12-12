@@ -4,15 +4,21 @@
     <FontFamily x:Key="MonoFontFamily">Cascadia Mono, Consolas, monospace</FontFamily>
 
     <!-- WorkspacePalette supplies the accent, surfaces and command strip at runtime. -->
-    <SolidColorBrush x:Key="CommandTextBrush" Color="#F8FCFF" />
-    <SolidColorBrush x:Key="CommandIconBrush" Color="#D6E8F2" />
-    <SolidColorBrush x:Key="CommandHoverBrush" Color="#24FFFFFF" />
-    <SolidColorBrush x:Key="CommandEdgeBrush" Color="#45FFFFFF" />
-
     <!-- Shared chrome palette used by MainWindow and every code-built dialog.
          Every foreground/surface pair targets WCAG AA (>= 4.5:1 normal text, >= 3:1 icons/boundaries). -->
     <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Light">
+            <SolidColorBrush x:Key="CommandTextBrush" Color="#F8FCFF" />
+            <SolidColorBrush x:Key="CommandIconBrush" Color="#D6E8F2" />
+            <SolidColorBrush x:Key="CommandHoverBrush" Color="#24FFFFFF" />
+            <SolidColorBrush x:Key="CommandEdgeBrush" Color="#45FFFFFF" />
+            <SolidColorBrush x:Key="CommandFolderBrush" Color="#FFD39B" />
+            <SolidColorBrush x:Key="CommandSshBrush" Color="#79E6D0" />
+            <SolidColorBrush x:Key="CommandRdpBrush" Color="#85D7FF" />
+            <SolidColorBrush x:Key="CommandAiBrush" Color="#AAECD8" />
+            <SolidColorBrush x:Key="CommandGroupBrush" Color="#310B0E2C" />
+            <SolidColorBrush x:Key="CommandPressedBrush" Color="#50FFFFFF" />
+
             <SolidColorBrush x:Key="SubtleSurfaceBrush" Color="#E6ECF0" />
             <SolidColorBrush x:Key="PopupSurfaceBrush" Color="#FFFFFF" />
             <SolidColorBrush x:Key="PopupBorderBrush" Color="#C8D1DB" />
@@ -69,58 +75,69 @@
         </ResourceDictionary>
 
         <ResourceDictionary x:Key="Dark">
-            <SolidColorBrush x:Key="SubtleSurfaceBrush" Color="#34424E" />
-            <SolidColorBrush x:Key="PopupSurfaceBrush" Color="#212D38" />
-            <SolidColorBrush x:Key="PopupBorderBrush" Color="#4B5966" />
-            <SolidColorBrush x:Key="DividerBrush" Color="#384552" />
-            <SolidColorBrush x:Key="BorderBrushSoft" Color="#3B4955" />
-            <SolidColorBrush x:Key="BorderBrushStrong" Color="#647481" />
-            <SolidColorBrush x:Key="ScrimBrush" Color="#99080B0F" />
+            <SolidColorBrush x:Key="CommandTextBrush" Color="#E0E2E6" />
+            <SolidColorBrush x:Key="CommandIconBrush" Color="#B6BAC2" />
+            <SolidColorBrush x:Key="CommandHoverBrush" Color="#11FFFFFF" />
+            <SolidColorBrush x:Key="CommandEdgeBrush" Color="#1CFFFFFF" />
+            <SolidColorBrush x:Key="CommandFolderBrush" Color="#B6BAC2" />
+            <SolidColorBrush x:Key="CommandSshBrush" Color="#B6BAC2" />
+            <SolidColorBrush x:Key="CommandRdpBrush" Color="#B6BAC2" />
+            <SolidColorBrush x:Key="CommandAiBrush" Color="#B6BAC2" />
+            <SolidColorBrush x:Key="CommandGroupBrush" Color="#26000000" />
+            <SolidColorBrush x:Key="CommandPressedBrush" Color="#20FFFFFF" />
+
+            <SolidColorBrush x:Key="SubtleSurfaceBrush" Color="#31343B" />
+            <SolidColorBrush x:Key="PopupSurfaceBrush" Color="#202226" />
+            <SolidColorBrush x:Key="PopupBorderBrush" Color="#393B40" />
+            <SolidColorBrush x:Key="DividerBrush" Color="#12FFFFFF" />
+            <SolidColorBrush x:Key="BorderBrushSoft" Color="#1AFFFFFF" />
+            <SolidColorBrush x:Key="BorderBrushStrong" Color="#51545B" />
+            <SolidColorBrush x:Key="ScrimBrush" Color="#A608090B" />
 
             <!-- Typography -->
-            <SolidColorBrush x:Key="TextPrimaryBrush" Color="#EFF5FA" />
-            <SolidColorBrush x:Key="TextMutedBrush" Color="#AFC0CC" />
+            <SolidColorBrush x:Key="TextPrimaryBrush" Color="#E8E9EC" />
+            <SolidColorBrush x:Key="TextMutedBrush" Color="#A0A4AE" />
 
-            <SolidColorBrush x:Key="HoverBrush" Color="#2C3945" />
+            <SolidColorBrush x:Key="HoverBrush" Color="#303238" />
 
             <!-- Semantic status & destructive actions -->
-            <SolidColorBrush x:Key="SuccessBrush" Color="#5DE4BC" />
-            <SolidColorBrush x:Key="WarningBrush" Color="#FFBD75" />
-            <SolidColorBrush x:Key="DangerBrush" Color="#FF8EA4" />
-            <SolidColorBrush x:Key="DangerSoftBrush" Color="#491D34" />
-            <SolidColorBrush x:Key="DangerHoverBrush" Color="#501D35" />
-            <SolidColorBrush x:Key="DangerPressedBrush" Color="#591E39" />
-            <SolidColorBrush x:Key="DangerBorderBrush" Color="#A74E6F" />
+            <SolidColorBrush x:Key="SuccessBrush" Color="#79D5AD" />
+            <SolidColorBrush x:Key="WarningBrush" Color="#E7BB83" />
+            <SolidColorBrush x:Key="DangerBrush" Color="#FF94A2" />
+            <SolidColorBrush x:Key="DangerSoftBrush" Color="#382328" />
+            <SolidColorBrush x:Key="DangerHoverBrush" Color="#41242A" />
+            <SolidColorBrush x:Key="DangerPressedBrush" Color="#4A242D" />
+            <SolidColorBrush x:Key="DangerBorderBrush" Color="#79434B" />
 
             <!-- Floating overlay button -->
-            <SolidColorBrush x:Key="FloatingActionBorderBrush" Color="#55FFFFFF" />
+            <SolidColorBrush x:Key="FloatingActionBorderBrush" Color="#2AFFFFFF" />
 
             <!-- Connection & toolbar feature icons -->
-            <SolidColorBrush x:Key="SshIconBrush" Color="#85B9FF" />
-            <SolidColorBrush x:Key="ToolbarDuplicateIconBrush" Color="#85B9FF" />
-            <SolidColorBrush x:Key="ToolbarScriptIconBrush" Color="#FFC279" />
-            <SolidColorBrush x:Key="ToolbarAiIconBrush" Color="#5DE4BC" />
-            <SolidColorBrush x:Key="ToolbarFileBrowserIconBrush" Color="#64D7FC" />
-            <SolidColorBrush x:Key="ToolbarMonitorIconBrush" Color="#82D4FC" />
-            <SolidColorBrush x:Key="ToolbarKeyIconBrush" Color="#FFD282" />
+            <SolidColorBrush x:Key="SshIconBrush" Color="#A3BBDC" />
+            <SolidColorBrush x:Key="ToolbarDuplicateIconBrush" Color="#A3BBDC" />
+            <SolidColorBrush x:Key="ToolbarScriptIconBrush" Color="#D7B990" />
+            <SolidColorBrush x:Key="ToolbarAiIconBrush" Color="#99C5B6" />
+            <SolidColorBrush x:Key="ToolbarFileBrowserIconBrush" Color="#99BFD3" />
+            <SolidColorBrush x:Key="ToolbarMonitorIconBrush" Color="#98B9D2" />
+            <SolidColorBrush x:Key="ToolbarKeyIconBrush" Color="#D4BA91" />
 
             <!-- Server monitor chart -->
-            <SolidColorBrush x:Key="ChartGridBrush" Color="#3B4954" />
-            <SolidColorBrush x:Key="NetDownloadBrush" Color="#75C3FF" />
-            <SolidColorBrush x:Key="NetUploadBrush" Color="#59DDCE" />
-            <SolidColorBrush x:Key="NetDownloadAreaBrush" Color="#3575C3FF" />
-            <SolidColorBrush x:Key="NetUploadAreaBrush" Color="#2859DDCE" />
+            <SolidColorBrush x:Key="ChartGridBrush" Color="#383A40" />
+            <SolidColorBrush x:Key="NetDownloadBrush" Color="#87B7F5" />
+            <SolidColorBrush x:Key="NetUploadBrush" Color="#75CFB8" />
+            <SolidColorBrush x:Key="NetDownloadAreaBrush" Color="#2987B7F5" />
+            <SolidColorBrush x:Key="NetUploadAreaBrush" Color="#2275CFB8" />
 
             <!-- Harmonize Fluent scrollbar colors with the Dark palette while keeping full track size. -->
-            <SolidColorBrush x:Key="ScrollBarTrackFill" Color="#19222B" />
-            <SolidColorBrush x:Key="ScrollBarTrackFillPointerOver" Color="#222E3A" />
-            <SolidColorBrush x:Key="ScrollBarPanningThumbBackground" Color="#445461" />
-            <SolidColorBrush x:Key="ScrollBarThumbFill" Color="#445461" />
-            <SolidColorBrush x:Key="ScrollBarThumbFillPointerOver" Color="#627483" />
-            <SolidColorBrush x:Key="ScrollBarThumbFillPressed" Color="#8295A6" />
-            <SolidColorBrush x:Key="ScrollBarButtonArrowForeground" Color="#728396" />
-            <SolidColorBrush x:Key="ScrollBarButtonArrowForegroundPointerOver" Color="#B3C0CE" />
-            <SolidColorBrush x:Key="ScrollBarButtonArrowForegroundPressed" Color="#EFF3F7" />
+            <SolidColorBrush x:Key="ScrollBarTrackFill" Color="#08000000" />
+            <SolidColorBrush x:Key="ScrollBarTrackFillPointerOver" Color="#10000000" />
+            <SolidColorBrush x:Key="ScrollBarPanningThumbBackground" Color="#393B41" />
+            <SolidColorBrush x:Key="ScrollBarThumbFill" Color="#393B41" />
+            <SolidColorBrush x:Key="ScrollBarThumbFillPointerOver" Color="#51545A" />
+            <SolidColorBrush x:Key="ScrollBarThumbFillPressed" Color="#686B73" />
+            <SolidColorBrush x:Key="ScrollBarButtonArrowForeground" Color="#777C86" />
+            <SolidColorBrush x:Key="ScrollBarButtonArrowForegroundPointerOver" Color="#B9BBC1" />
+            <SolidColorBrush x:Key="ScrollBarButtonArrowForegroundPressed" Color="#E8E9EC" />
             <SolidColorBrush x:Key="TabItemHeaderSelectedPipeFill" Color="Transparent" />
         </ResourceDictionary>
     </ResourceDictionary.ThemeDictionaries>
