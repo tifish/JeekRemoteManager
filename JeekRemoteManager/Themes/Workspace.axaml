@@ -74,17 +74,44 @@
     <Style Selector="Grid#CommandBar Path.workspace-icon">
         <Setter Property="Stroke" Value="{DynamicResource CommandIconBrush}" />
     </Style>
-    <Style Selector="Grid#CommandBar Path.workspace-icon[Tag=Folder], Grid#CommandBar Path.workspace-icon[Tag=Vnc]">
+    <Style Selector="Grid#CommandBar Path.workspace-icon[Tag=Folder]">
         <Setter Property="Stroke" Value="{DynamicResource CommandFolderBrush}" />
     </Style>
     <Style Selector="Grid#CommandBar Path.workspace-icon[Tag=Ssh]">
         <Setter Property="Stroke" Value="{DynamicResource CommandSshBrush}" />
     </Style>
+    <Style Selector="Grid#CommandBar Path.workspace-icon[Tag=Wsl]">
+        <Setter Property="Stroke" Value="{DynamicResource CommandWslBrush}" />
+    </Style>
     <Style Selector="Grid#CommandBar Path.workspace-icon[Tag=Rdp]">
         <Setter Property="Stroke" Value="{DynamicResource CommandRdpBrush}" />
     </Style>
+    <Style Selector="Grid#CommandBar Path.workspace-icon[Tag=Vnc]">
+        <Setter Property="Stroke" Value="{DynamicResource CommandVncBrush}" />
+    </Style>
     <Style Selector="Grid#CommandBar TextBlock.toolbar-action-icon.ai">
         <Setter Property="Foreground" Value="{DynamicResource CommandAiBrush}" />
+    </Style>
+    <Style Selector="Grid#CommandBar TextBlock.toolbar-action-icon.duplicate">
+        <Setter Property="Foreground" Value="{DynamicResource CommandDuplicateBrush}" />
+    </Style>
+    <Style Selector="Grid#CommandBar TextBlock.toolbar-action-icon.script">
+        <Setter Property="Foreground" Value="{DynamicResource CommandScriptBrush}" />
+    </Style>
+    <Style Selector="Grid#CommandBar TextBlock.toolbar-action-icon.monitor">
+        <Setter Property="Foreground" Value="{DynamicResource CommandMonitorBrush}" />
+    </Style>
+    <Style Selector="Grid#CommandBar TextBlock.toolbar-action-icon.file-browser">
+        <Setter Property="Foreground" Value="{DynamicResource CommandFilesBrush}" />
+    </Style>
+    <Style Selector="Grid#CommandBar TextBlock.toolbar-action-icon.danger">
+        <Setter Property="Foreground" Value="{DynamicResource CommandInterruptBrush}" />
+    </Style>
+    <Style Selector="Grid#CommandBar TextBlock.toolbar-action-icon.connect">
+        <Setter Property="Foreground" Value="{DynamicResource CommandReconnectBrush}" />
+    </Style>
+    <Style Selector="Grid#CommandBar TextBlock.toolbar-action-icon.key">
+        <Setter Property="Foreground" Value="{DynamicResource CommandKeyBrush}" />
     </Style>
     <Style Selector="Grid#CommandBar Border.toolbar-separator">
         <Setter Property="Background" Value="{DynamicResource CommandEdgeBrush}" />

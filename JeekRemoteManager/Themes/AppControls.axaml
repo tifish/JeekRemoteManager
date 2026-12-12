@@ -934,8 +934,19 @@
     <Style Selector="Grid#CommandBar.compact TextBlock.toolbar-label">
         <Setter Property="IsVisible" Value="False" />
     </Style>
-    <Style Selector="Grid#CommandBar.compact Button.toolbar">
-        <Setter Property="Padding" Value="6,4" />
+    <!-- Keep the two action groups apart at 760 DIP with all SSH controls visible. -->
+    <Style Selector="StackPanel#ToolbarNew, StackPanel#ToolbarTerminal">
+        <Setter Property="Spacing" Value="4" />
+    </Style>
+    <Style Selector="Grid#CommandBar.compact StackPanel#ToolbarNew, Grid#CommandBar.compact StackPanel#ToolbarTerminal">
+        <Setter Property="Spacing" Value="2" />
+    </Style>
+    <Style Selector="Grid#CommandBar.compact Border.toolbar-separator">
+        <Setter Property="Margin" Value="2,0" />
+    </Style>
+    <Style Selector="Grid#CommandBar.compact Button.toolbar:not(.icon-button)">
+        <Setter Property="MinWidth" Value="28" />
+        <Setter Property="Padding" Value="4,4" />
     </Style>
 
     <!-- SSH MFA profile manager cards -->

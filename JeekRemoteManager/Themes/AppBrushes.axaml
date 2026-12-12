@@ -16,8 +16,17 @@
             <SolidColorBrush x:Key="CommandEdgeBrush" Color="#45FFFFFF" />
             <SolidColorBrush x:Key="CommandFolderBrush" Color="#FFD39B" />
             <SolidColorBrush x:Key="CommandSshBrush" Color="#79E6D0" />
+            <SolidColorBrush x:Key="CommandWslBrush" Color="#D6E8F2" />
             <SolidColorBrush x:Key="CommandRdpBrush" Color="#85D7FF" />
+            <SolidColorBrush x:Key="CommandVncBrush" Color="#FFD39B" />
             <SolidColorBrush x:Key="CommandAiBrush" Color="#AAECD8" />
+            <SolidColorBrush x:Key="CommandDuplicateBrush" Color="#D6E8F2" />
+            <SolidColorBrush x:Key="CommandScriptBrush" Color="#D6E8F2" />
+            <SolidColorBrush x:Key="CommandMonitorBrush" Color="#D6E8F2" />
+            <SolidColorBrush x:Key="CommandFilesBrush" Color="#D6E8F2" />
+            <SolidColorBrush x:Key="CommandInterruptBrush" Color="#D6E8F2" />
+            <SolidColorBrush x:Key="CommandReconnectBrush" Color="#D6E8F2" />
+            <SolidColorBrush x:Key="CommandKeyBrush" Color="#D6E8F2" />
             <SolidColorBrush x:Key="CommandGroupBrush" Color="#310B0E2C" />
             <SolidColorBrush x:Key="CommandPressedBrush" Color="#50FFFFFF" />
 
@@ -84,10 +93,19 @@
             <SolidColorBrush x:Key="CommandIconBrush" Color="#B6BAC2" />
             <SolidColorBrush x:Key="CommandHoverBrush" Color="#11FFFFFF" />
             <SolidColorBrush x:Key="CommandEdgeBrush" Color="#1CFFFFFF" />
-            <SolidColorBrush x:Key="CommandFolderBrush" Color="#B6BAC2" />
-            <SolidColorBrush x:Key="CommandSshBrush" Color="#B6BAC2" />
-            <SolidColorBrush x:Key="CommandRdpBrush" Color="#B6BAC2" />
-            <SolidColorBrush x:Key="CommandAiBrush" Color="#B6BAC2" />
+            <SolidColorBrush x:Key="CommandFolderBrush" Color="#F9C56B" />
+            <SolidColorBrush x:Key="CommandSshBrush" Color="#58E0AA" />
+            <SolidColorBrush x:Key="CommandWslBrush" Color="#FF996B" />
+            <SolidColorBrush x:Key="CommandRdpBrush" Color="#73ADFF" />
+            <SolidColorBrush x:Key="CommandVncBrush" Color="#F79CC6" />
+            <SolidColorBrush x:Key="CommandAiBrush" Color="#5BD9F5" />
+            <SolidColorBrush x:Key="CommandDuplicateBrush" Color="#8EBAFF" />
+            <SolidColorBrush x:Key="CommandScriptBrush" Color="#FFAB72" />
+            <SolidColorBrush x:Key="CommandMonitorBrush" Color="#B2DC77" />
+            <SolidColorBrush x:Key="CommandFilesBrush" Color="#F9C56B" />
+            <SolidColorBrush x:Key="CommandInterruptBrush" Color="#FF8089" />
+            <SolidColorBrush x:Key="CommandReconnectBrush" Color="#58E0AA" />
+            <SolidColorBrush x:Key="CommandKeyBrush" Color="#FFE596" />
             <SolidColorBrush x:Key="CommandGroupBrush" Color="#26000000" />
             <SolidColorBrush x:Key="CommandPressedBrush" Color="#20FFFFFF" />
 

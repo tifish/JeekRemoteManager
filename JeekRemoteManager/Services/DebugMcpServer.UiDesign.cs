@@ -480,6 +480,68 @@ internal static partial class DebugMcpServer
                 images.Add(lightWide!);
                 images.Add(lightEmpty!);
             }
+
+            // Reveal the SSH-only actions in the isolated window without launching a session.
+            var wideButtonCount = 0;
+            await OnUiAsync(() =>
+            {
+                isolatedVm!.IsTerminalActive = true;
+                isolatedVm.IsSshTerminalActive = true;
+                isolatedWindow!.UpdateLayout();
+                return true;
+            });
+            await SettleLayoutAsync();
+            await OnUiAsync(() =>
+            {
+                var window = isolatedWindow!;
+                wideButtonCount = window.FindControl<Grid>("CommandBar")!.GetVisualDescendants()
+                    .OfType<Button>().Count(b => b.IsEffectivelyVisible);
+                var creation = window.FindControl<StackPanel>("ToolbarNew")!;
+                var terminal = window.FindControl<StackPanel>("ToolbarTerminal")!;
+                var protocols = creation.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>()
+                    .Where(p => p.IsEffectivelyVisible && p.Classes.Contains("workspace-icon"))
+                    .Select(p => p.Stroke).OfType<ISolidColorBrush>().Select(b => b.Color).ToArray();
+                var actions = terminal.GetVisualDescendants().OfType<TextBlock>()
+                    .Where(t => t.IsEffectivelyVisible && t.Classes.Contains("toolbar-action-icon"))
+                    .Select(t => t.Foreground).OfType<ISolidColorBrush>().Select(b => b.Color).ToArray();
+                var globalAi = creation.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Classes.Contains("ai"));
+                var sessionAi = terminal.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Classes.Contains("ai"));
+                var sameAi = globalAi.Foreground is ISolidColorBrush first
+                    && sessionAi.Foreground is ISolidColorBrush second && first.Color == second.Color;
+                var strip = window.GetVisualDescendants().OfType<Border>().Single(b => b.Classes.Contains("command-strip"));
+                var backgrounds = strip.Background is LinearGradientBrush gradient
+                    && window.TryFindResource("CommandActiveBrush", window.ActualThemeVariant, out var brush)
+                    && brush is ISolidColorBrush active
+                    ? gradient.GradientStops.Select(stop => stop.Color).Append(active.Color).ToArray()
+                    : Array.Empty<Color>();
+                var minimum = protocols.Concat(actions).SelectMany(icon => backgrounds.Select(bg => ContrastRatio(icon, bg)))
+                    .DefaultIfEmpty().Min();
+                Record(protocols.Distinct().Count() == 5 && actions.Distinct().Count() == 8 && sameAi && minimum >= 3,
+                    $"darkToolbarIcons: creation={string.Join(",", protocols)}, terminal={string.Join(",", actions)}, sameAi={sameAi}, minContrast={minimum:F2}");
+                if (screenshots)
+                    images.Add(RenderWindow(window).Image);
+                window.Width = 760;
+                window.Height = 500;
+                window.UpdateLayout();
+                return true;
+            });
+            await SettleLayoutAsync();
+            await OnUiAsync(() =>
+            {
+                var window = isolatedWindow!;
+                var bar = window.FindControl<Grid>("CommandBar")!;
+                var buttons = bar.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible).ToArray();
+                var bounds = buttons.Select(b => new Rect(b.TranslatePoint(default, bar)!.Value, b.Bounds.Size))
+                    .OrderBy(rect => rect.X).ToArray();
+                var fits = bounds.Length > 0 && bounds[0].Left >= -1 && bounds[^1].Right <= bar.Bounds.Width + 1
+                    && bounds.Zip(bounds.Skip(1)).All(pair => pair.First.Right <= pair.Second.Left + 1);
+                Record(bar.Classes.Contains("compact") && bounds.Length == wideButtonCount && fits,
+                    $"compactSshToolbar: buttons={bounds.Length}/{wideButtonCount}, fit={fits}, width={bar.Bounds.Width:F0}");
+                if (screenshots)
+                    images.Add(RenderWindow(window).Image);
+                SwitchTheme(window, ThemeVariant.Light, "compactSshToolbar");
+                return true;
+            });
         }
         finally
         {

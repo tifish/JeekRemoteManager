@@ -46,7 +46,7 @@
                     </Button>
                 </StackPanel>
 
-                <StackPanel x:Name="ToolbarNew" Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                <StackPanel x:Name="ToolbarNew" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                     <Button Command="{Binding NewFolderCommand}" ToolTip.Tip="{l:Localize NewFolder}" Classes="toolbar">
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <Path Classes="workspace-icon" Tag="Folder" />
@@ -96,7 +96,7 @@
                     </Button>
                 </StackPanel>
 
-                <StackPanel x:Name="ToolbarTerminal" Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                <StackPanel x:Name="ToolbarTerminal" Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                     <Button Click="OnDuplicateSessionToolbarClick"
                             ToolTip.Tip="{l:Localize DuplicateSession}"
                             IsVisible="{Binding IsTerminalActive}"
@@ -152,7 +152,7 @@
                             ToolTip.Tip="{l:Localize TerminalForceInterruptHint}"
                             IsVisible="{Binding IsTerminalActive}"
                             Classes="toolbar icon-button">
-                        <TextBlock Classes="toolbar-action-icon"
+                        <TextBlock Classes="toolbar-action-icon danger"
                                    Text="&#xE71A;"
                                    HorizontalAlignment="Center"
                                    VerticalAlignment="Center" />

@@ -47,10 +47,10 @@ public static class DebugMcpContract
             "Verify across a throwaway window (ScrollViewer, ListBox, TreeView, multiline TextBox, TerminalControl, ServerMonitorView) and MainWindow that all scrollbars stay permanently expanded at full width without auto-thinning and reserve their own non-overlay layout track without obscuring content.",
             new()),
         Tool("ui_design_audit_check",
-            "Verify desktop UI design invariants: WCAG AA contrast across Light and Dark theme tokens, light editor surface hierarchy, uniform standard/compact control heights, semantic destructive button styling, absence of unintended horizontal scrollbars in sidebars and editors, empty-state primary action, minimum/wide window resize resilience, and matching layout and actions across themes.",
+            "Verify desktop UI design invariants: WCAG AA contrast across Light and Dark theme tokens, light editor surface hierarchy, dark toolbar icon colors and contrast, uniform standard/compact control heights, semantic destructive button styling, absence of unintended horizontal scrollbars in sidebars and editors, empty-state primary action, minimum/wide window resize resilience, and matching layout and actions across themes.",
             new()
             {
-                ["screenshots"] = Prop("boolean", "Include PNGs with sample data in order: light empty, light narrow, dark wide, dark narrow, dark empty, light wide, light wide empty (default false)."),
+                ["screenshots"] = Prop("boolean", "Include PNGs with sample data in order: light empty, light narrow, dark wide, dark narrow, dark empty, light wide, light wide empty, dark wide and dark narrow with SSH toolbar actions (default false)."),
                 ["palette"] = Prop("string", "Optional isolated window palette: Ocean, Pine, Amber or Iris. Does not change app settings."),
             }),
         Tool("read_logs", "Read the current app log tail.",
