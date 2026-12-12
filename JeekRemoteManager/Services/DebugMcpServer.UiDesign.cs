@@ -26,7 +26,7 @@ internal static partial class DebugMcpServer
     private static (Control Control, Point? Origin, Size Size, bool Enabled, bool Focusable, int TabIndex, object? Command)[]
         CaptureThemeLayout(Window window) => window.GetVisualDescendants().OfType<Control>()
             .Where(c => c.IsEffectivelyVisible && (c is Button or TextBox or ComboBox or TabItem or ListBox or ScrollBar
-                || c.Classes.Contains("editor-heading") || c.Classes.Contains("form-card")
+                || c.Classes.Contains("editor-heading") || c.Classes.Contains("form-card") || c.Classes.Contains("editor-section")
                 || c.Classes.Contains("empty-illustration") || c.Classes.Contains("script-label")))
             .Select(c => (c, c.TranslatePoint(default, window), c.Bounds.Size, c.IsEffectivelyEnabled,
                 c.Focusable, c.TabIndex, (object?)(c as Button)?.Command))
@@ -66,6 +66,10 @@ internal static partial class DebugMcpServer
             var textPairs = new (string Fg, string Bg, double MinRatio)[]
             {
                 ("TextPrimaryBrush", "AppBackgroundBrush", 4.5),
+                ("TextPrimaryBrush", "EditorCanvasBrush", 4.5),
+                ("TextMutedBrush", "EditorCanvasBrush", 4.5),
+                ("AccentBrush", "EditorCanvasBrush", 4.5),
+                ("AccentBrush", "ChromeSurfaceBrush", 4.5),
                 ("TextPrimaryBrush", "ChromeSurfaceBrush", 4.5),
                 ("TextPrimaryBrush", "SurfaceBrush", 4.5),
                 ("TextPrimaryBrush", "SurfaceAltBrush", 4.5),
@@ -419,8 +423,9 @@ internal static partial class DebugMcpServer
                 var icon = mark.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>().Single();
                 var section = window.GetVisualDescendants().OfType<StackPanel>().First(p => p.Classes.Contains("editor-sections"));
                 var titleLeft = mark.TranslatePoint(default, window)?.X;
-                var sectionLeft = section.TranslatePoint(default, window)?.X;
-                var groups = section.Children.OfType<Border>().Where(b => b.IsEffectivelyVisible).ToArray();
+                var groups = section.GetVisualDescendants().OfType<Border>()
+                    .Where(b => b.Name == "PART_SectionContent" && b.IsEffectivelyVisible).ToArray();
+                var sectionLeft = groups.FirstOrDefault()?.TranslatePoint(default, window)?.X;
                 Record(groups.Length > 0 && groups.All(b => b.BorderThickness == new Thickness(0, 1, 0, 0)),
                     $"editorSectionDividers={groups.Length}");
                 Record(mark.IsEffectivelyVisible && Math.Abs(mark.Bounds.Width - 44) <= 1 && Math.Abs(mark.Bounds.Height - 44) <= 1
@@ -433,6 +438,19 @@ internal static partial class DebugMcpServer
                     images.Add(narrowDark!);
                 }
                 SwitchTheme(window, ThemeVariant.Light, "wide");
+
+                // Check the applied brushes, including the section template, after live theme switching.
+                var layers = new IBrush?[]
+                {
+                    window.FindControl<Grid>("MainGrid")?.Background,
+                    window.GetVisualDescendants().OfType<Border>().First(b => b.Classes.Contains("editor-body")).Background,
+                    section.GetVisualDescendants().OfType<Border>().First(b => b.Name == "PART_SectionSurface").Background,
+                    section.GetVisualDescendants().OfType<TextBox>().First(b => b.Name == "ConnectionHostBox").Background,
+                };
+                var colors = layers.OfType<ISolidColorBrush>().Select(b => b.Color).ToArray();
+                Record(colors.Length == layers.Length && colors.All(c => c.A == 255)
+                    && colors.Zip(colors.Skip(1)).All(pair => RelativeLuminance(pair.First) < RelativeLuminance(pair.Second)),
+                    $"lightEditorLayers: chrome, canvas, section, input = {string.Join(", ", colors)}");
                 return true;
             });
 

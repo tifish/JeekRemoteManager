@@ -33,7 +33,7 @@
         <Style Selector="^ Border.editor-body">
             <Setter Property="Margin" Value="0" />
             <Setter Property="CornerRadius" Value="0" />
-            <Setter Property="Background" Value="{DynamicResource SurfaceBrush}" />
+            <Setter Property="Background" Value="{DynamicResource EditorCanvasBrush}" />
         </Style>
         <Style Selector="^ Border.editor-light">
             <Setter Property="Height" Value="320" />
@@ -83,16 +83,26 @@
             <Setter Property="Stroke" Value="{DynamicResource AccentBrush}" />
         </Style>
         <Style Selector="^ StackPanel.editor-sections">
-            <Setter Property="Margin" Value="24,0,24,24" />
-            <Setter Property="MaxWidth" Value="864" />
+            <!-- Reserve 16 DIP on each side of the 864 DIP form for the section backgrounds. -->
+            <Setter Property="Margin" Value="8,0,8,24" />
+            <Setter Property="MaxWidth" Value="896" />
             <Setter Property="Spacing" Value="0" />
         </Style>
-        <Style Selector="^ StackPanel.editor-sections > Border.form-card">
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="BorderThickness" Value="0,1,0,0" />
-            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrushSoft}" />
-            <Setter Property="CornerRadius" Value="0" />
-            <Setter Property="Padding" Value="0,20,0,22" />
+        <Style Selector="^ ContentControl.editor-section">
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Panel>
+                        <Border Name="PART_SectionSurface" Margin="0,6" CornerRadius="10" IsHitTestVisible="False"
+                                Background="{DynamicResource EditorSectionBrush}"
+                                BorderBrush="{DynamicResource EditorSectionEdgeBrush}" BorderThickness="1" />
+                        <Border Name="PART_SectionContent" Margin="16,0" Padding="0,20,0,22"
+                                BorderBrush="{DynamicResource EditorDividerBrush}" BorderThickness="0,1,0,0">
+                            <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
+                                              HorizontalContentAlignment="Stretch" />
+                        </Border>
+                    </Panel>
+                </ControlTemplate>
+            </Setter>
         </Style>
         <Style Selector="^ StackPanel.editor-sections TextBlock.section-title">
             <Setter Property="FontSize" Value="15" />

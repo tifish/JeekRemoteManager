@@ -706,7 +706,7 @@
                             <ScrollViewer x:Name="EditorScrollViewer" Grid.Row="1"
                                           HorizontalScrollBarVisibility="Disabled">
                                 <StackPanel Classes="editor-sections">
-                                    <Border Classes="form-card">
+                                    <ContentControl Classes="editor-section">
                                         <StackPanel Spacing="12">
                                             <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
                                                 <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
@@ -745,9 +745,9 @@
                                                            IsVisible="{Binding ShowNoWslDistrosHint}" />
                                             </StackPanel>
                                         </StackPanel>
-                                    </Border>
+                                    </ContentControl>
 
-                                    <Border Classes="form-card">
+                                    <ContentControl Classes="editor-section">
                                         <StackPanel Spacing="12">
                                             <StackPanel Orientation="Horizontal" Spacing="8">
                                                 <TextBlock Classes="toolbar-action-icon edit" Text="&#xE72E;" />
@@ -780,11 +780,11 @@
                                                            IsVisible="{Binding PasswordDecryptFailed}" />
                                             </Grid>
                                         </StackPanel>
-                                    </Border>
+                                    </ContentControl>
 
                                     <!-- SSH-specific -->
-                                    <Border Classes="form-card"
-                                            IsVisible="{Binding IsSsh}">
+                                    <ContentControl Classes="editor-section"
+                                                    IsVisible="{Binding IsSsh}">
                                         <StackPanel Spacing="12">
                                             <StackPanel Orientation="Horizontal" Spacing="8">
                                                 <TextBlock Classes="toolbar-action-icon edit" Text="&#xE756;" />
@@ -956,11 +956,11 @@
                                             </Grid>
 
                                         </StackPanel>
-                                    </Border>
+                                    </ContentControl>
 
                                     <!-- WSL-specific -->
-                                    <Border Classes="form-card"
-                                            IsVisible="{Binding IsWsl}">
+                                    <ContentControl Classes="editor-section"
+                                                    IsVisible="{Binding IsWsl}">
                                         <StackPanel Spacing="12">
                                             <StackPanel Orientation="Horizontal" Spacing="8">
                                                 <TextBlock Classes="toolbar-action-icon edit" Text="&#xE756;" />
@@ -991,11 +991,11 @@
                                                            Foreground="{DynamicResource WarningBrush}" />
                                             </Grid>
                                         </StackPanel>
-                                    </Border>
+                                    </ContentControl>
 
                                     <!-- RDP-specific -->
-                                    <Border Classes="form-card"
-                                            IsVisible="{Binding IsRdp}">
+                                    <ContentControl Classes="editor-section"
+                                                    IsVisible="{Binding IsRdp}">
                                         <StackPanel Spacing="12">
                                             <StackPanel Orientation="Horizontal" Spacing="8">
                                                 <TextBlock Classes="toolbar-action-icon edit" Text="&#xE7F4;" />
@@ -1033,11 +1033,11 @@
                                                           IsChecked="{Binding RdpRedirectMicrophone, Mode=TwoWay}" />
                                             </Grid>
                                         </StackPanel>
-                                    </Border>
+                                    </ContentControl>
 
                                     <!-- VNC-specific -->
-                                    <Border Classes="form-card"
-                                            IsVisible="{Binding IsVnc}">
+                                    <ContentControl Classes="editor-section"
+                                                    IsVisible="{Binding IsVnc}">
                                         <StackPanel Spacing="12">
                                             <StackPanel Orientation="Horizontal" Spacing="8">
                                                 <TextBlock Classes="toolbar-action-icon edit" Text="&#xE7F4;" />
@@ -1078,16 +1078,16 @@
                                                            Text="{l:Localize VncCredentialsHint}" />
                                             </Grid>
                                         </StackPanel>
-                                    </Border>
+                                    </ContentControl>
 
-                                    <Border Classes="form-card">
+                                    <ContentControl Classes="editor-section">
                                         <Grid ColumnDefinitions="120,*" ColumnSpacing="8">
                                             <TextBlock Grid.Column="0" Classes="label" Text="{l:Localize Notes}"
                                                        VerticalAlignment="Top" Margin="0,6,0,0" />
                                             <TextBox Grid.Column="1" Text="{Binding Notes, Mode=TwoWay}"
                                                      AcceptsReturn="True" TextWrapping="Wrap" MinHeight="80" />
                                         </Grid>
-                                    </Border>
+                                    </ContentControl>
                                 </StackPanel>
                             </ScrollViewer>
                         </Grid>

@@ -8,6 +8,8 @@
          Every foreground/surface pair targets WCAG AA (>= 4.5:1 normal text, >= 3:1 icons/boundaries). -->
     <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Light">
+            <SolidColorBrush x:Key="EditorDividerBrush" Color="Transparent" />
+            <SolidColorBrush x:Key="EditorSectionEdgeBrush" Color="#171D3554" />
             <SolidColorBrush x:Key="CommandTextBrush" Color="#F8FCFF" />
             <SolidColorBrush x:Key="CommandIconBrush" Color="#D6E8F2" />
             <SolidColorBrush x:Key="CommandHoverBrush" Color="#24FFFFFF" />
@@ -75,6 +77,9 @@
         </ResourceDictionary>
 
         <ResourceDictionary x:Key="Dark">
+            <SolidColorBrush x:Key="EditorDividerBrush" Color="#1AFFFFFF" />
+            <SolidColorBrush x:Key="EditorSectionBrush" Color="Transparent" />
+            <SolidColorBrush x:Key="EditorSectionEdgeBrush" Color="Transparent" />
             <SolidColorBrush x:Key="CommandTextBrush" Color="#E0E2E6" />
             <SolidColorBrush x:Key="CommandIconBrush" Color="#B6BAC2" />
             <SolidColorBrush x:Key="CommandHoverBrush" Color="#11FFFFFF" />

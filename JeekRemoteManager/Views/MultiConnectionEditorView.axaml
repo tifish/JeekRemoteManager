@@ -38,7 +38,7 @@
                       HorizontalScrollBarVisibility="Disabled">
             <StackPanel Classes="editor-sections">
                 <!-- Connection -->
-                <Border Classes="form-card">
+                <ContentControl Classes="editor-section">
                     <StackPanel Spacing="12">
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <TextBlock Classes="toolbar-action-icon edit" Text="&#xE968;" />
@@ -149,10 +149,10 @@
                             </StackPanel>
                         </Grid>
                     </StackPanel>
-                </Border>
+                </ContentControl>
 
                 <!-- Credentials -->
-                <Border Classes="form-card">
+                <ContentControl Classes="editor-section">
                     <StackPanel Spacing="12">
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <TextBlock Classes="toolbar-action-icon edit" Text="&#xE72E;" />
@@ -220,10 +220,10 @@
                             </Grid>
                         </Grid>
                     </StackPanel>
-                </Border>
+                </ContentControl>
 
                 <!-- SSH-specific -->
-                <Border Classes="form-card" IsVisible="{Binding IsAllSsh}">
+                <ContentControl Classes="editor-section" IsVisible="{Binding IsAllSsh}">
                     <StackPanel Spacing="12">
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <TextBlock Classes="toolbar-action-icon edit" Text="&#xE756;" />
@@ -491,10 +491,10 @@
                                        Foreground="{DynamicResource WarningBrush}" />
                         </Grid>
                     </StackPanel>
-                </Border>
+                </ContentControl>
 
                 <!-- WSL-specific -->
-                <Border Classes="form-card" IsVisible="{Binding IsAllWsl}">
+                <ContentControl Classes="editor-section" IsVisible="{Binding IsAllWsl}">
                     <StackPanel Spacing="12">
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <TextBlock Classes="toolbar-action-icon edit" Text="&#xE756;" />
@@ -561,10 +561,10 @@
                                        Foreground="{DynamicResource WarningBrush}" />
                         </Grid>
                     </StackPanel>
-                </Border>
+                </ContentControl>
 
                 <!-- RDP-specific -->
-                <Border Classes="form-card" IsVisible="{Binding IsAllRdp}">
+                <ContentControl Classes="editor-section" IsVisible="{Binding IsAllRdp}">
                     <StackPanel Spacing="12">
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <TextBlock Classes="toolbar-action-icon edit" Text="&#xE7F4;" />
@@ -642,10 +642,10 @@
                                       IsChecked="{Binding RdpRedirectMicrophone, Mode=TwoWay}" />
                         </Grid>
                     </StackPanel>
-                </Border>
+                </ContentControl>
 
                 <!-- VNC-specific -->
-                <Border Classes="form-card" IsVisible="{Binding IsAllVnc}">
+                <ContentControl Classes="editor-section" IsVisible="{Binding IsAllVnc}">
                     <StackPanel Spacing="12">
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <TextBlock Classes="toolbar-action-icon edit" Text="&#xE7F4;" />
@@ -698,10 +698,10 @@
                                        Text="{l:Localize VncCredentialsHint}" />
                         </Grid>
                     </StackPanel>
-                </Border>
+                </ContentControl>
 
                 <!-- Notes -->
-                <Border Classes="form-card">
+                <ContentControl Classes="editor-section">
                     <Grid ColumnDefinitions="120,*" ColumnSpacing="8">
                         <TextBlock Grid.Column="0" Classes="label"
                                    Classes.modified="{Binding IsNotesModified}"
@@ -729,7 +729,7 @@
                             </TextBox.InnerRightContent>
                         </TextBox>
                     </Grid>
-                </Border>
+                </ContentControl>
             </StackPanel>
         </ScrollViewer>
 

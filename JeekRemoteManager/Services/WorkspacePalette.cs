@@ -36,19 +36,19 @@ internal sealed record WorkspacePalette(string Code, string StripStart, string S
     public static readonly WorkspacePalette[] All =
     [
         new("Ocean", "#0D243E", "#074B69", "#10608D",
-            new("#0065BE", "#0057A6", "#004582", "#E3F1FF", "#D9ECFF", "#80B7EB", "#EDF2F8", "#FFFFFF", "#F5F8FC", "#FBFDFF"),
+            new("#0065BE", "#0057A6", "#004582", "#E3F1FF", "#CDE7FF", "#80B7EB", "#EAF0F7", "#F7FAFE", "#E4ECF5", "#FFFFFF"),
             new("#8DBBFF", "#266ADF", "#174FB7", "#101C31", "#142A49", "#345783",
                 "#05070C", "#0B101A", "#070B12", "#101926", Fill: "#2162D4")),
         new("Pine", "#102E2B", "#12544B", "#116958",
-            new("#006D53", "#005B44", "#004B39", "#DDF6EC", "#D2F0E5", "#6CB79C", "#EBF2EF", "#FFFFFF", "#F3F8F5", "#FBFDFC"),
+            new("#006D53", "#005B44", "#004B39", "#DDF6EC", "#BFE9D9", "#6CB79C", "#EAF2EF", "#F7FBF9", "#DFECE7", "#FFFFFF"),
             new("#80D5B5", "#087F60", "#075942", "#0E241F", "#103329", "#315F50",
                 "#040A09", "#091412", "#060E0D", "#0E1E1B", Fill: "#08785A")),
         new("Amber", "#2D2421", "#614025", "#89501C",
-            new("#984709", "#813904", "#683005", "#FFF0D7", "#FFE8C3", "#DA9C50", "#F4EFE8", "#FFFDF9", "#FAF6EF", "#FFFCF6"),
+            new("#984709", "#813904", "#683005", "#FFF0D7", "#FFDEAD", "#DA9C50", "#F5EFE6", "#FFFAF3", "#F0E7DC", "#FFFFFF"),
             new("#EBC388", "#A15C15", "#7C420C", "#281C11", "#362515", "#705132",
                 "#0A0806", "#120F0D", "#0D0B09", "#1C1714", Fill: "#985313")),
         new("Iris", "#191E3F", "#392B73", "#534BA4",
-            new("#5741D9", "#4631C4", "#3925A7", "#EEEBFF", "#E7E5FF", "#AEA3F6", "#EEF0F8", "#FFFFFF", "#F5F6FD", "#FBFCFF"),
+            new("#5741D9", "#4631C4", "#3925A7", "#EEEBFF", "#DDD8FF", "#AEA3F6", "#EFEEF8", "#FAF9FF", "#E9E7F6", "#FFFFFF"),
             new("#B9ACFE", "#7458D9", "#5036AD", "#1D1731", "#2A2047", "#554480",
                 "#07060C", "#100D1B", "#0B0912", "#191429", Fill: "#6850CE")),
     ];
@@ -84,12 +84,15 @@ internal sealed record WorkspacePalette(string Code, string StripStart, string S
     public ResourceDictionary CreateResources()
     {
         var light = Light.Brushes();
-        light["EditorLightBrush"] = EditorLight(Light, 10);
+        light["EditorCanvasBrush"] = Brush(Light.Canvas);
+        light["EditorSectionBrush"] = Brush(Light.Surface);
+        light["EditorLightBrush"] = EditorLight(Light, 15);
         light["CommandStripBrush"] = Strip(StripStart, StripEnd);
         light["CommandActiveBrush"] = Brush(Active);
-        light["ButtonSurfaceBrush"] = Brush(Light.Surface);
+        light["ButtonSurfaceBrush"] = Brush(Light.Input);
 
         var dark = Dark.Brushes();
+        dark["EditorCanvasBrush"] = Brush(Dark.Surface);
         dark["EditorLightBrush"] = EditorLight(Dark, 17);
         dark["CommandStripBrush"] = Strip(Dark.Tint, Dark.Inset);
         dark["CommandActiveBrush"] = Brush(Dark.Selection);
