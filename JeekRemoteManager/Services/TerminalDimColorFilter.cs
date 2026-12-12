@@ -16,6 +16,7 @@ public sealed class TerminalDimColorFilter
     private const int MaxCsiParamBytes = 256;
 
     private bool _injectedDimGray;
+    private bool _explicitColorActive;
     private bool _pendingEsc;
     // Reused across frames: a full-screen TUI repaint runs through here dozens of times a
     // second, and handing back a fresh array each time was pure garbage.
@@ -31,6 +32,7 @@ public sealed class TerminalDimColorFilter
     public void Reset()
     {
         _injectedDimGray = false;
+        _explicitColorActive = false;
         _pendingEsc = false;
         _inCsi = false;
         _csiParams.Clear();
@@ -72,23 +74,31 @@ public sealed class TerminalDimColorFilter
             var b = data[i];
             if (!_inCsi)
             {
-                if (b == 0x1b)
+                if (b != 0x1b)
                 {
-                    if (i + 1 >= data.Length)
+                    var nextEsc = data[i..].IndexOf((byte)0x1b);
+                    if (nextEsc < 0)
                     {
-                        _pendingEsc = true;
+                        EmitSpan(data[i..]);
                         break;
                     }
 
-                    if (data[i + 1] == (byte)'[')
-                    {
-                        _inCsi = true;
-                        _csiParams.Clear();
-                        i++; // consume '['
-                        continue;
-                    }
+                    EmitSpan(data.Slice(i, nextEsc));
+                    i += nextEsc;
+                    b = 0x1b;
+                }
 
-                    Emit(b);
+                if (i + 1 >= data.Length)
+                {
+                    _pendingEsc = true;
+                    break;
+                }
+
+                if (data[i + 1] == (byte)'[')
+                {
+                    _inCsi = true;
+                    _csiParams.Clear();
+                    i++; // consume '['
                     continue;
                 }
 
@@ -156,6 +166,24 @@ public sealed class TerminalDimColorFilter
         _output[_outputLength++] = value;
     }
 
+    private void EmitSpan(ReadOnlySpan<byte> slice)
+    {
+        if (slice.IsEmpty)
+            return;
+
+        var needed = _outputLength + slice.Length;
+        if (needed > _output.Length)
+        {
+            var newSize = _output.Length;
+            while (newSize < needed)
+                newSize *= 2;
+            Array.Resize(ref _output, newSize);
+        }
+
+        slice.CopyTo(_output.AsSpan(_outputLength));
+        _outputLength = needed;
+    }
+
     private void FlushCsi(char final)
     {
         // Only rewrite standard semicolon-delimited SGR (…m). Pass every other CSI —
@@ -169,7 +197,6 @@ public sealed class TerminalDimColorFilter
 
         var parts = _parts;
         var dimInThisSeq = false;
-        var explicitColorActive = false;
         var needRestoreFg = false;
         var rebuilt = _rebuilt;
         rebuilt.Clear();
@@ -181,7 +208,7 @@ public sealed class TerminalDimColorFilter
             {
                 case 0:
                     dimInThisSeq = false;
-                    explicitColorActive = false;
+                    _explicitColorActive = false;
                     needRestoreFg = false;
                     _injectedDimGray = false;
                     rebuilt.Add(0);
@@ -201,14 +228,14 @@ public sealed class TerminalDimColorFilter
                     // Dim — only when not the RGB mode byte of 38;2 / 48;2 / 58;2
                     // (those are handled under case 38/48/58 via CopyExtendedColor).
                     // Keep explicit colors intact; inject soft gray for default foreground.
-                    if (!explicitColorActive)
+                    if (!_explicitColorActive)
                     {
                         dimInThisSeq = true;
                         needRestoreFg = false;
                     }
                     break;
                 case 39:
-                    explicitColorActive = false;
+                    _explicitColorActive = false;
                     dimInThisSeq = false;
                     needRestoreFg = false;
                     _injectedDimGray = false;
@@ -216,7 +243,7 @@ public sealed class TerminalDimColorFilter
                     break;
                 case >= 30 and <= 37:
                 case >= 90 and <= 97:
-                    explicitColorActive = true;
+                    _explicitColorActive = true;
                     dimInThisSeq = false;
                     needRestoreFg = false;
                     _injectedDimGray = false;
@@ -228,7 +255,7 @@ public sealed class TerminalDimColorFilter
                     // 38/48/58 ; 5 ; n  or  ; 2 ; r ; g ; b — must not treat mode 2 as dim.
                     if (code == 38)
                     {
-                        explicitColorActive = true;
+                        _explicitColorActive = true;
                         dimInThisSeq = false;
                         needRestoreFg = false;
                         _injectedDimGray = false;

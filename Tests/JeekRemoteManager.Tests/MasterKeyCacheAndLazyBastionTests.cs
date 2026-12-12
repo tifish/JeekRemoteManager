@@ -3,6 +3,7 @@ using JeekRemoteManager.Services;
 
 namespace JeekRemoteManager.Tests;
 
+[Collection("MasterKeyStatic")]
 public sealed class MasterKeyCacheAndLazyBastionTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "jrm-lazy-tests-" + Guid.NewGuid().ToString("N"));

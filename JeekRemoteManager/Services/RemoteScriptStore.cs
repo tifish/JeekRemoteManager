@@ -34,11 +34,6 @@ public class RemoteScriptStore
         Directory.CreateDirectory(RootPath);
     }
 
-    public void SetBuiltInRoot(string newRoot)
-    {
-        BuiltInRootPath = newRoot;
-    }
-
     public IReadOnlyList<RemoteScriptSuite> LoadAll()
     {
         var suites = new Dictionary<string, RemoteScriptSuite>(StringComparer.OrdinalIgnoreCase);
@@ -177,10 +172,14 @@ public class RemoteScriptStore
     private static string ValidateFileName(string value, string kind)
     {
         var name = value.Trim();
+        var dotIndex = name.IndexOf('.');
+        var stem = dotIndex >= 0 ? name[..dotIndex] : name;
         if (name.Length == 0
             || name is "." or ".."
+            || name.EndsWith('.')
             || !string.Equals(Path.GetFileName(name), name, StringComparison.Ordinal)
-            || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
+            || IsReservedWindowsDeviceName(stem))
         {
             throw new InvalidOperationException(
                 $"Invalid {kind} name '{value}'. Use a single file name, not a path.");
@@ -188,6 +187,16 @@ public class RemoteScriptStore
 
         return name;
     }
+
+    private static bool IsReservedWindowsDeviceName(string stem) =>
+        stem.Equals("CON", StringComparison.OrdinalIgnoreCase)
+        || stem.Equals("PRN", StringComparison.OrdinalIgnoreCase)
+        || stem.Equals("AUX", StringComparison.OrdinalIgnoreCase)
+        || stem.Equals("NUL", StringComparison.OrdinalIgnoreCase)
+        || (stem.Length == 4
+            && (stem.StartsWith("COM", StringComparison.OrdinalIgnoreCase)
+                || stem.StartsWith("LPT", StringComparison.OrdinalIgnoreCase))
+            && stem[3] is >= '1' and <= '9');
 
     public static RemoteScriptSuite LoadSuite(
         string suiteDirectory,
@@ -383,7 +392,8 @@ public class RemoteScriptStore
         {
             case RemoteScriptParameterType.Number:
                 if (!double.TryParse(defaultValue, System.Globalization.NumberStyles.Float,
-                        System.Globalization.CultureInfo.InvariantCulture, out _))
+                        System.Globalization.CultureInfo.InvariantCulture, out var parsed)
+                    || !double.IsFinite(parsed))
                 {
                     error = $"default value '{defaultValue}' must be a number.";
                     return false;
@@ -412,7 +422,7 @@ public class RemoteScriptStore
         }
     }
 
-    private static bool TryNormalizeBool(string value, out string normalized)
+    internal static bool TryNormalizeBool(string value, out string normalized)
     {
         normalized = "";
         if (bool.TryParse(value, out var b))

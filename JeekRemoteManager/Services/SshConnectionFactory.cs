@@ -355,8 +355,9 @@ public static class SshConnectionFactory
 
     /// <summary>
     /// Wording used by the second factor of an MFA login. Deliberately specific phrases:
-    /// a bare "code" would also match "passcode", and mis-classifying the first-round
-    /// password prompt would break plain password logins.
+    /// a bare "code" would match non-TOTP prompts, while "passcode" is excluded from
+    /// automatic TOTP/password submission (routed to manual input via
+    /// <see cref="AdditionalSecondFactorKeywords"/>).
     /// </summary>
     private static readonly string[] TotpPromptKeywords =
     [

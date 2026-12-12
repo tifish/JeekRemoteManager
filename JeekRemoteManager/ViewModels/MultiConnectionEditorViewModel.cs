@@ -169,8 +169,6 @@ public partial class MultiConnectionEditorViewModel : ViewModelBase, IJumpHostDr
 
     public IReadOnlyList<Connection> Targets => _targets;
 
-    public int TargetCount => _targets.Count;
-
     public bool IsAllSsh { get; }
 
     public bool IsAllWsl { get; }
@@ -789,6 +787,9 @@ public partial class MultiConnectionEditorViewModel : ViewModelBase, IJumpHostDr
                 Host = IsHostModified ? (HostWillClear ? "" : Host.Trim()) : target.Host,
                 Port = IsPortModified && TryParsePort(PortText, out var parsedPort) ? parsedPort : target.Port,
                 Username = IsUsernameModified ? (UsernameWillClear ? "" : Username.Trim()) : target.Username,
+                PrivateKeyPath = IsPrivateKeyPathModified ? (PrivateKeyPathWillClear ? "" : PrivateKeyPath.Trim()) : target.PrivateKeyPath,
+                EncryptedPassword = IsPasswordModified ? (PasswordWillClear ? "" : Password) : target.EncryptedPassword,
+                EncryptedPrivateKeyPassphrase = IsPassphraseModified ? (PassphraseWillClear ? "" : PrivateKeyPassphrase) : target.EncryptedPrivateKeyPassphrase,
             };
             _bastionProfiles?.Resolve(probe);
             foreach (var error in LoginCommandSequence.Validate(LoginCommands, probe.ResolvedBastionProfile, probe))
@@ -1178,6 +1179,8 @@ public partial class MultiConnectionEditorViewModel : ViewModelBase, IJumpHostDr
         OnPropertyChanged(nameof(IsRdpFullScreenModified));
         OnPropertyChanged(nameof(ShowRdpUseAllMonitors));
         OnPropertyChanged(nameof(ShowRdpDimensions));
+        OnPropertyChanged(nameof(RdpDimensionsValidationMessage));
+        OnPropertyChanged(nameof(HasRdpDimensionsValidationMessage));
         NotifySummaryChanged();
     }
 
@@ -1235,8 +1238,9 @@ public partial class MultiConnectionEditorViewModel : ViewModelBase, IJumpHostDr
     public void RevertRdpHeight() => RdpHeightText = _rdpHeightInitialText;
 
     public string RdpDimensionsValidationMessage =>
-        (IsRdpWidthModified && !TryParsePositiveInt(RdpWidthText, out _))
-        || (IsRdpHeightModified && !TryParsePositiveInt(RdpHeightText, out _))
+        ShowRdpDimensions
+        && ((IsRdpWidthModified && !TryParsePositiveInt(RdpWidthText, out _))
+            || (IsRdpHeightModified && !TryParsePositiveInt(RdpHeightText, out _)))
             ? L("MultiEditInvalidDimension")
             : "";
 
@@ -1513,10 +1517,10 @@ public partial class MultiConnectionEditorViewModel : ViewModelBase, IJumpHostDr
         var applyRdpFullScreen = IsRdpFullScreenModified && RdpFullScreen.HasValue;
         var applyRdpAllMonitors = IsRdpUseAllMonitorsModified && RdpUseAllMonitors.HasValue;
         var parsedWidth = 0;
-        var applyRdpWidth = IsRdpWidthModified && TryParsePositiveInt(RdpWidthText, out parsedWidth);
+        var applyRdpWidth = ShowRdpDimensions && IsRdpWidthModified && TryParsePositiveInt(RdpWidthText, out parsedWidth);
         var rdpWidthValue = applyRdpWidth ? parsedWidth : 0;
         var parsedHeight = 0;
-        var applyRdpHeight = IsRdpHeightModified && TryParsePositiveInt(RdpHeightText, out parsedHeight);
+        var applyRdpHeight = ShowRdpDimensions && IsRdpHeightModified && TryParsePositiveInt(RdpHeightText, out parsedHeight);
         var rdpHeightValue = applyRdpHeight ? parsedHeight : 0;
         var applyRdpClipboard = IsRdpRedirectClipboardModified && RdpRedirectClipboard.HasValue;
         var applyRdpDrives = IsRdpRedirectDrivesModified && RdpRedirectDrives.HasValue;

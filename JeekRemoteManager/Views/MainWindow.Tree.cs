@@ -698,8 +698,19 @@ public partial class MainWindow
         if (items.Count == 1 && ReferenceEquals(items[0], node))
             return;
 
-        items.Clear();
-        items.Add(node);
+        _suppressTreeSelectionSync = true;
+        try
+        {
+            items.Clear();
+            items.Add(node);
+        }
+        finally
+        {
+            _suppressTreeSelectionSync = false;
+        }
+
+        if (DataContext is MainWindowViewModel vm)
+            vm.SetSelectedNodes([node]);
     }
 
     private void UpdateTreeDropTarget(Point position)

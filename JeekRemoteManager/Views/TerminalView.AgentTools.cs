@@ -55,7 +55,7 @@ public partial class TerminalView
             Task.FromResult(owner.SendKeysForAgent(text));
 
         public Task<string> GetMonitorSnapshotAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult(owner.BuildAgentMonitorSnapshot());
+            Dispatcher.UIThread.InvokeAsync(owner.BuildAgentMonitorSnapshot).GetTask();
     }
 
     /// <summary>
@@ -75,6 +75,10 @@ public partial class TerminalView
         try
         {
             await WaitUntilConnectedAsync(cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception ex)
         {
@@ -149,6 +153,11 @@ public partial class TerminalView
                 }
             }
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            ForceInterruptTerminalCommand();
+            throw;
+        }
         catch (OperationCanceledException)
         {
             return "[command cancelled or timed out]";
@@ -213,7 +222,7 @@ public partial class TerminalView
 
     internal async Task<string> GetAgentScrollbackAsync(int lines)
     {
-        lines = Math.Clamp(lines <= 0 ? 80 : lines, 1, 500);
+        lines = Math.Clamp(lines <= 0 ? 80 : lines, 1, 5000);
         return await Dispatcher.UIThread.InvokeAsync(() =>
         {
             if (_disposed)
@@ -365,6 +374,10 @@ public partial class TerminalView
         {
             await WaitUntilConnectedAsync(cancellationToken);
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
             return $"[not connected: {ex.Message}]";
@@ -383,6 +396,10 @@ public partial class TerminalView
             return transfer.IsUpload
                 ? await RunAiUploadAsync(transfer, cancellationToken)
                 : await RunAiDownloadAsync(transfer, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
         }
         catch (OperationCanceledException)
         {
@@ -421,7 +438,9 @@ public partial class TerminalView
         catch (OperationCanceledException)
         {
             Interlocked.Exchange(ref _pendingDropUploadFiles, null);
-            _activeZmodemCancellation?.Cancel();
+            CancelActiveZmodemSafely();
+            if (cancellationToken.IsCancellationRequested)
+                throw;
             return "[upload cancelled]";
         }
         finally
@@ -466,7 +485,9 @@ public partial class TerminalView
         catch (OperationCanceledException)
         {
             Interlocked.Exchange(ref _pendingDownloadFolder, null);
-            _activeZmodemCancellation?.Cancel();
+            CancelActiveZmodemSafely();
+            if (cancellationToken.IsCancellationRequested)
+                throw;
             return "[download cancelled]";
         }
         finally

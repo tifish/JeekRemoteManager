@@ -65,8 +65,6 @@
       <_McpTargetDir>$([System.IO.Path]::GetFullPath('$(_McpPublishTargetDir)', '$(MSBuildProjectDirectory)'))</_McpTargetDir>
       <_McpUnlockExe>$([System.IO.Path]::Combine('$(_McpTargetDir)', 'JeekRemoteManagerMcp.exe'))</_McpUnlockExe>
       <_McpUnlockStamp>$([System.DateTime]::UtcNow.ToString('yyyyMMddHHmmssfff'))</_McpUnlockStamp>
-      <_McpPublishProps Condition="'$(PublishAot)' == 'true'">Configuration=$(Configuration);RuntimeIdentifier=$(RuntimeIdentifier);PublishAot=true;SelfContained=true;PublishSingleFile=false;PublishDir=$(_McpTargetDir)</_McpPublishProps>
-      <_McpPublishProps Condition="'$(PublishAot)' != 'true'">Configuration=$(Configuration);RuntimeIdentifier=$(RuntimeIdentifier);PublishAot=false;SelfContained=false;PublishSingleFile=true;PublishDir=$(_McpTargetDir)</_McpPublishProps>
     </PropertyGroup>
     <Exec
       Condition="Exists('$(_McpUnlockExe)')"

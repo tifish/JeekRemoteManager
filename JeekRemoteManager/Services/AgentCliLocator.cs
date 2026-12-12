@@ -257,11 +257,25 @@ public static class AgentCliLocator
 
     private static string? TryExtractExecutableFromProtocolHandler(string scheme)
     {
-        if (FindProtocolHandler(scheme) is { } command && command.StartsWith('"'))
+        if (FindProtocolHandler(scheme) is not { } command)
+            return null;
+
+        command = command.Trim();
+        if (command.StartsWith('"'))
         {
             var end = command.IndexOf('"', 1);
             if (end > 1 && command[1..end] is var exe && File.Exists(exe))
                 return exe;
+            return null;
+        }
+
+        // Unquoted command line such as `C:\Tools\Cursor\Cursor.exe %1`.
+        var exeEnd = command.IndexOf(".exe", StringComparison.OrdinalIgnoreCase);
+        if (exeEnd > 0)
+        {
+            var candidate = command[..(exeEnd + 4)];
+            if (File.Exists(candidate))
+                return candidate;
         }
 
         return null;

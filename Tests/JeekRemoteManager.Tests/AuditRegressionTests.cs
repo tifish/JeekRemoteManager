@@ -882,4 +882,245 @@ public sealed class AuditRegressionTests
             Directory.Delete(root, recursive: true);
         }
     }
+
+    [Fact]
+    public void Bastion_landing_does_not_misclassify_shell_prompts_containing_auth_words()
+    {
+        Assert.Equal(BastionLandingKind.Shell, BastionLanding.Classify("root@2fa-gateway:~# "));
+        Assert.Equal(BastionLandingKind.Shell, BastionLanding.Classify("user@otp-server:~$ "));
+        Assert.Equal(BastionLandingKind.Shell, BastionLanding.Classify("user@footpath:~$ "));
+        Assert.Equal(BastionLandingKind.AuthPrompt, BastionLanding.Classify("2nd Password:"));
+        Assert.Equal(BastionLandingKind.AuthPrompt, BastionLanding.Classify("Enter OTP code:"));
+        Assert.Equal(BastionLandingKind.AuthPrompt, BastionLanding.Classify("Enter 2FA token:"));
+    }
+
+    [Fact]
+    public void Terminal_dim_color_filter_preserves_explicit_color_across_consecutive_sgr_sequences()
+    {
+        var filter = new TerminalDimColorFilter();
+        var part1 = Encoding.ASCII.GetString(filter.Process(Encoding.ASCII.GetBytes("\u001b[31m")));
+        var part2 = Encoding.ASCII.GetString(filter.Process(Encoding.ASCII.GetBytes("\u001b[2mhello")));
+        var part3 = Encoding.ASCII.GetString(filter.Process(Encoding.ASCII.GetBytes("\u001b[22m")));
+
+        Assert.Equal("\u001b[31m", part1);
+        Assert.DoesNotContain("38;2;168;168;168", part2, StringComparison.Ordinal);
+        Assert.Contains("hello", part2, StringComparison.Ordinal);
+        Assert.DoesNotContain("39", part3, StringComparison.Ordinal);
+
+        // After reset, dim on default foreground injects soft gray again.
+        var afterReset = Encoding.ASCII.GetString(filter.Process(Encoding.ASCII.GetBytes("\u001b[0m\u001b[2mdim")));
+        Assert.Contains("38;2;168;168;168", afterReset, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Ansi_text_stripper_recovers_from_aborted_csi_and_double_escape()
+    {
+        var stripper = new AnsiTextStripper();
+        Assert.Equal("hello", stripper.Strip("\u001b[1\u001b]0;title\u0007hello"));
+        Assert.Equal("world", stripper.Strip("\u001b\u001b[31mworld"));
+    }
+
+    [Fact]
+    public void Remote_script_validation_rejects_non_finite_numbers_and_reserved_windows_names()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "jrm-script-audit-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = new RemoteScriptStore(root, Path.Combine(root, "builtin"));
+            Assert.Throws<InvalidOperationException>(() =>
+                store.SaveSuite("CON", [], new Dictionary<string, string>()));
+            Assert.Throws<InvalidOperationException>(() =>
+                store.SaveSuite("suite.", [], new Dictionary<string, string>()));
+            Assert.Throws<InvalidOperationException>(() =>
+                store.SaveSuite("ok", [], new Dictionary<string, string> { ["NUL.sh"] = "echo hi" }));
+            Assert.Throws<InvalidOperationException>(() =>
+                store.SaveSuite("nan-suite",
+                    [new RemoteScriptParameter { Name = "COUNT", Type = RemoteScriptParameterType.Number, DefaultValue = "NaN" }],
+                    new Dictionary<string, string>()));
+
+            var (suite, _) = store.SaveSuite(
+                "num-suite",
+                [new RemoteScriptParameter { Name = "COUNT", Type = RemoteScriptParameterType.Number, DefaultValue = "10" }],
+                new Dictionary<string, string> { ["run.sh"] = "echo $COUNT" });
+
+            var binding = new ConnectionScriptBinding
+            {
+                Name = suite.RelativePath,
+                Params = [new ConnectionScriptParameterValue { Name = "COUNT", Value = "Infinity" }],
+            };
+            Assert.NotEmpty(RemoteScriptLauncher.ValidateBinding(suite, binding));
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Login_command_sequence_rejects_empty_select_directive()
+    {
+        var errors = LoginCommandSequence.Validate("#select\n");
+        Assert.Contains(errors, e => e.Contains("#select", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Multi_connection_editor_clears_hidden_rdp_dimension_errors_when_fullscreen_enabled()
+    {
+        var a = new Connection { Type = ConnectionType.Rdp, Name = "a", Host = "10.0.0.1", RdpFullScreen = false, RdpWidth = 1280, RdpHeight = 720 };
+        var b = new Connection { Type = ConnectionType.Rdp, Name = "b", Host = "10.0.0.2", RdpFullScreen = false, RdpWidth = 1280, RdpHeight = 720 };
+        var vm = MultiConnectionEditorViewModel.FromConnections([a, b]);
+
+        vm.RdpWidthText = "not-a-number";
+        Assert.True(vm.HasBlockingValidationErrors);
+        Assert.False(vm.CanApply);
+
+        vm.RdpFullScreen = true;
+        Assert.False(vm.ShowRdpDimensions);
+        Assert.False(vm.HasRdpDimensionsValidationMessage);
+        Assert.False(vm.HasBlockingValidationErrors);
+        Assert.True(vm.CanApply);
+    }
+
+    [Fact]
+    public void Connection_store_handles_trailing_slash_rename_invalidates_text_cache_and_guards_corrupt_mfa()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "jrm-store-audit-" + Guid.NewGuid().ToString("N"));
+        var connectionsRoot = Path.Combine(root, "Connections");
+        try
+        {
+            var store = new ConnectionStore(connectionsRoot);
+            var folder = store.CreateFolder(connectionsRoot, "team");
+            var renamed = store.RenameFolder(folder + Path.DirectorySeparatorChar, "team-renamed");
+            Assert.Equal("team-renamed", Path.GetFileName(renamed));
+            Assert.True(Directory.Exists(renamed));
+
+            var conn = new Connection { Type = ConnectionType.Ssh, Name = "srv", Host = "10.0.0.1", Port = 22, Username = "root" };
+            var saved = store.Save(conn, renamed);
+            // Warm cache via FindById, then overwrite with same byte length and verify cache does not return stale host.
+            Assert.Equal("10.0.0.1", store.TryLoadById(conn.ConnectionId)?.Host);
+            conn.Host = "10.0.0.2";
+            store.SaveInPlace(conn, saved);
+            Assert.Equal("10.0.0.2", store.TryLoadById(conn.ConnectionId)?.Host);
+
+            var mfaDir = Path.Combine(root, "SshMfaProfiles");
+            Directory.CreateDirectory(mfaDir);
+            File.WriteAllText(Path.Combine(mfaDir, "broken.json"), "{ not valid json");
+            Assert.True(store.HasAnySshMfaProfiles());
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Agent_project_link_tolerates_non_object_mcp_servers_node()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "jrm-link-audit-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(root);
+            File.WriteAllText(Path.Combine(root, ".mcp.json"), """{"mcpServers": []}""");
+            Assert.Empty(AgentProjectLink.ListWrittenTargetPaths(root, AgentProjectLink.ApplicationMcpServerName));
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Zmodem_transfers_zero_byte_file_and_receiver_does_not_send_oo()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "jrm-zmodem-zero-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(root);
+            var srcFile = Path.Combine(root, "empty.txt");
+            var destDir = Path.Combine(root, "out");
+            File.WriteAllBytes(srcFile, []);
+
+            var senderToReceiver = new ZmodemByteQueue();
+            var receiverToSender = new ZmodemByteQueue();
+            var receiverWrites = new MemoryStream();
+
+            var sender = new ZmodemSession(
+                (bytes, _) => { senderToReceiver.Append(bytes); return Task.CompletedTask; },
+                ct => receiverToSender.ReadByteAsync(ct));
+            var receiver = new ZmodemSession(
+                (bytes, _) =>
+                {
+                    receiverWrites.Write(bytes, 0, bytes.Length);
+                    receiverToSender.Append(bytes);
+                    return Task.CompletedTask;
+                },
+                ct => senderToReceiver.ReadByteAsync(ct));
+
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            var receiveTask = receiver.ReceiveAsync(destDir, cts.Token);
+            var sendTask = sender.SendAsync([srcFile], cts.Token);
+
+            var received = await receiveTask;
+            var sent = await sendTask;
+
+            Assert.Single(sent.Files);
+            Assert.Single(received.Files);
+            Assert.Empty(File.ReadAllBytes(received.Files[0]));
+
+            var receiverRaw = Encoding.ASCII.GetString(receiverWrites.ToArray());
+            Assert.DoesNotContain("OO", receiverRaw, StringComparison.Ordinal);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Terminal_output_buffer_clears_stale_generation_dropped_bytes_on_drain()
+    {
+        var buffer = new TerminalSessionOutputBuffer();
+        var chunk = new byte[4 * 1024 * 1024];
+        for (var i = 0; i < 5; i++)
+            buffer.Append(chunk, generation: 1);
+        Assert.True(buffer.DroppedByteCount > 0);
+
+        var drained = buffer.Drain(generation: 2);
+        Assert.Empty(drained);
+        Assert.Equal(0, buffer.TakeDroppedByteCount());
+    }
+
+    [Fact]
+    public void FinalShell_importer_skips_empty_host_and_trims_host()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "jrm-fs-audit-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var src = Path.Combine(root, "src");
+            var dest = Path.Combine(root, "dest");
+            Directory.CreateDirectory(src);
+            File.WriteAllText(Path.Combine(src, "blank_connect_config.json"),
+                """{"conection_type":100,"host":"   ","port":22,"user_name":"root","name":"empty"}""");
+            File.WriteAllText(Path.Combine(src, "valid_connect_config.json"),
+                """{"conection_type":100,"host":"  10.0.0.5  ","port":22,"user_name":"root","name":"valid"}""");
+
+            var store = new ConnectionStore(dest);
+            var result = new FinalShellImporter(store).Import(src);
+
+            Assert.Equal(1, result.Imported);
+            Assert.Equal(1, result.Skipped);
+            var loaded = store.TryLoadByTreePath("valid");
+            Assert.NotNull(loaded);
+            Assert.Equal("10.0.0.5", loaded!.Host);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
 }

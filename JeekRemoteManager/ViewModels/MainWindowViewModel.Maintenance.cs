@@ -6,7 +6,6 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using Avalonia.Input.Platform;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -34,12 +33,20 @@ public partial class MainWindowViewModel
     // Cancelled when the user changes the periodic-check interval, so the loop
     // wakes from its long sleep and picks up the new cadence immediately.
     private CancellationTokenSource _updateIntervalChanged = new();
+    private readonly CancellationTokenSource _updateLoopShutdown = new();
 
     private void WakeUpdateLoop()
     {
         var previous = Interlocked.Exchange(ref _updateIntervalChanged, new CancellationTokenSource());
         try { previous.Cancel(); }
         finally { previous.Dispose(); }
+    }
+
+    private void StopBackgroundUpdateChecks()
+    {
+        try { _updateLoopShutdown.Cancel(); } catch (ObjectDisposedException) { }
+        var waker = Volatile.Read(ref _updateIntervalChanged);
+        try { waker.Cancel(); } catch (ObjectDisposedException) { }
     }
 
     // Guards against overlapping downloads when the periodic silent check and
@@ -71,12 +78,13 @@ public partial class MainWindowViewModel
         AutoUpdateService.CleanUp();
         try
         {
-            await Task.Delay(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+            var shutdownToken = _updateLoopShutdown.Token;
+            await Task.Delay(TimeSpan.FromSeconds(5), shutdownToken).ConfigureAwait(false);
 
             if (_settings.Settings.CheckUpdateOnStartup)
                 await CheckOnceSilentlyAsync().ConfigureAwait(false);
 
-            while (true)
+            while (!shutdownToken.IsCancellationRequested)
             {
                 var hours = _settings.Settings.UpdateCheckIntervalHours;
                 // With periodic checks off there is nothing to wake up for: turning them
@@ -86,7 +94,12 @@ public partial class MainWindowViewModel
                 var waker = Volatile.Read(ref _updateIntervalChanged);
                 try
                 {
-                    await Task.Delay(delay, waker.Token).ConfigureAwait(false);
+                    using var linked = CancellationTokenSource.CreateLinkedTokenSource(shutdownToken, waker.Token);
+                    await Task.Delay(delay, linked.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (shutdownToken.IsCancellationRequested)
+                {
+                    break;
                 }
                 catch (OperationCanceledException)
                 {
@@ -256,7 +269,11 @@ public partial class MainWindowViewModel
 
         FlushPendingAutoSave();
 
-        var defaultHint = @"C:\Library\Software\Net\RemoteControl\FinalShell\conn";
+        var defaultHint = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "finalshell", "conn");
+        if (!Directory.Exists(defaultHint))
+            defaultHint = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var picked = await PickFolderAsync(defaultHint, L("DialogPickFinalShellTitle"));
         if (string.IsNullOrEmpty(picked))
             return;
@@ -286,7 +303,7 @@ public partial class MainWindowViewModel
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
             "VanDyke", "Config", "Sessions");
         if (!Directory.Exists(defaultHint))
-            defaultHint = @"C:\Library\Software\Net\RemoteControl\SecureCRT\Data\settings\config\Sessions";
+            defaultHint = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
 
         var picked = await PickFolderAsync(defaultHint, L("DialogPickSecureCrtTitle"));
         if (string.IsNullOrEmpty(picked))

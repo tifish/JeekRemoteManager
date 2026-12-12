@@ -87,103 +87,113 @@ internal sealed class BackgroundPortForwards : IDisposable
         Task pending;
         Task prompted;
         RetiredResources retiredBeforeDial = default;
-        lock (_gate)
+        RetiredResources retiredOnStaleCheck = default;
+        try
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            var routeChanged = false;
-            if (resumeId is not null)
+            lock (_gate)
             {
-                if (!_entries.TryGetValue(resumeId, out var existing))
-                    throw new InvalidOperationException("The background forward no longer exists.");
-                entry = existing;
-                routeChanged = entry.Target.RouteIdentity != target.RouteIdentity;
-                var allowRouteUpdate = entry.State is "failed" or "awaiting_user"
-                    || (entry.Owner is null && entry.State == "closed");
-                if (!SameTarget(entry.Target, target) || (routeChanged && !allowRouteUpdate))
-                    throw new InvalidOperationException("The saved SSH route has changed.");
-                entry.StoppedByUser = false;
-            }
-            else
-            {
-                entry = _entries.Values.FirstOrDefault(e => e.Owner == owner && SameTarget(e.Target, target))
-                    ?? new Entry(owner, target);
-                if (entry.StoppedByUser)
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                var routeChanged = false;
+                if (resumeId is not null)
                 {
-                    Renew(entry);
-                    return Snapshot(entry);
+                    if (!_entries.TryGetValue(resumeId, out var existing))
+                        throw new InvalidOperationException("The background forward no longer exists.");
+                    entry = existing;
+                    retiredOnStaleCheck = RefreshLocked(entry);
+                    routeChanged = entry.Target.RouteIdentity != target.RouteIdentity;
+                    var allowRouteUpdate = entry.State is "failed" or "awaiting_user"
+                        || (entry.Owner is null && entry.State == "closed");
+                    if (!SameTarget(entry.Target, target) || (routeChanged && !allowRouteUpdate))
+                        throw new InvalidOperationException("The saved SSH route has changed.");
+                    entry.StoppedByUser = false;
                 }
-                routeChanged = entry.Target.RouteIdentity != target.RouteIdentity;
-                if (entry.State == "ready" && routeChanged)
-                    throw new InvalidOperationException("Saved SSH route changed; close this owner's old forward first.");
-                _entries[entry.Id] = entry;
-            }
-            entry.Target = target;
-            Renew(entry);
-            if (entry.Transport?.IsReady == true)
-                return Snapshot(entry);
-            // If the SSH route changed while failed/awaiting_user, cancel any in-flight dial
-            // on the stale route and immediately retry with the updated route.
-            if (routeChanged || entry.Dial is null || entry.Dial.IsCompleted)
-            {
-                retiredBeforeDial = RetireLocked(entry, "awaiting_user", "ssh_connecting");
-                entry.Cancellation = new CancellationTokenSource();
-                var token = entry.Cancellation.Token;
-                var promptSignal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                entry.Prompted = promptSignal;
-                entry.Dial = Task.Run(() =>
+                else
                 {
-                    ITransport? transport = null;
-                    string state = "failed", error = "ssh_connect_failed";
-                    try
+                    entry = _entries.Values.FirstOrDefault(e => e.Owner == owner && SameTarget(e.Target, target))
+                        ?? new Entry(owner, target);
+                    retiredOnStaleCheck = RefreshLocked(entry);
+                    if (entry.StoppedByUser)
                     {
-                        transport = dial(token, () =>
+                        Renew(entry);
+                        return Snapshot(entry);
+                    }
+                    routeChanged = entry.Target.RouteIdentity != target.RouteIdentity;
+                    if (entry.State == "ready" && routeChanged)
+                        throw new InvalidOperationException("Saved SSH route changed; close this owner's old forward first.");
+                    _entries[entry.Id] = entry;
+                }
+                entry.Target = target;
+                Renew(entry);
+                if (entry.Transport?.IsReady == true)
+                    return Snapshot(entry);
+                // If the SSH route changed while failed/awaiting_user, cancel any in-flight dial
+                // on the stale route and immediately retry with the updated route.
+                if (routeChanged || entry.Dial is null || entry.Dial.IsCompleted)
+                {
+                    retiredBeforeDial = RetireLocked(entry, "awaiting_user", "ssh_connecting");
+                    entry.Cancellation = new CancellationTokenSource();
+                    var token = entry.Cancellation.Token;
+                    var promptSignal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    entry.Prompted = promptSignal;
+                    entry.Dial = Task.Run(() =>
+                    {
+                        ITransport? transport = null;
+                        string state = "failed", error = "ssh_connect_failed";
+                        try
                         {
-                            lock (_gate)
+                            transport = dial(token, () =>
                             {
-                                if (entry.Cancellation?.Token != token || token.IsCancellationRequested)
-                                    return;
-                                entry.Error = "complete_authentication_in_jrm";
-                                promptSignal.TrySetResult();
-                            }
-                        });
-                        if (!transport.IsReady)
-                            throw new InvalidOperationException("Listener or SSH is not active.");
-                        state = "ready";
-                        error = "";
-                    }
-                    catch (UserRequiredException ex)
-                    {
-                        transport?.Dispose();
-                        transport = null;
-                        state = "awaiting_user";
-                        error = ex.Message; // Only fixed application reason codes reach this exception.
-                    }
-                    catch (Exception ex)
-                    {
-                        transport?.Dispose();
-                        transport = null;
-                        // Do not return server-controlled exception text or credentials.
-                        if (ex is LocalPortUnavailableException)
-                            error = "local_port_unavailable";
-                    }
-                    lock (_gate)
-                    {
-                        if (entry.Cancellation?.Token == token && !token.IsCancellationRequested && !_disposed)
-                        {
-                            entry.State = state;
-                            entry.Error = error;
-                            entry.Transport = transport;
-                            entry.LocalPort = transport?.LocalPort ?? 0;
-                            transport = null;
+                                lock (_gate)
+                                {
+                                    if (entry.Cancellation?.Token != token || token.IsCancellationRequested)
+                                        return;
+                                    entry.Error = "complete_authentication_in_jrm";
+                                    promptSignal.TrySetResult();
+                                }
+                            });
+                            if (!transport.IsReady)
+                                throw new InvalidOperationException("Listener or SSH is not active.");
+                            state = "ready";
+                            error = "";
                         }
-                    }
-                    transport?.Dispose(); // A late connect cannot resurrect a closed/expired lease.
-                });
+                        catch (UserRequiredException ex)
+                        {
+                            transport?.Dispose();
+                            transport = null;
+                            state = "awaiting_user";
+                            error = ex.Message; // Only fixed application reason codes reach this exception.
+                        }
+                        catch (Exception ex)
+                        {
+                            transport?.Dispose();
+                            transport = null;
+                            // Do not return server-controlled exception text or credentials.
+                            if (ex is LocalPortUnavailableException)
+                                error = "local_port_unavailable";
+                        }
+                        lock (_gate)
+                        {
+                            if (entry.Cancellation?.Token == token && !token.IsCancellationRequested && !_disposed)
+                            {
+                                entry.State = state;
+                                entry.Error = error;
+                                entry.Transport = transport;
+                                entry.LocalPort = transport?.LocalPort ?? 0;
+                                transport = null;
+                            }
+                        }
+                        transport?.Dispose(); // A late connect cannot resurrect a closed/expired lease.
+                    });
+                }
+                pending = entry.Dial;
+                prompted = entry.Prompted!.Task;
             }
-            pending = entry.Dial;
-            prompted = entry.Prompted!.Task;
         }
-        retiredBeforeDial.Dispose();
+        finally
+        {
+            retiredOnStaleCheck.Dispose();
+            retiredBeforeDial.Dispose();
+        }
         // Like session_open: a GUI challenge/slow dial must not hold an MCP call indefinitely.
         using (var waitTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
         {

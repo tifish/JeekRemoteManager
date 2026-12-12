@@ -135,15 +135,19 @@ public static class DebugInstanceContext
                 var branch = reference.StartsWith("refs/heads/", StringComparison.Ordinal)
                     ? reference["refs/heads/".Length..]
                     : reference;
+                var commonDir = gitDir;
                 var refPath = Path.Combine(gitDir, reference.Replace('/', Path.DirectorySeparatorChar));
                 var commonDirPath = Path.Combine(gitDir, "commondir");
-                if (!File.Exists(refPath) && File.Exists(commonDirPath))
+                if (File.Exists(commonDirPath))
                 {
                     var common = File.ReadAllText(commonDirPath).Trim();
-                    var commonDir = Path.GetFullPath(Path.Combine(gitDir, common));
-                    refPath = Path.Combine(commonDir, reference.Replace('/', Path.DirectorySeparatorChar));
+                    commonDir = Path.GetFullPath(Path.Combine(gitDir, common));
+                    if (!File.Exists(refPath))
+                        refPath = Path.Combine(commonDir, reference.Replace('/', Path.DirectorySeparatorChar));
                 }
-                var commit = File.Exists(refPath) ? File.ReadAllText(refPath).Trim() : "unknown";
+                var commit = File.Exists(refPath)
+                    ? File.ReadAllText(refPath).Trim()
+                    : ReadPackedRef(Path.Combine(commonDir, "packed-refs"), reference) ?? "unknown";
                 return (branch, ShortCommit(commit), worktree);
             }
 
@@ -153,6 +157,24 @@ public static class DebugInstanceContext
         {
             return ("unknown", "unknown", Path.GetFileName(root.TrimEnd(Path.DirectorySeparatorChar)));
         }
+    }
+
+    private static string? ReadPackedRef(string packedRefsPath, string reference)
+    {
+        if (!File.Exists(packedRefsPath))
+            return null;
+
+        foreach (var rawLine in File.ReadLines(packedRefsPath))
+        {
+            var line = rawLine.Trim();
+            if (line.Length == 0 || line[0] is '#' or '^')
+                continue;
+            var sep = line.IndexOf(' ');
+            if (sep > 0 && string.Equals(line[(sep + 1)..].Trim(), reference, StringComparison.Ordinal))
+                return line[..sep];
+        }
+
+        return null;
     }
 
     private static string ShortCommit(string value) => value.Length >= 7 ? value[..7] : value;

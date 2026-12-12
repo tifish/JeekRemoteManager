@@ -465,6 +465,9 @@ public static class LoginCommandSequence
                 ValidateKeyDirective(line, index + 1, messages);
             else if (StartsWithDirective(line, MenuPageKeyDirective))
                 ValidateNamedKeyDirective(line, MenuPageKeyDirective, index + 1, messages);
+            else if (StartsWithDirective(line, MenuSelectDirective)
+                     && string.IsNullOrWhiteSpace(TryGetMenuSelectKeyword(line)))
+                messages.Add($"Line {index + 1}: #select requires a menu item name or keyword.");
         }
 
         if (reuseEnterLines.Count != reuseLeaveLines.Count)

@@ -190,7 +190,7 @@ public partial class App : Application
             // is just a hint. We call it "unlock" when connection files or MFA
             // profiles already exist, "setup" otherwise.
             var firstRun = store.AllConnectionFiles().Count == 0
-                && store.SshMfaProfiles.List().Count == 0;
+                && !store.HasAnySshMfaProfiles();
             var (title, prompt) = firstRun
                 ? (Localizer.Get("MasterSetupTitle"), Localizer.Get("MasterSetupPrompt"))
                 : (Localizer.Get("MasterUnlockTitle"), Localizer.Get("MasterUnlockPrompt"));

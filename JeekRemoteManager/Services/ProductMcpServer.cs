@@ -511,10 +511,14 @@ internal static partial class ProductMcpServer
 
         if (!File.Exists(filePath))
         {
-            // Fall back to a name match so 'bwg' works when it is unambiguous.
+            // Only fall back to a bare-name match when the caller did not name a folder;
+            // an explicit path like "staging/db" must never silently resolve to "prod/db".
+            if (treePath.Contains('/'))
+                throw new InvalidOperationException($"No connection at '{treePath}'. Use connection_list to see the tree.");
+
             var matches = store.AllConnectionFiles()
                 .Where(f => string.Equals(
-                    Path.GetFileNameWithoutExtension(f), Path.GetFileName(treePath), StringComparison.OrdinalIgnoreCase))
+                    Path.GetFileNameWithoutExtension(f), treePath, StringComparison.OrdinalIgnoreCase))
                 .ToList();
             if (matches.Count == 0)
                 throw new InvalidOperationException($"No connection at '{treePath}'. Use connection_list to see the tree.");
@@ -1125,7 +1129,9 @@ internal static partial class ProductMcpServer
     /// Installs a local public key into the session's remote account. Idempotent: an
     /// already-present key is reported, not duplicated.
     /// </summary>
-    private static async Task<JsonObject> PublicKeyInstallAsync(JsonObject args)
+    private static async Task<JsonObject> PublicKeyInstallAsync(
+        JsonObject args,
+        CancellationToken cancellationToken)
     {
         var keyPath = args["public_key_path"]?.GetValue<string>();
         var keyText = args["public_key"]?.GetValue<string>();
@@ -1135,11 +1141,11 @@ internal static partial class ProductMcpServer
                 return ToolText("Pass either 'public_key' or 'public_key_path'.", isError: true);
             if (!File.Exists(keyPath))
                 return ToolText($"No public key file at '{keyPath}'.", isError: true);
-            keyText = await File.ReadAllTextAsync(keyPath).ConfigureAwait(false);
+            keyText = await File.ReadAllTextAsync(keyPath, cancellationToken).ConfigureAwait(false);
         }
 
         var view = await ResolveSessionViewAsync(args).ConfigureAwait(false);
-        var result = await view.InstallPublicKeyAsync(keyText).ConfigureAwait(false);
+        var result = await view.InstallPublicKeyAsync(keyText, cancellationToken).ConfigureAwait(false);
         return ToolText(new JsonObject
         {
             ["status"] = result.AlreadyPresent ? "already_present" : "installed",

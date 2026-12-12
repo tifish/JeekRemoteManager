@@ -125,7 +125,8 @@ public sealed class TerminalSessionLog : IDisposable
             }
             catch
             {
-                // Disk full or the file went away; keep the session running.
+                // Disk full or the file went away; keep the session running and stop retrying.
+                _writeFailed = true;
             }
         }
     }
@@ -173,8 +174,11 @@ public sealed class AnsiTextStripper
         Charset,
     }
 
+    private const int MaxStringSequenceLength = 64 * 1024;
+
     private State _state;
     private bool _pendingCr;
+    private int _stringLength;
 
     public string Strip(string input)
     {
@@ -204,6 +208,7 @@ public sealed class AnsiTextStripper
                             break;
                         case '\u009d' or '\u0090' or '\u0098' or '\u009e' or '\u009f':
                             _state = State.String;
+                            _stringLength = 0;
                             break;
                         case '\r':
                             _pendingCr = true;
@@ -220,6 +225,11 @@ public sealed class AnsiTextStripper
                     break;
 
                 case State.Escape:
+                    if (ch == '\u001b')
+                    {
+                        _state = State.Escape;
+                        break;
+                    }
                     _state = ch switch
                     {
                         '[' => State.Csi,
@@ -229,19 +239,37 @@ public sealed class AnsiTextStripper
                         '(' or ')' or '*' or '+' or '-' or '.' or '/' or '#' or '%' => State.Charset,
                         _ => State.Text,
                     };
+                    if (_state == State.String)
+                        _stringLength = 0;
                     break;
 
                 case State.Csi:
+                    // ECMA-48: ESC aborts the current CSI and begins a new escape; CAN/SUB abort to text.
+                    if (ch == '\u001b')
+                        _state = State.Escape;
+                    else if (ch is '\u0018' or '\u001a')
+                        _state = State.Text;
                     // Parameters and intermediates run until a final byte in 0x40-0x7E.
-                    if (ch is >= '@' and <= '~')
+                    else if (ch is >= '@' and <= '~')
                         _state = State.Text;
                     break;
 
                 case State.String:
                     if (ch == '\u0007' || ch == '\u009c')
+                    {
                         _state = State.Text;
+                        _stringLength = 0;
+                    }
                     else if (ch == '\u001b')
+                    {
                         _state = State.StringEscape;
+                    }
+                    else if (++_stringLength >= MaxStringSequenceLength)
+                    {
+                        // Guard against stray unterminated C1/OSC introducers silencing the rest of the log.
+                        _state = State.Text;
+                        _stringLength = 0;
+                    }
                     break;
 
                 case State.StringEscape:
@@ -251,6 +279,8 @@ public sealed class AnsiTextStripper
                         '\u001b' => State.StringEscape,
                         _ => State.String,
                     };
+                    if (_state == State.Text)
+                        _stringLength = 0;
                     break;
 
                 case State.Charset:

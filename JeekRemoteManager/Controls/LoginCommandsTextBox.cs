@@ -89,6 +89,7 @@ public sealed class LoginCommandsTextBox : TextBox
                 supportsRecycling: false),
         };
         _completionList.PointerReleased += OnCompletionPointerReleased;
+        _completionList.LostFocus += OnCompletionListLostFocus;
 
         _completionBorder = CreatePopupBorder(_completionList);
         _completionPopup = new Popup
@@ -236,6 +237,18 @@ public sealed class LoginCommandsTextBox : TextBox
     {
         if (_completionList?.IsKeyboardFocusWithin != true)
             CloseCompletion();
+    }
+
+    private void OnCompletionListLostFocus(object? sender, RoutedEventArgs e)
+    {
+        if (!IsKeyboardFocusWithin && _completionList?.IsKeyboardFocusWithin != true)
+            CloseCompletion();
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        CloseCompletion();
+        base.OnDetachedFromVisualTree(e);
     }
 
     private static bool IsCaretNavigationKey(Key key) =>
@@ -391,6 +404,11 @@ public sealed class LoginCommandsTextBox : TextBox
 
     private void OnCompletionPointerReleased(object? sender, PointerReleasedEventArgs e)
     {
+        if (e.InitialPressMouseButton != MouseButton.Left)
+            return;
+        if (e.Source is not Visual source || source.FindAncestorOfType<ListBoxItem>(includeSelf: true) is null)
+            return;
+
         if (_completionList?.SelectedItem is not null)
         {
             AcceptDirectiveCompletion();

@@ -323,7 +323,7 @@ public static class AgentProjectLink
             if (target.Format == AgentMcpConfigCatalog.ConfigFormat.Json)
             {
                 var root = ParseJsonObject(path);
-                if (root?[target.JsonRootKey!]?[serverName] is null)
+                if (root?[target.JsonRootKey!] is not JsonObject servers || servers[serverName] is null)
                     return false;
             }
             else if (!ReadTextOrEmpty(path).Contains(
@@ -650,7 +650,7 @@ public static class AgentProjectLink
         if (target.Format == AgentMcpConfigCatalog.ConfigFormat.Json)
         {
             var root = ParseJsonObject(path);
-            return root?[target.JsonRootKey!]?[serverName] is not null;
+            return root?[target.JsonRootKey!] is JsonObject servers && servers[serverName] is not null;
         }
 
         return ReadTextOrEmpty(path).Contains(

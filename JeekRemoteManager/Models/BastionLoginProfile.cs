@@ -19,7 +19,7 @@ public sealed class BastionLoginProfile
     /// Commands expanded by #template 1 through #template 4. The array index is
     /// zero-based only in JSON/C#; users always see stable one-based ids.
     /// </summary>
-    public string[] Segments { get; set; } = new string[SegmentCount];
+    public string[] Segments { get; set; } = ["", "", "", ""];
 
     public string GetSegment(int oneBasedId) =>
         Segments is not null
@@ -30,13 +30,16 @@ public sealed class BastionLoginProfile
 
     public void NormalizeSegments()
     {
-        Segments ??= [];
-        if (Segments.Length == SegmentCount)
-            return;
+        if (Segments is null || Segments.Length != SegmentCount)
+        {
+            var normalized = new string[SegmentCount];
+            if (Segments is not null)
+                Array.Copy(Segments, normalized, Math.Min(Segments.Length, normalized.Length));
+            Segments = normalized;
+        }
 
-        var normalized = new string[SegmentCount];
-        Array.Copy(Segments, normalized, Math.Min(Segments.Length, normalized.Length));
-        Segments = normalized;
+        for (var i = 0; i < Segments.Length; i++)
+            Segments[i] ??= "";
     }
 }
 

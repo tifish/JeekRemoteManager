@@ -1,5 +1,3 @@
-using System.Text.RegularExpressions;
-
 namespace JeekRemoteManager.Services;
 
 /// <summary>Where a reused channel has to pick up the login workflow.</summary>
@@ -33,10 +31,6 @@ public enum BastionLandingKind
 /// </summary>
 public static class BastionLanding
 {
-    private static readonly Regex ShellPromptLine = new(
-        @"(\S+@\S+[: ].*)?[$#%>]\s*$",
-        RegexOptions.Compiled);
-
     private static readonly string[] AuthPromptKeywords =
     [
         "二次验证",
@@ -46,12 +40,10 @@ public static class BastionLanding
         "one-time",
         "one time",
         "onetime",
-        "otp",
         "passcode",
         "authenticator",
         "two-factor",
         "two factor",
-        "2fa",
         "动态口令",
         "動態口令",
         "动态码",
@@ -70,6 +62,14 @@ public static class BastionLanding
         "密碼:",
     ];
 
+    // Short acronyms that easily appear inside hostnames/paths (e.g. "footpath", "root@2fa-host:~#")
+    // require word boundaries rather than bare substring matching.
+    private static readonly string[] AuthPromptWordKeywords =
+    [
+        "otp",
+        "2fa",
+    ];
+
     public static BastionLandingKind Classify(string output)
     {
         if (string.IsNullOrWhiteSpace(output))
@@ -85,7 +85,7 @@ public static class BastionLanding
             return BastionLandingKind.AuthPrompt;
         if (LoginMenuSelection.ParseEntriesFromClean(clean).Count > 0)
             return BastionLandingKind.Menu;
-        if (ShellPromptLine.IsMatch(lastLine))
+        if (IsShellPromptLine(lastLine))
             return BastionLandingKind.Shell;
         return BastionLandingKind.Unknown;
     }
@@ -149,13 +149,43 @@ public static class BastionLanding
     /// <summary>
     /// Only the last line is examined: a credential prompt is what the screen is
     /// waiting on, while the same words scrolling by in a shell mean nothing.
+    /// Shell prompts ending in $, #, %, or &gt; (e.g. "root@2fa-gateway:~#") are never
+    /// auth prompts even when the hostname or cwd contains an auth keyword.
     /// </summary>
     private static bool LooksLikeAuthPrompt(string lastLine)
     {
+        if (lastLine.Length == 0 || IsShellPromptLine(lastLine))
+            return false;
+
         foreach (var keyword in AuthPromptKeywords)
         {
             if (lastLine.Contains(keyword, StringComparison.OrdinalIgnoreCase))
                 return true;
+        }
+
+        foreach (var word in AuthPromptWordKeywords)
+        {
+            if (ContainsWholeWord(lastLine, word))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static bool IsShellPromptLine(string lastLine) =>
+        lastLine.Length > 0 && lastLine[^1] is '$' or '#' or '%' or '>';
+
+    private static bool ContainsWholeWord(string text, string word)
+    {
+        var index = 0;
+        while ((index = text.IndexOf(word, index, StringComparison.OrdinalIgnoreCase)) >= 0)
+        {
+            var beforeOk = index == 0 || !char.IsLetterOrDigit(text[index - 1]);
+            var afterIndex = index + word.Length;
+            var afterOk = afterIndex == text.Length || !char.IsLetterOrDigit(text[afterIndex]);
+            if (beforeOk && afterOk)
+                return true;
+            index += word.Length;
         }
 
         return false;

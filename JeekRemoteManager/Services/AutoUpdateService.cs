@@ -48,6 +48,12 @@ public static class AutoUpdateService
         manifestFileName: ManifestFileName,
         packageFileName: PackageFileName);
 
+    public static int LocalCommitCount { get; } = UpdateVersion.ReadEntryAssemblyMajor();
+    public static int RemoteCommitCount { get; private set; }
+    public static string FailureReason { get; private set; } = "";
+    private static DateTimeOffset? BuildTime { get; } = UpdateVersion.ReadBuildTime(Assembly.GetEntryAssembly());
+    public static string? BuildTimeText { get; } = UpdateVersion.FormatBuildTime(BuildTime);
+
     private static readonly AppUpdateClient Client = new(new UpdateOptions
     {
         Sources = DefaultSources,
@@ -60,19 +66,6 @@ public static class AutoUpdateService
     private static UpdateCheckResult? _lastCheck;
     private static string? _stagedExePath;
     private static int _stagedVersion;
-
-    public static string DownloadUrl { get; private set; } = DefaultSources[0].PackageUrl;
-    public static IReadOnlyList<string> DownloadUrls { get; } = DefaultSources.Select(s => s.PackageUrl).ToArray();
-    public static int LocalCommitCount { get; } = UpdateVersion.ReadEntryAssemblyMajor();
-    public static int RemoteCommitCount { get; private set; }
-    public static string FailureReason { get; private set; } = "";
-    public static DateTimeOffset? BuildTime { get; } = UpdateVersion.ReadBuildTime(Assembly.GetEntryAssembly());
-    public static string? BuildTimeText { get; } = UpdateVersion.FormatBuildTime(BuildTime);
-    public static string DisplayVersion { get; } = UpdateVersion.FormatVersionDisplay(LocalCommitCount, BuildTime);
-    public static bool IsDevBuild => UpdateVersion.IsDevVersion(LocalCommitCount);
-    public static string PackageDir => _stagedExePath is not null ? Path.GetDirectoryName(_stagedExePath)! : UpdateRoot;
-
-    public static IReadOnlyList<string> GetDefaultDownloadUrls() => DownloadUrls;
 
     public static int GetLocalCommitCount() => LocalCommitCount;
 
@@ -108,7 +101,6 @@ public static class AutoUpdateService
             }
 
             RemoteCommitCount = result.Manifest.Version;
-            DownloadUrl = result.ManifestSource.PackageUrl;
             return UpdateCheckOutcome.Available;
         }
         catch (Exception ex)
@@ -143,8 +135,7 @@ public static class AutoUpdateService
                 check = check with { Sources = customSources };
             }
 
-            var (stagedExe, winner) = await Client.DownloadAndStageAsync(check, progress, cancellationToken).ConfigureAwait(false);
-            DownloadUrl = winner.PackageUrl;
+            var (stagedExe, _) = await Client.DownloadAndStageAsync(check, progress, cancellationToken).ConfigureAwait(false);
             _stagedExePath = stagedExe;
             _stagedVersion = check.Manifest.Version;
             return stagedExe;

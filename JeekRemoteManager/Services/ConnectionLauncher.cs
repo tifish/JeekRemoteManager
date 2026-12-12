@@ -33,14 +33,21 @@ public class ConnectionLauncher
     private static void LaunchRdp(Connection connection)
     {
         var rdpPath = WriteRdpFile(connection);
-
-        var psi = new ProcessStartInfo("mstsc.exe")
+        try
         {
-            UseShellExecute = true,
-        };
-        psi.ArgumentList.Add(rdpPath);
+            var psi = new ProcessStartInfo("mstsc.exe")
+            {
+                UseShellExecute = true,
+            };
+            psi.ArgumentList.Add(rdpPath);
 
-        using var _ = Process.Start(psi);
+            using var _ = Process.Start(psi);
+        }
+        catch
+        {
+            TryDeleteRdpTempFile(rdpPath);
+            throw;
+        }
 
         // mstsc reads the file at startup; remove it shortly after so the
         // (DPAPI-encrypted) password does not linger on disk.
@@ -50,6 +57,8 @@ public class ConnectionLauncher
     private static string WriteRdpFile(Connection connection)
     {
         var host = SanitizeRdpValue(connection.Host);
+        if (host.Length == 0)
+            throw new InvalidOperationException("Host is empty.");
         if (host.Contains(':') && !host.StartsWith('[') && !host.EndsWith(']'))
             host = $"[{host}]";
         var port = connection.Port > 0 ? connection.Port : 3389;
@@ -110,6 +119,22 @@ public class ConnectionLauncher
                 .Replace("\n", "", StringComparison.Ordinal)
                 .Trim();
 
+    private static void TryDeleteRdpTempFile(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+                File.Delete(path);
+            var dir = Path.GetDirectoryName(path);
+            if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir))
+                Directory.Delete(dir, recursive: true);
+        }
+        catch
+        {
+            // Best-effort cleanup; ignore failures.
+        }
+    }
+
     private static void ScheduleDelete(string path, TimeSpan delay)
     {
         _ = Task.Run(async () =>
@@ -117,16 +142,13 @@ public class ConnectionLauncher
             try
             {
                 await Task.Delay(delay).ConfigureAwait(false);
-                if (File.Exists(path))
-                    File.Delete(path);
-                var dir = Path.GetDirectoryName(path);
-                if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir))
-                    Directory.Delete(dir, recursive: true);
             }
             catch
             {
-                // Best-effort cleanup; ignore failures.
+                // Ignore delay cancellation; still try to remove the temp file.
             }
+
+            TryDeleteRdpTempFile(path);
         });
     }
 

@@ -6,7 +6,6 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using Avalonia.Input.Platform;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -746,7 +745,7 @@ public partial class MainWindowViewModel
             || _scriptContext?.Node is not { IsConnection: true, Connection: not null } node)
             return;
 
-        if (ScriptPanel.IsRunning)
+        if (ScriptPanel.IsRunning || _scriptContext.Terminal is { IsScriptRunning: true })
         {
             StatusMessage = L("StatusScriptStillRunning");
             return;

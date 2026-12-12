@@ -4,7 +4,7 @@
 
 ## 形态
 
-一个"脚本套件"是一个目录：`params.conf` 声明参数，若干 `.sh` 文件是脚本。参数有名字、类型（string / secret / bool / enum）、默认值、枚举选项。连接可以为套件保存**参数绑定**（`ConnectionScriptBinding`），secret 类型的值用和连接密码一样的 `jrm1` 信封保护。
+一个"脚本套件"是一个目录：`params.conf` 声明参数，若干 `.sh` 文件是脚本。参数有名字、类型（string / number / secret / bool / enum）、默认值、枚举选项。连接可以为套件保存**参数绑定**（`ConnectionScriptBinding`），secret 类型的值用和连接密码一样的 `jrm1` 信封保护。
 
 有两个根：应用内置的套件和用户自己的套件。
 

@@ -83,6 +83,8 @@ public sealed partial class FileTransferItem : ObservableObject
     internal bool OpenWhenDone;
     /// <summary>After a download completes, watch the local file and auto-upload saves.</summary>
     internal bool WatchForEdits;
+    private readonly object _cancellationGate = new();
+    private bool _cancellationDisposed;
     internal readonly CancellationTokenSource Cancellation = new();
 
     [ObservableProperty]
@@ -96,7 +98,27 @@ public sealed partial class FileTransferItem : ObservableObject
     private bool _isFinished;
 
     [RelayCommand]
-    private void Cancel() => Cancellation.Cancel();
+    private void Cancel() => CancelSafely();
+
+    internal void CancelSafely()
+    {
+        lock (_cancellationGate)
+        {
+            if (!_cancellationDisposed)
+                Cancellation.Cancel();
+        }
+    }
+
+    internal void DisposeCancellation()
+    {
+        lock (_cancellationGate)
+        {
+            if (_cancellationDisposed)
+                return;
+            _cancellationDisposed = true;
+            Cancellation.Dispose();
+        }
+    }
 }
 
 /// <summary>
@@ -163,7 +185,7 @@ public partial class FileBrowserViewModel : ViewModelBase, IDisposable
     /// stays obvious the panel does not follow jumps made inside the terminal.</summary>
     public string ConnectionLabel { get; }
 
-    public ObservableCollection<RemoteFileEntry> Items { get; } = new();
+    public BulkObservableCollection<RemoteFileEntry> Items { get; } = new();
     public ObservableCollection<FileTransferItem> Transfers { get; } = new();
 
     [ObservableProperty]
@@ -417,9 +439,7 @@ public partial class FileBrowserViewModel : ViewModelBase, IDisposable
         // Don't clobber a path the user is in the middle of typing.
         var pathBoxUntouched = PathInput == CurrentPath;
 
-        Items.Clear();
-        foreach (var entry in entries)
-            Items.Add(entry);
+        Items.ReplaceAll(entries);
 
         CurrentPath = path;
         if (pathBoxUntouched)
@@ -1127,6 +1147,7 @@ public partial class FileBrowserViewModel : ViewModelBase, IDisposable
         }
         finally
         {
+            item.DisposeCancellation();
             _transferPump.Release();
             ScheduleHiddenSessionRelease();
         }
@@ -1490,7 +1511,7 @@ public partial class FileBrowserViewModel : ViewModelBase, IDisposable
         CancelHiddenSessionRelease();
 
         foreach (var transfer in Transfers)
-            transfer.Cancellation.Cancel();
+            transfer.CancelSafely();
 
         foreach (var session in _editSessions.Values)
             session.Dispose();

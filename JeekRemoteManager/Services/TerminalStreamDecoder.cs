@@ -16,8 +16,6 @@ public sealed class TerminalStreamDecoder(Encoding? encoding = null)
     private readonly Decoder _decoder = (encoding ?? TerminalEncoding.Utf8).GetDecoder();
     private char[] _charBuffer = new char[1024];
 
-    public Encoding Encoding => _encoding;
-
     /// <summary>Decodes the next chunk. Incomplete trailing multi-byte sequences are held until more bytes arrive.</summary>
     public string Decode(ReadOnlySpan<byte> data)
     {
@@ -29,16 +27,6 @@ public sealed class TerminalStreamDecoder(Encoding? encoding = null)
         // carried inside _decoder from the previous packet (e.g. 3-byte GB18030 tails).
         EnsureCharBuffer(_encoding.GetMaxCharCount(data.Length + 4) + 4);
         var written = _decoder.GetChars(data, _charBuffer, flush: false);
-        return written == 0 ? string.Empty : new string(_charBuffer, 0, written);
-    }
-
-    /// <summary>Flushes any held incomplete sequence (emits replacement chars for invalid tails).</summary>
-    public string Flush()
-    {
-        ReadOnlySpan<byte> empty = [];
-        EnsureCharBuffer(8);
-        var written = _decoder.GetChars(empty, _charBuffer, flush: true);
-        _decoder.Reset();
         return written == 0 ? string.Empty : new string(_charBuffer, 0, written);
     }
 

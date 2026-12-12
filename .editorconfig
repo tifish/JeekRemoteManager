@@ -24,6 +24,11 @@ end_of_line = crlf
 charset = gbk
 end_of_line = crlf
 
+[install.cmd]
+# install.cmd 内嵌 UTF-8 编码的 PowerShell 载荷（CI 强制校验 UTF-8 无 BOM + ASCII 头部）。
+charset = utf-8
+end_of_line = crlf
+
 [*.tab]
 # tab 文件不能去除行尾空白符，tab 分隔符需要保留。
 trim_trailing_whitespace = false

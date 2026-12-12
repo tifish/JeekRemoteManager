@@ -116,6 +116,11 @@ class McpClient {
   }
 
   close(): void {
+    try {
+      this.child.stdin?.end();
+    } catch {
+      // Ignore stdin shutdown errors.
+    }
     this.reader.close();
     this.child.kill();
   }
@@ -218,16 +223,23 @@ export default function (pi: ExtensionAPI) {
   // adapter process until session_start, as required for long-lived extension resources.
   let client: McpClient | undefined;
   let connecting: Promise<McpClient | undefined> | undefined;
+  let shutdownGeneration = 0;
   pi.on("session_start", async (_event, ctx) => {
     if (client) return;
     if (connecting) {
       await connecting;
       return;
     }
+    const startGeneration = shutdownGeneration;
     const promise = connectAndRegister(pi, ctx.cwd);
     connecting = promise;
     try {
-      client = await promise;
+      const resolved = await promise;
+      if (startGeneration !== shutdownGeneration) {
+        resolved?.close();
+        return;
+      }
+      client = resolved;
     } catch (error) {
       if (ctx.hasUI) {
         ctx.ui.notify(
@@ -241,6 +253,7 @@ export default function (pi: ExtensionAPI) {
     }
   });
   pi.on("session_shutdown", () => {
+    shutdownGeneration++;
     connecting = undefined;
     client?.close();
     client = undefined;

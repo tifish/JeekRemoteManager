@@ -71,8 +71,6 @@ public sealed class TerminalInputEncoder(Encoding target)
     private readonly Encoder _target = target.GetEncoder();
     private char[] _chars = new char[256];
 
-    public Encoding Target => target;
-
     public byte[] Encode(ReadOnlySpan<byte> utf8)
     {
         if (TerminalEncoding.IsUtf8(target))

@@ -18,6 +18,7 @@ using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Jeek.Avalonia.Localization;
 using JeekRemoteManager.Models;
 using JeekRemoteManager.Services;
 using JeekRemoteManager.ViewModels;
@@ -191,6 +192,16 @@ public partial class TerminalView
             FeedBytes(data);
     }
 
+    private readonly object _zmodemCancellationGate = new();
+
+    private void CancelActiveZmodemSafely()
+    {
+        lock (_zmodemCancellationGate)
+        {
+            try { _activeZmodemCancellation?.Cancel(); } catch (ObjectDisposedException) { /* already torn down */ }
+        }
+    }
+
     private void StartZmodemTransfer(ZmodemDetection detection)
     {
         var queue = new ZmodemByteQueue();
@@ -203,7 +214,8 @@ public partial class TerminalView
         var cancellation = new CancellationTokenSource();
         _activeZmodemQueue = queue;
         _activeZmodemTrace = trace;
-        _activeZmodemCancellation = cancellation;
+        lock (_zmodemCancellationGate)
+            _activeZmodemCancellation = cancellation;
         _suppressUserInput = true;
 
         _ = Task.Run(() => RunZmodemTransferAsync(detection.Direction, queue, trace, cancellation));
@@ -302,15 +314,18 @@ public partial class TerminalView
                 _activeZmodemQueue = null;
             if (ReferenceEquals(_activeZmodemTrace, trace))
                 _activeZmodemTrace = null;
-            if (ReferenceEquals(_activeZmodemCancellation, cancellation))
-                _activeZmodemCancellation = null;
 
             queue.Complete();
             var leftover = queue.DrainAvailable();
             trace?.WriteBytes("RX leftover", leftover);
             if (!_disposed)
                 FeedBytes(leftover);
-            cancellation.Dispose();
+            lock (_zmodemCancellationGate)
+            {
+                if (ReferenceEquals(_activeZmodemCancellation, cancellation))
+                    _activeZmodemCancellation = null;
+                cancellation.Dispose();
+            }
             trace?.Dispose();
             _suppressUserInput = Volatile.Read(ref _activePayloadMonitor) is not null;
             // Safety net: every exit path above should have completed this already.
@@ -345,7 +360,7 @@ public partial class TerminalView
 
                 var folders = await topLevel.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
                 {
-                    Title = "Select ZMODEM download folder",
+                    Title = Localizer.Get("DialogPickZmodemDownloadFolder"),
                     AllowMultiple = false,
                 });
                 tcs.TrySetResult(folders.Count > 0 ? folders[0].TryGetLocalPath() : null);
@@ -374,7 +389,7 @@ public partial class TerminalView
 
                 var files = await topLevel.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
                 {
-                    Title = "Select ZMODEM upload files",
+                    Title = Localizer.Get("DialogPickZmodemUploadFiles"),
                     AllowMultiple = true,
                 });
                 tcs.TrySetResult(files

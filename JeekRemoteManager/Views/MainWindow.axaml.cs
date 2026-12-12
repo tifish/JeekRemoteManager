@@ -559,11 +559,7 @@ public partial class MainWindow : Window
     {
         var vm = DataContext as MainWindowViewModel;
         if (ReferenceEquals(_wiredViewModel, vm))
-        {
-            if (vm is not null && vm.Clipboard is null)
-                vm.Clipboard = Clipboard;
             return;
-        }
 
         if (_wiredViewModel is not null)
             _wiredViewModel.PropertyChanged -= OnViewModelPropertyChanged;
@@ -572,7 +568,6 @@ public partial class MainWindow : Window
         if (vm is null)
             return;
 
-        vm.Clipboard = Clipboard;
         vm.ConfirmAsync = ConfirmAsync;
         vm.PickKeyFileAsync = PickKeyFileAsync;
         vm.PickSettingsAsync = PickSettingsAsync;
@@ -1013,10 +1008,16 @@ public partial class MainWindow : Window
         NoteUserActivity();
     }
 
+    private long _lastPasswordActivityTickMs;
+
     private void NoteUserActivity()
     {
         if (DataContext is MainWindowViewModel { ShowPassword: true })
-            RestartShowPasswordIdleTimer();
+        {
+            _lastPasswordActivityTickMs = Environment.TickCount64;
+            if (_showPasswordIdleTimer is null || !_showPasswordIdleTimer.IsEnabled)
+                RestartShowPasswordIdleTimer();
+        }
     }
 
     private void UpdateShowPasswordIdleTimer()
@@ -1029,11 +1030,13 @@ public partial class MainWindow : Window
 
     private void RestartShowPasswordIdleTimer()
     {
+        _lastPasswordActivityTickMs = Environment.TickCount64;
         if (_showPasswordIdleTimer is null)
         {
             _showPasswordIdleTimer = new DispatcherTimer { Interval = ShowPasswordIdleTimeout };
             _showPasswordIdleTimer.Tick += OnShowPasswordIdleElapsed;
         }
+        _showPasswordIdleTimer.Interval = ShowPasswordIdleTimeout;
         _showPasswordIdleTimer.Stop();
         _showPasswordIdleTimer.Start();
     }
@@ -1042,6 +1045,14 @@ public partial class MainWindow : Window
 
     private void OnShowPasswordIdleElapsed(object? sender, System.EventArgs e)
     {
+        var elapsedMs = Environment.TickCount64 - _lastPasswordActivityTickMs;
+        var remainingMs = (long)ShowPasswordIdleTimeout.TotalMilliseconds - elapsedMs;
+        if (remainingMs > 250 && DataContext is MainWindowViewModel { ShowPassword: true })
+        {
+            _showPasswordIdleTimer!.Interval = TimeSpan.FromMilliseconds(remainingMs);
+            return;
+        }
+
         StopShowPasswordIdleTimer();
         if (DataContext is MainWindowViewModel vm)
             vm.ShowPassword = false;

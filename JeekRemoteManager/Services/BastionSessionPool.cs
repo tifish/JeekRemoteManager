@@ -35,12 +35,15 @@ public sealed record BastionRoute(
     public bool IsKnown => RouteId.Length > 0;
 
     public static BastionRoute FromConnection(Connection connection) =>
+        FromConnection(connection, connection.EffectiveLoginCommands);
+
+    internal static BastionRoute FromConnection(Connection connection, string resolvedCommands) =>
         new(
             string.IsNullOrWhiteSpace(connection.ConnectionId)
-                ? Fingerprint($"{connection.Host}\n{connection.Port}\n{connection.Username}\n{connection.EffectiveLoginCommands}")
+                ? Fingerprint($"{connection.Host}\n{connection.Port}\n{connection.Username}\n{resolvedCommands}")
                 : connection.ConnectionId,
             connection.Name,
-            connection.EffectiveLoginCommands,
+            resolvedCommands,
             BastionRoutePosition.Target);
 
     private static string Fingerprint(string value) =>
@@ -157,12 +160,12 @@ public sealed class BastionSessionPool : IDisposable
         Connection target,
         CancellationToken cancellationToken = default)
     {
-        if (!IsEligible(target))
+        if (!TryGetEligibleCommands(target, out var resolvedCommands))
             return null;
 
-        var key = BuildTransportKey(target);
-        var directMfa = IsDirectMfa(target, target.EffectiveLoginCommands);
-        var targetRoute = BastionRoute.FromConnection(target);
+        var key = BuildTransportKey(target, resolvedCommands);
+        var directMfa = IsDirectMfa(target, resolvedCommands);
+        var targetRoute = BastionRoute.FromConnection(target, resolvedCommands);
         var skipped = new HashSet<Entry>();
 
         while (true)
@@ -293,19 +296,19 @@ public sealed class BastionSessionPool : IDisposable
     {
         if (_disposed
             || !client.IsConnected
-            || !IsEligible(routeConnection)
+            || !TryGetEligibleCommands(routeConnection, out var resolvedCommands)
             || !client.TryAddRef())
         {
             return false;
         }
 
-        var key = BuildTransportKey(routeConnection);
+        var key = BuildTransportKey(routeConnection, resolvedCommands);
         var entry = new Entry(
             this,
             key,
             BuildEndpointLabel(routeConnection),
             client,
-            route ?? BastionRoute.FromConnection(routeConnection));
+            route ?? BastionRoute.FromConnection(routeConnection, resolvedCommands));
         List<Entry>? disconnected = null;
         var registered = false;
         var added = false;
@@ -313,14 +316,18 @@ public sealed class BastionSessionPool : IDisposable
         {
             if (!_disposed)
             {
-                if (!_entries.TryGetValue(key, out var entries))
+                // Look across all keys so editing a connection's forwards/jump/credentials
+                // mid-login updates the existing pool entry in place instead of registering
+                // a duplicate entry for the same SharedSshClient (which would leak it).
+                Entry? existing = null;
+                foreach (var group in _entries.Values)
                 {
-                    entries = [];
-                    _entries.Add(key, entries);
+                    existing = group.FirstOrDefault(candidate =>
+                        ReferenceEquals(candidate.Client, client));
+                    if (existing is not null)
+                        break;
                 }
 
-                var existing = entries.FirstOrDefault(candidate =>
-                    ReferenceEquals(candidate.Client, client));
                 if (existing is not null)
                 {
                     existing.Route = entry.Route;
@@ -328,6 +335,12 @@ public sealed class BastionSessionPool : IDisposable
                 }
                 else
                 {
+                    if (!_entries.TryGetValue(key, out var entries))
+                    {
+                        entries = [];
+                        _entries.Add(key, entries);
+                    }
+
                     foreach (var stale in entries.Where(candidate => !candidate.Client.IsConnected).ToArray())
                     {
                         entries.Remove(stale);
@@ -500,17 +513,22 @@ public sealed class BastionSessionPool : IDisposable
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(material)));
     }
 
+    internal static string ComputeEndpointCredentialKey(Connection connection) => BuildKey(connection);
+
     /// <summary>Safe hash-only identity exposed to SmokeTest/Debug MCP verification.</summary>
     public static string PoolKeyForDebug(Connection connection) => BuildKey(connection);
 
-    private static string BuildTransportKey(Connection connection)
+    private static string BuildTransportKey(Connection connection) =>
+        BuildTransportKey(connection, connection.EffectiveLoginCommands);
+
+    private static string BuildTransportKey(Connection connection, string resolvedCommands)
     {
         var key = BuildKey(connection);
-        var jump = connection.JumpHostConnectionId.Trim();
+        var jump = connection.JumpHostConnectionId.Trim().ToLowerInvariant();
         var forwards = connection.PortForwards.Trim();
         // Both direct MFA and structured reuse share the SSH transport's jump path and
         // port forwards, so distinct jump/forward topologies must never share one pool entry.
-        var kind = IsDirectMfa(connection, connection.EffectiveLoginCommands)
+        var kind = IsDirectMfa(connection, resolvedCommands)
             ? $"direct\n{connection.SshMfaProfileId}"
             : "structured";
         var material = $"{kind}\n{key}\n{jump}\n{forwards}";
@@ -518,10 +536,17 @@ public sealed class BastionSessionPool : IDisposable
     }
 
     internal static bool IsEligible(Connection connection) =>
-        connection.TryResolveLoginCommands(out var commands, out _)
-        && (IsDirectMfa(connection, commands)
+        TryGetEligibleCommands(connection, out _);
+
+    private static bool TryGetEligibleCommands(Connection connection, out string commands)
+    {
+        if (!connection.TryResolveLoginCommands(out commands, out _))
+            return false;
+
+        return IsDirectMfa(connection, commands)
             || (LoginCommandSequence.HasStructuredReuseWorkflow(commands)
-                && LoginCommandSequence.Validate(commands).Count == 0));
+                && LoginCommandSequence.Validate(commands).Count == 0);
+    }
 
     internal static bool IsDirectMfa(Connection connection, string commands) =>
         connection.SshMfaProfileId.HasValue && string.IsNullOrWhiteSpace(commands);
@@ -655,17 +680,6 @@ public sealed class BastionSessionPool : IDisposable
         {
             Completed = true;
             RouteUncertain = true;
-            _clientTaken = true;
-            return Client;
-        }
-
-        /// <summary>
-        /// Keeps the borrowed reference for manual terminal takeover, but removes the pool
-        /// entry because the transport itself is no longer usable.
-        /// </summary>
-        public SharedSshClient AbandonAndTakeClient()
-        {
-            Abandoned = true;
             _clientTaken = true;
             return Client;
         }

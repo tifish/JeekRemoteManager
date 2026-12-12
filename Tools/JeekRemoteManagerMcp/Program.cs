@@ -111,8 +111,17 @@ async Task HandleAsync(JsonNode message)
         return;
     }
 
-    var method = envelope["method"]?.GetValue<string>();
     var id = envelope["id"]?.DeepClone();
+    if (envelope["method"] is not JsonValue methodValue || !methodValue.TryGetValue<string>(out var method) || string.IsNullOrEmpty(method))
+    {
+        if (AdapterText.ExpectsResponse(message))
+        {
+            await WriteStdoutAsync(
+                AdapterText.RpcError(id, -32600, "Invalid Request: 'method' must be a non-empty string.").ToJsonString())
+                .ConfigureAwait(false);
+        }
+        return;
+    }
 
     // Only a real tool call is worth starting the GUI for: MCP clients open stdio servers
     // when a session begins, and popping a window on every session start would be rude.
@@ -308,8 +317,6 @@ internal sealed record AdapterOptions(
     string AppPath)
 {
     public string ServerName => "jeek-remote-manager";
-
-    public bool IsDebugSurface => Surface.Equals("debug", StringComparison.OrdinalIgnoreCase);
 
     public string DescribePipes() =>
         string.Join(" or ", PipeNames.Select(name => $@"\\.\pipe\{name}"));
@@ -610,7 +617,7 @@ internal sealed class PipeConnection(
         if (!File.Exists(options.AppPath))
             throw new FileNotFoundException("JeekRemoteManager executable not found.", options.AppPath);
 
-        Process.Start(new ProcessStartInfo
+        using var _ = Process.Start(new ProcessStartInfo
         {
             FileName = options.AppPath,
             WorkingDirectory = Path.GetDirectoryName(options.AppPath) ?? Environment.CurrentDirectory,
@@ -669,9 +676,29 @@ internal sealed class PipeConnection(
 
         if (session is null)
             return;
+        // Close the pipe first to unblock any active WriteLineAsync/ReadLineAsync, then
+        // synchronize Writer disposal under _writeGate so concurrent writers never hit an
+        // unretried InvalidOperationException on StreamWriter.
         try { session.Pipe.Dispose(); } catch { /* torn down */ }
         try { session.Reader.Dispose(); } catch { /* torn down */ }
-        try { session.Writer.Dispose(); } catch { /* torn down */ }
+        var acquiredWriteGate = false;
+        try
+        {
+            _writeGate.Wait();
+            acquiredWriteGate = true;
+            try { session.Writer.Dispose(); } catch { /* torn down */ }
+        }
+        catch (ObjectDisposedException)
+        {
+            try { session.Writer.Dispose(); } catch { /* torn down */ }
+        }
+        finally
+        {
+            if (acquiredWriteGate)
+            {
+                try { _writeGate.Release(); } catch (ObjectDisposedException) { /* torn down */ }
+            }
+        }
         foreach (var pending in session.Pending.ToArray())
         {
             if (session.Pending.TryRemove(pending.Key, out var reply))

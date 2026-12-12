@@ -62,7 +62,6 @@
                         Click="OnScrollToBottomClick">
                     <TextBlock FontFamily="Segoe MDL2 Assets"
                                FontSize="14"
-                               Foreground="{DynamicResource AccentForegroundBrush}"
                                Text="&#xE74B;"
                                HorizontalAlignment="Center"
                                VerticalAlignment="Center" />

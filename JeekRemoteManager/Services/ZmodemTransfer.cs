@@ -325,7 +325,7 @@ public sealed class ZmodemSession
         var received = new List<string>();
         Trace($"RX session start destination=\"{destinationFolder}\" sendInitialHeader={sendInitialHeader}");
         if (sendInitialHeader)
-            await BeginReceiveAsync(cancellationToken).ConfigureAwait(false);
+            await SendReceiveInitAsync(cancellationToken).ConfigureAwait(false);
 
         while (true)
         {
@@ -349,7 +349,9 @@ public sealed class ZmodemSession
 
                 case ZmodemHeaderType.ZFIN:
                     await SendHeaderHexAsync(ZmodemHeaderType.ZFIN, 0, cancellationToken).ConfigureAwait(false);
-                    await WriteRawAsync(Encoding.ASCII.GetBytes("OO"), cancellationToken).ConfigureAwait(false);
+                    // Per ZMODEM spec only the sender sends "OO" after receiving our ZFIN;
+                    // consume the sender's "OO" briefly so it does not leak onto the terminal.
+                    await DrainOverAndOutAsync(cancellationToken).ConfigureAwait(false);
                     return new ZmodemTransferResult(received);
 
                 case ZmodemHeaderType.ZABORT:
@@ -394,8 +396,24 @@ public sealed class ZmodemSession
     public Task CancelAsync(CancellationToken cancellationToken) =>
         WriteRawAsync(ZmodemConstants.CancelSequence, cancellationToken);
 
-    public Task BeginReceiveAsync(CancellationToken cancellationToken) =>
-        SendReceiveInitAsync(cancellationToken);
+    private async Task DrainOverAndOutAsync(CancellationToken cancellationToken)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromMilliseconds(200));
+        for (var i = 0; i < 2; i++)
+        {
+            try
+            {
+                var b = await _readByteAsync(timeout.Token).ConfigureAwait(false);
+                if (b != (byte)'O')
+                    break;
+            }
+            catch
+            {
+                break;
+            }
+        }
+    }
 
     private async Task<string?> ReceiveFileAsync(string destinationFolder, CancellationToken cancellationToken)
     {
@@ -408,15 +426,16 @@ public sealed class ZmodemSession
             return null;
         }
 
-        var destination = GetUniqueDestinationPath(destinationFolder, info.FileName);
+        // Open the destination file atomically before sending ZRPOS so concurrent downloads
+        // with the same filename cannot race on File.Exists/CreateNew after streaming begins.
+        var (destination, output) = CreateUniqueDestinationFile(destinationFolder, info.FileName);
         Trace($"RX file destination=\"{destination}\"");
-        await SendHeaderHexAsync(ZmodemHeaderType.ZRPOS, 0, cancellationToken).ConfigureAwait(false);
 
         var completed = false;
-        var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
         long offset = 0;
         try
         {
+            await SendHeaderHexAsync(ZmodemHeaderType.ZRPOS, 0, cancellationToken).ConfigureAwait(false);
             while (true)
             {
                 var header = await ReadHeaderAsync(HeaderTimeout, cancellationToken).ConfigureAwait(false);
@@ -575,17 +594,20 @@ public sealed class ZmodemSession
         while (true)
         {
             input.Seek(position, SeekOrigin.Begin);
-            await SendHeaderBinary32Async(ZmodemHeaderType.ZDATA, position, cancellationToken).ConfigureAwait(false);
-
-            while (true)
+            if (position < input.Length)
             {
-                var read = await input.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
-                if (read == 0)
-                    break;
+                await SendHeaderBinary32Async(ZmodemHeaderType.ZDATA, position, cancellationToken).ConfigureAwait(false);
 
-                position += read;
-                var end = input.Position >= input.Length ? ZmodemFrameEnd.ZCRCE : ZmodemFrameEnd.ZCRCG;
-                await SendDataSubpacketAsync(buffer.AsMemory(0, read), end, cancellationToken).ConfigureAwait(false);
+                while (true)
+                {
+                    var read = await input.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+                    if (read == 0)
+                        break;
+
+                    position += read;
+                    var end = input.Position >= input.Length ? ZmodemFrameEnd.ZCRCE : ZmodemFrameEnd.ZCRCG;
+                    await SendDataSubpacketAsync(buffer.AsMemory(0, read), end, cancellationToken).ConfigureAwait(false);
+                }
             }
 
             await SendHeaderBinary32Async(ZmodemHeaderType.ZEOF, position, cancellationToken).ConfigureAwait(false);
@@ -1105,20 +1127,25 @@ public sealed class ZmodemSession
         || (b >= 0x80 && b < 0xa0)
         || b == 0xff;
 
-    private static string GetUniqueDestinationPath(string folder, string remoteFileName)
+    private static (string Path, FileStream Stream) CreateUniqueDestinationFile(string folder, string remoteFileName)
     {
         var fileName = SanitizeRemoteFileName(remoteFileName);
-        var candidate = Path.Combine(folder, fileName);
-        if (!File.Exists(candidate))
-            return candidate;
-
         var name = Path.GetFileNameWithoutExtension(fileName);
         var extension = Path.GetExtension(fileName);
-        for (var i = 1; ; i++)
+        for (var i = 0; ; i++)
         {
-            candidate = Path.Combine(folder, $"{name} ({i}){extension}");
-            if (!File.Exists(candidate))
-                return candidate;
+            var candidate = i == 0
+                ? Path.Combine(folder, fileName)
+                : Path.Combine(folder, $"{name} ({i}){extension}");
+            try
+            {
+                var stream = new FileStream(candidate, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
+                return (candidate, stream);
+            }
+            catch (IOException ex) when ((ex.HResult & 0xffff) is 80 or 183)
+            {
+                // ERROR_FILE_EXISTS / ERROR_ALREADY_EXISTS: try next suffix.
+            }
         }
     }
 

@@ -56,10 +56,6 @@ internal static partial class DebugMcpServer
 
     private static McpHost Host => ProductMcpServer.SharedHost;
 
-    public static void Start() => ProductMcpServer.Start();
-
-    public static void Stop() => ProductMcpServer.Stop();
-
     internal static void RegisterTools(McpHost host)
     {
 
@@ -552,18 +548,6 @@ internal static partial class DebugMcpServer
 
     private static JsonObject ToolText(string text, bool isError = false) =>
         McpHost.ToolText(text, isError);
-
-    #region Discovery
-
-    private static void OnEndpointChanged()
-    {
-        var endpoint = Host.PipeName.Length > 0 ? $@"\\.\pipe\{Host.PipeName}" : Host.Url;
-        DebugInstanceContext.SetMcpUrl(endpoint);
-        if (endpoint.Length > 0)
-            Log.ZLogInformation($"Debug MCP listening on {endpoint} for {DebugInstanceContext.InstanceLabel}");
-    }
-
-    #endregion
 
     #region Roots
 
@@ -1296,10 +1280,15 @@ internal static partial class DebugMcpServer
         public void Dispose() => IsDisposed = true;
     }
 
-    private static Task<JsonObject> WindowCloseReasonCheckAsync() => OnUiAsync(() =>
+    private static Task<JsonObject> WindowCloseReasonCheckAsync()
     {
-        var app = Application.Current as App
-                  ?? throw new InvalidOperationException("App is not running.");
+        if (!DebugInstanceContext.IsDebugBuild)
+            return Task.FromResult(ToolText("window_close_reason_check is only available in Debug builds.", isError: true));
+
+        return OnUiAsync(() =>
+        {
+            var app = Application.Current as App
+                      ?? throw new InvalidOperationException("App is not running.");
         // Use Avalonia's actual close pipeline without requesting shutdown from the
         // desktop lifetime or the OS. CloseCore and the event-args constructor are internal.
         var closeCore = typeof(Window).GetMethod(
@@ -1360,7 +1349,8 @@ internal static partial class DebugMcpServer
         return ToolText(
             $"{(passed ? "PASS" : "FAIL")}: window close reasons\n{report}",
             isError: !passed);
-    });
+        });
+    }
 
     private static Task<JsonObject> WindowPositionCheckAsync() => OnUiAsync(() =>
     {

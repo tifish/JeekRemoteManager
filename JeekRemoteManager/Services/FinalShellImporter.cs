@@ -145,11 +145,15 @@ public class FinalShellImporter
                 return null; // ignore SFTP-only / other FinalShell types
         }
 
+        var host = raw.Host?.Trim() ?? "";
+        if (host.Length == 0)
+            return null;
+
         var connection = new Connection
         {
             Type = type,
-            Name = string.IsNullOrWhiteSpace(raw.Name) ? $"{type} {raw.Host}" : raw.Name!,
-            Host = raw.Host ?? "",
+            Name = string.IsNullOrWhiteSpace(raw.Name) ? $"{type} {host}" : raw.Name!,
+            Host = host,
             Port = raw.Port > 0 ? raw.Port : Connection.DefaultPort(type),
             Username = raw.UserName ?? "",
             Notes = raw.Description ?? "",

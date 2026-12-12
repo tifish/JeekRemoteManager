@@ -3511,11 +3511,11 @@ try
         .ToArray();
     var executeCommandFirstLine = interactivePayload.ExecuteCommand.Split('\n')[0];
     Check(interactivePayload.PrepareCommand.Contains("stty -echo", StringComparison.Ordinal)
-          && interactivePayload.PrepareCommand.Contains("PAGER=cat", StringComparison.Ordinal)
+          && !interactivePayload.PrepareCommand.Contains("PAGER=cat", StringComparison.Ordinal)
           && interactivePayload.PrepareCommand.Contains("'__JRM_READY_' 'SMOKETOKEN__'", StringComparison.Ordinal)
           && interactivePayload.PrepareCommand.Contains("jeekremote-current-shell-SMOKETOKEN-$$.sh", StringComparison.Ordinal)
           && interactivePayload.ExecuteCommand.Contains(
-              "base64 -d <<'__JRM_PAYLOAD_SMOKETOKEN__' | gzip -dc | { printf '\\n%s%s\\n' '__JRM_BEGIN_' 'SMOKETOKEN__'; sh -s; }; ",
+              "base64 -d <<'__JRM_PAYLOAD_SMOKETOKEN__' | gzip -dc | { export PAGER=cat GIT_PAGER=cat SYSTEMD_PAGER=cat MANPAGER=cat BAT_PAGER=cat DELTA_PAGER=cat GH_PAGER=cat LESS= LV=; printf '\\n%s%s\\n' '__JRM_BEGIN_' 'SMOKETOKEN__'; sh -s; }; ",
               StringComparison.Ordinal)
           && interactivePayload.ExecuteCommand.Contains(interactivePayload.PayloadDelimiter, StringComparison.Ordinal)
           && interactivePayload.ExecuteCommand.Contains(encodedPayloadFirstLine, StringComparison.Ordinal)

@@ -167,7 +167,11 @@ public partial class TerminalView
         _shellClosed = false;
         Volatile.Write(ref _loginSequenceState, "connecting");
         Volatile.Write(ref _bastionSessionState, "none");
-        _outputFrameFlushTimer.Change(Timeout.Infinite, Timeout.Infinite);
+        lock (_timersGate)
+        {
+            if (!_disposed)
+                _outputFrameFlushTimer.Change(Timeout.Infinite, Timeout.Infinite);
+        }
         _sessionOutputBuffer.Clear();
         // WSL runs under ConPTY, which always speaks UTF-8.
         ApplyTerminalEncoding(_connection is { IsWsl: false } connection
@@ -190,6 +194,16 @@ public partial class TerminalView
         _connectInProgress = true;
         if (!connection.TryResolveLoginCommands(out var effectiveLoginCommands, out var loginCommandsError))
         {
+            var leakedShared = Interlocked.Exchange(ref _pendingSharedClient, null);
+            var leakedHold = Interlocked.Exchange(ref _reconnectHold, null);
+            if (leakedShared is not null || leakedHold is not null)
+            {
+                _ = Task.Run(() =>
+                {
+                    leakedShared?.Release();
+                    leakedHold?.Release();
+                });
+            }
             var failure = new InvalidOperationException(loginCommandsError);
             _connected?.TrySetException(failure);
             _connectInProgress = false;
@@ -205,7 +219,8 @@ public partial class TerminalView
         var shared = Interlocked.Exchange(ref _pendingSharedClient, null);
         if (_forceNewTcpConnection)
         {
-            shared?.Release();
+            if (shared is not null)
+                _ = Task.Run(shared.Release);
         }
         else if (shared is not null)
         {
@@ -216,11 +231,21 @@ public partial class TerminalView
                     generation,
                     reportFailure: false,
                     [LoginCommandSequence.Select(effectiveLoginCommands, LoginCommandSection.Duplicate)]))
+            {
+                var hold = Interlocked.Exchange(ref _reconnectHold, null);
+                if (hold is not null)
+                    _ = Task.Run(hold.Release);
                 return;
+            }
 
-            shared.Release();
+            _ = Task.Run(shared.Release);
             if (_disposed || generation != _connectionGeneration)
+            {
+                var hold = Interlocked.Exchange(ref _reconnectHold, null);
+                if (hold is not null)
+                    _ = Task.Run(hold.Release);
                 return;
+            }
         }
 
         BastionSessionPool.BastionSessionLease? pooledLease = null;
@@ -413,7 +438,7 @@ public partial class TerminalView
             _connected?.TrySetCanceled();
             _connectInProgress = false;
             ReleaseFreshLoginReservation();
-            client.Release();
+            _ = Task.Run(client.Release);
             return;
         }
 
@@ -431,7 +456,7 @@ public partial class TerminalView
                 mfa: mfa))
         {
             ReleaseFreshLoginReservation();
-            client.Release();
+            _ = Task.Run(client.Release);
         }
     }
 
@@ -474,7 +499,7 @@ public partial class TerminalView
         {
             _connected?.TrySetCanceled();
             _connectInProgress = false;
-            session.Dispose();
+            _ = Task.Run(session.Dispose);
             return;
         }
 
@@ -497,7 +522,11 @@ public partial class TerminalView
         var generation = Interlocked.Increment(ref _connectionGeneration);
         _connected = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         _shellClosed = false;
-        _outputFrameFlushTimer.Change(Timeout.Infinite, Timeout.Infinite);
+        lock (_timersGate)
+        {
+            if (!_disposed)
+                _outputFrameFlushTimer.Change(Timeout.Infinite, Timeout.Infinite);
+        }
         _sessionOutputBuffer.Clear();
         ApplyTerminalEncoding(TerminalEncoding.Utf8);
         _connectInProgress = true;
@@ -509,7 +538,7 @@ public partial class TerminalView
 
         if (_disposed || generation != _connectionGeneration)
         {
-            session.Dispose();
+            _ = Task.Run(session.Dispose);
             return;
         }
 
@@ -592,7 +621,7 @@ public partial class TerminalView
         {
             _connected?.TrySetCanceled();
             _connectInProgress = false;
-            try { shell.Dispose(); } catch { /* ignore */ }
+            _ = Task.Run(() => { try { shell.Dispose(); } catch { /* ignore */ } });
             return false;
         }
 

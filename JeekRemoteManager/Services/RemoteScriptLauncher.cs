@@ -71,11 +71,12 @@ public class RemoteScriptLauncher
             {
                 case RemoteScriptParameterType.Number:
                     if (string.IsNullOrWhiteSpace(value)
-                        || !double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out _))
+                        || !double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed)
+                        || !double.IsFinite(parsed))
                         errors.Add($"Parameter '{parameter.Name}' must be a number.");
                     break;
                 case RemoteScriptParameterType.Bool:
-                    if (!TryNormalizeBool(value, out _))
+                    if (!RemoteScriptStore.TryNormalizeBool(value, out _))
                         errors.Add($"Parameter '{parameter.Name}' must be true or false.");
                     break;
                 case RemoteScriptParameterType.Enum:
@@ -161,7 +162,7 @@ public class RemoteScriptLauncher
             value = clear;
         }
         else if (parameter.Type == RemoteScriptParameterType.Bool
-                 && TryNormalizeBool(value, out var normalized))
+                 && RemoteScriptStore.TryNormalizeBool(value, out var normalized))
         {
             value = normalized;
         }
@@ -180,32 +181,6 @@ public class RemoteScriptLauncher
         parameter.Type == RemoteScriptParameterType.Bool && string.IsNullOrEmpty(parameter.DefaultValue)
             ? "false"
             : parameter.DefaultValue;
-
-    private static bool TryNormalizeBool(string value, out string normalized)
-    {
-        normalized = "";
-        if (bool.TryParse(value, out var b))
-        {
-            normalized = b ? "true" : "false";
-            return true;
-        }
-
-        switch (value.Trim().ToLowerInvariant())
-        {
-            case "1":
-            case "yes":
-            case "y":
-                normalized = "true";
-                return true;
-            case "0":
-            case "no":
-            case "n":
-                normalized = "false";
-                return true;
-            default:
-                return false;
-        }
-    }
 
     private static string ShellQuote(string value) =>
         "'" + value.Replace("'", "'\"'\"'") + "'";

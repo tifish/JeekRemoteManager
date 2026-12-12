@@ -95,10 +95,11 @@ public sealed class SshTerminalChannel : ITerminalChannel
                         break;
                     if (read != data.Length)
                         Array.Resize(ref data, read);
-                    DataReceived?.Invoke(data);
+                    if (!_disposed)
+                        DataReceived?.Invoke(data);
                 }
             }
-            catch (Exception ex) when (_disposed || ex is ObjectDisposedException or System.IO.IOException)
+            catch (Exception ex) when (_disposed || ex is ObjectDisposedException or System.IO.IOException or SshException)
             {
                 // Teardown raced with buffered read; ignore.
             }
@@ -127,12 +128,25 @@ public sealed class SshTerminalChannel : ITerminalChannel
 public sealed class LocalConPtyTerminalChannel : ITerminalChannel
 {
     private readonly ConPtySession _session;
+    private volatile bool _disposed;
 
     public LocalConPtyTerminalChannel(ConPtySession session)
     {
         _session = session;
-        session.DataReceived += data => DataReceived?.Invoke(data);
-        session.Exited += _ => Closed?.Invoke();
+        session.DataReceived += OnSessionDataReceived;
+        session.Exited += OnSessionExited;
+    }
+
+    private void OnSessionDataReceived(byte[] data)
+    {
+        if (!_disposed)
+            DataReceived?.Invoke(data);
+    }
+
+    private void OnSessionExited(int _)
+    {
+        if (!_disposed)
+            Closed?.Invoke();
     }
 
     public event Action<byte[]>? DataReceived;
@@ -149,5 +163,11 @@ public sealed class LocalConPtyTerminalChannel : ITerminalChannel
 
     public void Resize(uint cols, uint rows) => _session.Resize((int)cols, (int)rows);
 
-    public void Dispose() => _session.Dispose();
+    public void Dispose()
+    {
+        _disposed = true;
+        _session.DataReceived -= OnSessionDataReceived;
+        _session.Exited -= OnSessionExited;
+        _session.Dispose();
+    }
 }

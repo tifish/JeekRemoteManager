@@ -4,7 +4,6 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
 using System.Text;
-using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using JeekRemoteManager.Models;
@@ -97,6 +96,7 @@ public sealed class ServerMonitorSession : IDisposable
     private readonly Action _onFailed;
 
     private readonly object _gate = new();
+    private readonly object _shellReadGate = new();
     private CancellationTokenSource? _cancellation;
     private Task _activeRun = Task.CompletedTask;
     private SharedSshClient? _held;
@@ -416,6 +416,8 @@ public sealed class ServerMonitorSession : IDisposable
         stream.DataReceived += OnShellData;
         stream.ErrorOccurred += OnShellError;
         stream.Closed += OnShellClosed;
+        // Drain any initial banner/menu bytes that arrived before DataReceived was attached.
+        DrainShellData(stream);
 
         var typedIntoBastion = false;
         try
@@ -650,10 +652,50 @@ public sealed class ServerMonitorSession : IDisposable
 
     private void OnShellData(object? sender, ShellDataEventArgs e)
     {
+        if (sender is ShellStream stream)
+        {
+            DrainShellData(stream);
+            return;
+        }
+
+        DeliverShellBytes(e.Data);
+    }
+
+    // Drain SSH.NET's internal ShellStream queue via Read so long-lived monitor shells do
+    // not accumulate unread output in memory and pre-subscribe bytes are not missed.
+    private void DrainShellData(ShellStream stream)
+    {
+        lock (_shellReadGate)
+        {
+            try
+            {
+                int available;
+                while ((available = (int)Math.Min(stream.Length, 32 * 1024)) > 0)
+                {
+                    var data = new byte[available];
+                    var read = stream.Read(data, 0, data.Length);
+                    if (read == 0)
+                        break;
+                    if (read != data.Length)
+                        Array.Resize(ref data, read);
+                    DeliverShellBytes(data);
+                }
+            }
+            catch (Exception ex) when (ex is ObjectDisposedException or System.IO.IOException or SshException)
+            {
+                // Shell torn down concurrently; ignore.
+            }
+        }
+    }
+
+    private void DeliverShellBytes(byte[] data)
+    {
+        if (data.Length == 0)
+            return;
         Interlocked.Exchange(ref _lastShellDataTicks, Environment.TickCount64);
         if (_loginCaptureActive)
-            _loginCapture.Append(e.Data);
-        Volatile.Read(ref _activePayloadMonitor)?.Append(e.Data);
+            _loginCapture.Append(data);
+        Volatile.Read(ref _activePayloadMonitor)?.Append(data);
     }
 
     private void OnShellError(object? sender, ExceptionEventArgs e) => FailShell(e.Exception);

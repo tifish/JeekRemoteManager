@@ -24,17 +24,6 @@ public sealed class RecentOutputBuffer
         _buffer = new byte[capacity];
     }
 
-    public int Capacity => _buffer.Length;
-
-    public int Length
-    {
-        get
-        {
-            lock (_gate)
-                return _length;
-        }
-    }
-
     public void Append(ReadOnlySpan<byte> chunk)
     {
         if (chunk.Length == 0)

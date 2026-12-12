@@ -642,15 +642,22 @@ public partial class ConnectionEditorViewModel : ViewModelBase, IJumpHostDropTar
             fragment,
             CreateLoginCommandVariableConnection());
 
-    private Connection CreateLoginCommandVariableConnection() =>
-        new()
+    private Connection CreateLoginCommandVariableConnection()
+    {
+        var preserveExistingPassword = !_passwordEdited || (PasswordDecryptFailed && Password.Length == 0);
+        var preserveExistingPassphrase = !_passphraseEdited || (PassphraseDecryptFailed && PrivateKeyPassphrase.Length == 0);
+        return new()
         {
             Type = Type,
             Name = Name,
             Host = Host,
             Port = Port,
             Username = Username,
+            PrivateKeyPath = PrivateKeyPath.Trim(),
+            EncryptedPassword = preserveExistingPassword ? _originalEncryptedPassword : Password,
+            EncryptedPrivateKeyPassphrase = preserveExistingPassphrase ? _originalEncryptedPassphrase : PrivateKeyPassphrase,
         };
+    }
 
     /// <summary>Writes the edited values back into the given connection.</summary>
     public void ApplyTo(Connection c)

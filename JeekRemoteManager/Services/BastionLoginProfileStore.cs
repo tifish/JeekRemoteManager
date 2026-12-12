@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using JeekRemoteManager.Models;
 using JeekTools;
 
@@ -40,25 +39,50 @@ public sealed class BastionLoginProfileStore
 
     public void Reload()
     {
-        Dictionary<string, BastionLoginProfile> loaded = new(StringComparer.Ordinal);
+        var configRoot = Path.GetDirectoryName(FilePath);
+        using var lease = !string.IsNullOrEmpty(configRoot) && Directory.Exists(configRoot)
+            ? SharedDataFile.Acquire(configRoot)
+            : null;
+        if (TryLoadFromDisk(out var loaded))
+        {
+            lock (_gate)
+                _profiles = loaded;
+        }
+    }
+
+    private bool TryLoadFromDisk(out Dictionary<string, BastionLoginProfile> loaded)
+    {
+        loaded = new Dictionary<string, BastionLoginProfile>(StringComparer.Ordinal);
+        if (!File.Exists(FilePath))
+            return true;
+
+        string json;
         try
         {
-            if (File.Exists(FilePath))
-            {
-                var model = JsonSerializer.Deserialize(
-                    File.ReadAllText(FilePath),
-                    RemoteManagerJsonContext.Default.TemplateFile);
-                foreach (var profile in model?.Templates ?? [])
-                {
-                    if (!string.IsNullOrWhiteSpace(profile.Id))
-                    {
-                        profile.NormalizeSegments();
-                        loaded[profile.Id] = profile;
-                    }
-                }
-            }
+            json = File.ReadAllText(FilePath);
         }
         catch
+        {
+            // Transient I/O error: keep current in-memory profiles instead of wiping them.
+            return false;
+        }
+
+        try
+        {
+            var model = JsonSerializer.Deserialize(
+                json,
+                RemoteManagerJsonContext.Default.TemplateFile);
+            foreach (var profile in model?.Templates ?? [])
+            {
+                if (!string.IsNullOrWhiteSpace(profile.Id))
+                {
+                    profile.NormalizeSegments();
+                    loaded[profile.Id] = profile;
+                }
+            }
+            return true;
+        }
+        catch (JsonException)
         {
             // A malformed external edit must not destroy connection files. Preserve a
             // backup before a later Save rewrites the file, and keep profiles empty until fixed.
@@ -71,23 +95,18 @@ public sealed class BastionLoginProfileStore
             {
                 // Best-effort backup.
             }
+            return true;
         }
-
-        lock (_gate)
-            _profiles = loaded;
     }
 
     public string AutomaticProfileId(Connection connection) =>
-        BastionSessionPool.PoolKeyForDebug(connection);
+        BastionSessionPool.ComputeEndpointCredentialKey(connection);
 
     public BastionLoginProfile? Get(string id)
     {
         lock (_gate)
             return _profiles.TryGetValue(id, out var profile) ? Clone(profile) : null;
     }
-
-    public BastionLoginProfile? FindAutomatic(Connection connection) =>
-        Get(AutomaticProfileId(connection));
 
     public void Resolve(Connection connection)
     {
@@ -131,9 +150,13 @@ public sealed class BastionLoginProfileStore
         var configRoot = Path.GetDirectoryName(FilePath)!;
         Directory.CreateDirectory(configRoot);
         using var lease = SharedDataFile.Acquire(configRoot);
+        var hasDisk = TryLoadFromDisk(out var diskProfiles);
         TemplateFile snapshot;
         lock (_gate)
         {
+            if (hasDisk)
+                _profiles = diskProfiles;
+
             if (_profiles.TryGetValue(profile.Id, out var current))
             {
                 current.EndpointLabel = profile.EndpointLabel;

@@ -107,7 +107,6 @@ SshMfaManage	Manage…	管理…
 SshMfaManagerTitle	SSH MFA profiles	SSH 二次验证配置
 SshMfaCurrentCode	Current verification code	当前验证码
 SshMfaCodeRemaining	Refreshes in {0} s	{0} 秒后刷新
-SshMfaCodeChooseProfile	Select a profile to view its code.	选中配置后显示验证码。
 SshMfaCodeUnavailable	The code is unavailable.	当前无法生成验证码。
 SshMfaCodeCopied	Verification code copied.	已复制验证码。
 SshMfaCodeCopyFailed	Could not copy the verification code.	无法复制验证码。
@@ -138,7 +137,6 @@ SshMfaAdd	Add profile…	添加配置…
 SshMfaEditTitle	Edit SSH MFA profile	编辑 SSH 二次验证配置
 SshMfaSeedPlaceholder	Base32 setup key or otpauth://totp/ URI	Base32 设置密钥或 otpauth://totp/ 链接
 SshMfaKeepSeedPlaceholder	Leave blank to keep the saved setup key	留空保留现有设置密钥
-SshMfaHint	Enter a setup key or import a QR image from your authenticator.	输入设置密钥，或导入身份验证器的二维码图片。
 SshMfaQrOpen	Open QR image…	打开二维码图片…
 SshMfaQrPaste	Paste QR image	粘贴二维码图片
 SshMfaQrImages	Image files	图片文件
@@ -335,7 +333,6 @@ CloseTabsToRight	Close tabs to the right	关闭右侧所有标签页
 CloseTabsToLeft	Close tabs to the left	关闭左侧所有标签页
 CloseAll	Close all	关闭所有
 ClearParameters	Clear all parameters	清除所有参数
-UnnamedScriptBinding	Unnamed script action	未命名脚本动作
 StatusNoScripts	No script suite found under script roots: {0}.	未在脚本目录下找到脚本套件：{0}。
 StatusScriptOnlySsh	Script actions are only available for SSH and WSL connections.	脚本动作仅适用于 SSH 和 WSL 连接。
 StatusScriptAlreadyRunning	A script is already running.	已有脚本正在运行。
@@ -378,7 +375,6 @@ PasswordDecryptFailed	This password was saved with a different master password a
 StatusMasterChanged	Master password changed.	主密码已修改。
 StatusMasterChangeFailed	Could not change the master password: {0}	无法修改主密码：{0}
 MasterChangeUnreadablePasswords	{0} saved password(s) could not be decrypted. Fix or replace them before changing the master password.	有 {0} 个已保存密码无法解密。请先修复或替换它们，再修改主密码。
-AutoUpdate	Auto-update	自动更新
 CheckUpdateOnStartup	Check for updates on startup	启动时检查更新
 UpdateCheckInterval	Check periodically	定时检查
 IntervalNever	Never	从不
@@ -387,7 +383,6 @@ IntervalDaily	Daily	每天
 IntervalWeekly	Every week	每周
 FontIncrease	Increase terminal font	增大终端字体
 FontDecrease	Decrease terminal font	减小终端字体
-ScrollToLatest	Scroll to latest	滚动到最新
 ScrollToLatestHint	Jump to the bottom and keep following new output	跳到底部并继续显示最新内容
 SessionLogStart	Record session log	记录会话日志
 SessionLogStop	Stop recording session log	停止记录会话日志
@@ -604,3 +599,5 @@ MultiEditInvalidDimension	Width and height must be positive numbers.	宽度和�
 StatusMultiEditSaved	Updated {0} connections.	已更新 {0} 个连接。
 StatusMultiEditFailed	Could not update selected connections: {0}	无法更新所选连接：{0}
 StatusMultiEditReset	Reverted uncommitted batch edits.	已还原未应用的批量修改。
+DialogPickZmodemDownloadFolder	Select ZMODEM download folder	选择 ZMODEM 下载文件夹
+DialogPickZmodemUploadFiles	Select ZMODEM upload files	选择 ZMODEM 上传文件

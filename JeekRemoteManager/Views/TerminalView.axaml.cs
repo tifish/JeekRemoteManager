@@ -272,9 +272,6 @@ public partial class TerminalView : UserControl
         return text.Trim();
     }
 
-    /// <summary>Raised on the UI thread when the remote shell sets its title (OSC).</summary>
-    public event EventHandler<string>? TitleChanged;
-
     public Connection? Connection => _connection;
 
     /// <summary>The lazily-created AI CLI panel view model, exposed for Debug MCP verification.</summary>
@@ -416,12 +413,6 @@ public partial class TerminalView : UserControl
             RecordCursorRow();
             SyncWindowSize();
         };
-        _model.Terminal.TitleChanged += (_, _) => Dispatcher.UIThread.Post(() =>
-        {
-            var title = _model.Terminal.Title;
-            if (!string.IsNullOrWhiteSpace(title))
-                TitleChanged?.Invoke(this, title);
-        });
     }
 
     private void OnLanguageChanged(object? sender, EventArgs e) => ApplyLocalizedText();
@@ -619,9 +610,11 @@ public partial class TerminalView : UserControl
         await connected.Task.WaitAsync(cancellationToken);
     }
 
-    // Read on the UI thread before starting a script, so each terminal rejects a
-    // second concurrent script while other terminals keep running their own.
-    public bool IsScriptRunning { get; private set; }
+    private int _isScriptRunning;
+
+    // Checked before starting a script, so each terminal rejects a second concurrent
+    // script while other terminals keep running their own.
+    public bool IsScriptRunning => Volatile.Read(ref _isScriptRunning) != 0;
 
     public async Task<RemoteScriptExecutionResult> RunScriptAsync(
         RemoteScriptSuite suite,
@@ -633,14 +626,16 @@ public partial class TerminalView : UserControl
         if (errors.Count > 0)
             throw new InvalidOperationException(string.Join(Environment.NewLine, errors));
 
-        IsScriptRunning = true;
+        if (Interlocked.CompareExchange(ref _isScriptRunning, 1, 0) != 0)
+            throw new InvalidOperationException("This session is already running a script; wait for it to finish.");
+
         try
         {
             return await RunScriptCoreAsync(suite, scriptFile, binding, cancellationToken);
         }
         finally
         {
-            IsScriptRunning = false;
+            Interlocked.Exchange(ref _isScriptRunning, 0);
         }
     }
 
@@ -1813,7 +1808,7 @@ public partial class TerminalView : UserControl
         _connectInProgress = false;
         _connected?.TrySetCanceled();
         Volatile.Read(ref _activePayloadMonitor)?.Fail(new ObjectDisposedException(nameof(TerminalView)));
-        _activeZmodemCancellation?.Cancel();
+        CancelActiveZmodemSafely();
         _activeZmodemQueue?.Complete(new ObjectDisposedException(nameof(TerminalView)));
         _activeZmodemTrace?.Dispose();
         lock (_timersGate)

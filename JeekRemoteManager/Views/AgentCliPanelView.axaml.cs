@@ -556,9 +556,17 @@ public partial class AgentCliPanelView : UserControl
             AttachLiveSession(session, clearDisplay: true);
         });
 
-    private void OnSessionStopped(bool replaced, string? exitDetail) =>
+    private void OnSessionStopped(bool replaced, string? exitDetail)
+    {
+        var ownerVm = _vm;
         Dispatcher.UIThread.Post(() =>
         {
+            if (_vm is null || !ReferenceEquals(_vm, ownerVm))
+                return;
+            // Ignore delayed stop callbacks once a newer live session is already attached.
+            if (_liveSession is { } currentLive && _vm.IsCurrentSession(currentLive))
+                return;
+
             _resizeSettleTimer.Stop();
             // Drain any packets still buffered for this generation before we unhook.
             if (_liveSession is { } live)
@@ -595,6 +603,7 @@ public partial class AgentCliPanelView : UserControl
                 // control may be tearing down
             }
         });
+    }
 
     private void TryReattachEmbeddedSession()
     {

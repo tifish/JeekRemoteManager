@@ -6,7 +6,6 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using Avalonia.Input.Platform;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -144,6 +143,10 @@ public partial class MainWindowViewModel : ViewModelBase
     public void Detach()
     {
         Localizer.LanguageChanged -= OnLanguageChanged;
+        if (Editor is not null)
+            Editor.PropertyChanged -= OnEditorPropertyChanged;
+        BatchPanel?.Cts?.Cancel();
+        StopBackgroundUpdateChecks();
         ClearMultiEditor();
         _autoSaveTimer?.Stop();
         _recentRebuildTimer?.Stop();
@@ -480,8 +483,6 @@ public partial class MainWindowViewModel : ViewModelBase
     private bool _showPassword;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowConnectionEditor))]
-    [NotifyPropertyChangedFor(nameof(ShowPlaceholder))]
     private ScriptSuitePanelViewModel? _scriptPanel;
 
     /// <summary>Batch script run over the tree multi-selection, shown in the
@@ -517,7 +518,6 @@ public partial class MainWindowViewModel : ViewModelBase
 
     // Wired up by the view so the VM can reach platform services without a
     // hard dependency on the window.
-    public IClipboard? Clipboard { get; set; }
     public Func<string, string, Task<bool>>? ConfirmAsync { get; set; }
     public Func<Task<string?>>? PickKeyFileAsync { get; set; }
     public Func<StorageLocation, string?, string?, string?, bool, int, string?, TerminalAppearanceSettings, Task<SettingsDialogResult?>>? PickSettingsAsync { get; set; }

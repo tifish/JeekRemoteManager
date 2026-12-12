@@ -79,5 +79,5 @@ rm -f /etc/systemd/system/xray.service.d/10-donot_touch_single_conf.conf
 rm -f /etc/systemd/system/xray@.service.d/10-donot_touch_single_conf.conf
 rmdir /etc/systemd/system/xray.service.d /etc/systemd/system/xray@.service.d /usr/local/etc/xray 2>/dev/null || true
 systemctl daemon-reload
-printf 'Xray uninstall completed. Backups, geodata, logs and BBR settings were left unchanged.\n'
 remove_firewall_rule
+printf 'Xray uninstall completed. Backups, geodata, logs and BBR settings were left unchanged.\n'

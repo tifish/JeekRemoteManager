@@ -538,7 +538,7 @@ internal static partial class DebugMcpServer
                 "connection_update",
                 Call(11, "connection_update",
                     $$"""{"connection":"{{connection}}","host":"probe2.invalid"}"""));
-            // connection_set_secret is deliberately left out: it only writes when the
+            // connection_set_password is deliberately left out: it only writes when the
             // master password is unlocked, so its reload count is not deterministic here.
             await Measure(
                 "connection_move",

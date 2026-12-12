@@ -141,6 +141,11 @@ public sealed class TerminalSessionOutputBuffer
         lock (_gate)
         {
             _drainScheduled = false;
+            if (_droppedGeneration is { } droppedGen && droppedGen != generation)
+            {
+                _droppedByteCount = 0;
+                _droppedGeneration = null;
+            }
             if (_pending.Count == 0)
                 return [];
 

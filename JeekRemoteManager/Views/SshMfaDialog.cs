@@ -292,6 +292,13 @@ internal static class SshMfaDialog
             set => SetValue(StrokeThicknessProperty, value);
         }
 
+        private Pen? _cachedTrackPen;
+        private IBrush? _cachedTrackBrush;
+        private double _cachedTrackStroke;
+        private Pen? _cachedFillPen;
+        private IBrush? _cachedFillBrush;
+        private double _cachedFillStroke;
+
         public override void Render(DrawingContext context)
         {
             var size = Math.Min(Bounds.Width, Bounds.Height);
@@ -303,13 +310,27 @@ internal static class SshMfaDialog
             var radius = (size - stroke) / 2.0;
 
             if (TrackBrush is { } track)
-                context.DrawEllipse(null, new Pen(track, stroke), center, radius, radius);
+            {
+                if (_cachedTrackPen is null || !ReferenceEquals(_cachedTrackBrush, track) || _cachedTrackStroke != stroke)
+                {
+                    _cachedTrackBrush = track;
+                    _cachedTrackStroke = stroke;
+                    _cachedTrackPen = new Pen(track, stroke);
+                }
+                context.DrawEllipse(null, _cachedTrackPen, center, radius, radius);
+            }
 
             var progress = Math.Clamp(Progress, 0.0, 1.0);
             if (FillBrush is not { } fill || progress <= 0.001)
                 return;
 
-            var pen = new Pen(fill, stroke, lineCap: PenLineCap.Round);
+            if (_cachedFillPen is null || !ReferenceEquals(_cachedFillBrush, fill) || _cachedFillStroke != stroke)
+            {
+                _cachedFillBrush = fill;
+                _cachedFillStroke = stroke;
+                _cachedFillPen = new Pen(fill, stroke, lineCap: PenLineCap.Round);
+            }
+            var pen = _cachedFillPen;
             if (progress >= 0.999)
             {
                 context.DrawEllipse(null, pen, center, radius, radius);
@@ -867,7 +888,18 @@ internal static class SshMfaDialog
                     feedbackText.Classes.Set("error", entry.IsFeedbackError);
                 }
 
-                void OnEntryChanged(object? _, PropertyChangedEventArgs __) => Sync();
+                void OnEntryChanged(object? _, PropertyChangedEventArgs e)
+                {
+                    // Progress ticks at 5 Hz; update only the visible ring instead of re-syncing the whole row.
+                    if (e.PropertyName == nameof(MfaProfileEntry.Progress))
+                    {
+                        if (entry.IsAvailable && entry.ShowPerRowCountdown)
+                            countdownRing.Progress = entry.Progress;
+                        return;
+                    }
+
+                    Sync();
+                }
 
                 var subscribed = false;
                 void Subscribe()

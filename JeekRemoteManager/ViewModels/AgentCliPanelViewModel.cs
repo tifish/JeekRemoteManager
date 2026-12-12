@@ -118,7 +118,8 @@ public sealed partial class AgentCliPanelViewModel : ViewModelBase, IAsyncDispos
 
         // Prefer the slot for this provider, clamped to the modes it actually offers, so a
         // stored Desktop preference cannot select an agent that has no desktop protocol.
-        _selectedRunModeOption = RunModeOptions.FirstOrDefault(o => o.Mode == preferredRunMode)
+        var initialMode = _resolvePreferredRunMode?.Invoke(_selectedProvider.Kind) ?? preferredRunMode;
+        _selectedRunModeOption = RunModeOptions.FirstOrDefault(o => o.Mode == initialMode)
             ?? RunModeOptions[0];
 
         RefreshStatusFromProvider();
@@ -811,7 +812,8 @@ public sealed partial class AgentCliPanelViewModel : ViewModelBase, IAsyncDispos
         try
         {
             await StopInternalAsync(userStopped: true, replaced: false).ConfigureAwait(true);
-            RefreshStatusFromProvider();
+            if (SelectedSurface?.IsAvailable != true)
+                RefreshStatusFromProvider();
             NotifyLayoutFlags();
         }
         finally

@@ -109,12 +109,14 @@ public sealed partial class ConPtySession : IDisposable
         {
             if (process is not null && !process.IsInvalid)
                 TerminateProcess(process, 1);
-            if (pseudoConsole != IntPtr.Zero)
-                ClosePseudoConsole(pseudoConsole);
+            // Close pipes before ClosePseudoConsole so conhost cannot stall waiting for
+            // buffered output to drain when StartReadLoop has not started yet.
             inputRead?.Dispose();
             inputWrite.Dispose();
             outputRead?.Dispose();
             outputWrite?.Dispose();
+            if (pseudoConsole != IntPtr.Zero)
+                ClosePseudoConsole(pseudoConsole);
             process?.Dispose();
             job?.Dispose();
             throw;
@@ -193,10 +195,10 @@ public sealed partial class ConPtySession : IDisposable
     [GeneratedRegex("\u001b\\][^\\u0007\\u001b]*(?:\\u0007|\\u001b\\\\)")]
     private static partial Regex OscSequence();
 
-    [GeneratedRegex("\u001b\\[[0-9;?]*[ -/]*[@-~]")]
+    [GeneratedRegex("\u001b\\[[0-9:;<=>?]*[ -/]*[@-~]")]
     private static partial Regex CsiSequence();
 
-    [GeneratedRegex("\u001b.")]
+    [GeneratedRegex("\u001b[()*+\\-./#%].|\u001b.")]
     private static partial Regex SimpleEscapeSequence();
 
     private static string StripAnsi(string text)

@@ -44,19 +44,11 @@ public sealed class SshJumpTunnel : IDisposable
         _upstream = upstream;
     }
 
-    public string JumpHost => _jumpClient.ConnectionInfo.Host;
-
     public int LocalPort => (int)_forward.BoundPort;
 
     /// <summary>Loopback listeners owned by this route, exposed for Debug MCP cleanup checks.</summary>
     internal System.Collections.Generic.IReadOnlyList<int> LocalPortsForDebug =>
         _upstream is null ? [LocalPort] : [LocalPort, .. _upstream.LocalPortsForDebug];
-
-    public static SshJumpTunnel Open(
-        Connection jump,
-        string targetHost,
-        int targetPort,
-        SshDialOptions options) => Open([jump], targetHost, targetPort, options);
 
     /// <summary>Opens a validated route in network order, from the outermost jump inward.</summary>
     public static SshJumpTunnel Open(
@@ -67,6 +59,15 @@ public sealed class SshJumpTunnel : IDisposable
     {
         if (jumps.Count == 0)
             throw new ArgumentException("A jump route must contain at least one SSH connection.", nameof(jumps));
+        if (string.IsNullOrWhiteSpace(targetHost))
+            throw new InvalidOperationException("Host is empty.");
+        foreach (var hop in jumps)
+        {
+            if (string.IsNullOrWhiteSpace(hop.Host))
+                throw new InvalidOperationException("Host is empty.");
+            if (string.IsNullOrWhiteSpace(hop.Username))
+                throw new InvalidOperationException("Username is required for SSH.");
+        }
         SshJumpTunnel? tunnel = null;
         try
         {
@@ -156,6 +157,11 @@ public static class SshDialer
             var jumps = ResolveJumpRoute(connection, resolveConnection);
             if (jumps.Count > 0)
             {
+                if (string.IsNullOrWhiteSpace(connection.Host))
+                    throw new InvalidOperationException("Host is empty.");
+                if (string.IsNullOrWhiteSpace(connection.Username))
+                    throw new InvalidOperationException("Username is required for SSH.");
+
                 tunnel = SshJumpTunnel.Open(jumps, host, port, options);
                 info = SshConnectionFactory.Build(connection, options.PromptUser, "127.0.0.1", tunnel.LocalPort, options.TargetMfa);
             }

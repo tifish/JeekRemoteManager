@@ -267,7 +267,7 @@ public static class VncViewer
                           ?? throw new InvalidOperationException("Could not start the VNC viewer.");
 
             if (tunnel is not null)
-                _ = CloseTunnelOnExitAsync(process, tunnel);
+                _ = CloseTunnelOnExitAsync(process.Id, tunnel);
             return process;
         }
         catch
@@ -277,15 +277,18 @@ public static class VncViewer
         }
     }
 
-    private static async Task CloseTunnelOnExitAsync(Process process, SshJumpTunnel tunnel)
+    private static async Task CloseTunnelOnExitAsync(int processId, SshJumpTunnel tunnel)
     {
         try
         {
-            await process.WaitForExitAsync().ConfigureAwait(false);
+            // Open an independent Process handle so callers can dispose their returned
+            // Process safely without tripping ObjectDisposedException and severing the tunnel.
+            using var watched = Process.GetProcessById(processId);
+            await watched.WaitForExitAsync().ConfigureAwait(false);
         }
         catch
         {
-            // The handle is gone either way; the tunnel has nothing left to serve.
+            // The process already exited or its handle is gone; the tunnel has nothing left to serve.
         }
         finally
         {

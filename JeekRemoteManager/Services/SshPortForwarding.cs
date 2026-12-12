@@ -196,17 +196,21 @@ public static class SshPortForwarding
         var results = new List<(PortForwardSpec, ForwardedPort?, string?)>();
         foreach (var spec in specs)
         {
-            var port = spec.Create();
+            ForwardedPort? port = null;
             try
             {
+                port = spec.Create();
                 client.AddForwardedPort(port);
                 port.Start();
                 results.Add((spec, port, null));
             }
             catch (Exception ex)
             {
-                try { client.RemoveForwardedPort(port); } catch { /* not added */ }
-                try { port.Dispose(); } catch { /* best effort */ }
+                if (port is not null)
+                {
+                    try { client.RemoveForwardedPort(port); } catch { /* not added */ }
+                    try { port.Dispose(); } catch { /* best effort */ }
+                }
                 results.Add((spec, null, ex.Message));
             }
         }
@@ -229,7 +233,5 @@ public static class SshPortForwarding
 /// <summary>Started forwards, stopped together when disposed.</summary>
 public sealed class PortForwardSet(IReadOnlyList<ForwardedPort> ports) : IDisposable
 {
-    public IReadOnlyList<ForwardedPort> Ports => ports;
-
     public void Dispose() => SshPortForwarding.StopAll(ports);
 }

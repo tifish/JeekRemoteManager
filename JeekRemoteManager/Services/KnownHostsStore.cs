@@ -240,7 +240,6 @@ public sealed class KnownHostsStore
     {
         try
         {
-            using var lease = SharedDataFile.Acquire(FilePath);
             SharedDataFile.WriteAllTextAtomic(
                 FilePath,
                 JsonSerializer.Serialize(map, RemoteManagerJsonContext.Default.DictionaryStringString));

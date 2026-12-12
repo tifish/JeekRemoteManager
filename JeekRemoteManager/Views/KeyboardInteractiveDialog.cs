@@ -53,12 +53,19 @@ public static class KeyboardInteractiveDialog
         if (window is null)
             return null;
 
-        // The handshake blocks a worker; if the main window is hidden or
-        // minimized the dialog would otherwise sit behind nothing.
-        window.Show();
-        if (window.WindowState == WindowState.Minimized)
-            window.WindowState = WindowState.Normal;
-        window.Activate();
+        // The handshake blocks a worker; if the main window is hidden, minimized, or on
+        // a disconnected monitor, ActivateMainWindow restores it onto a visible screen.
+        if (window is MainWindow mainWindow)
+        {
+            mainWindow.ActivateMainWindow();
+        }
+        else
+        {
+            window.Show();
+            if (window.WindowState == WindowState.Minimized)
+                window.WindowState = WindowState.Normal;
+            window.Activate();
+        }
         return window;
     }
 

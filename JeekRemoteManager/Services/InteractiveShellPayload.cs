@@ -34,7 +34,7 @@ public static class InteractiveShellPayloadRunner
         var beginMarker = "__JRM_BEGIN_" + token + "__";
         var exitMarkerPrefix = "__JRM_EXIT_" + token + "__:";
         var payloadDelimiter = BuildPayloadDelimiter(token);
-        var encodedPayload = Convert.ToBase64String(CompressPayload(normalizedPayload, encoding ?? TerminalEncoding.Utf8));
+        var encodedPayload = EncodePayloadForShell(normalizedPayload, encoding);
         var encodedPayloadLines = SplitLines(encodedPayload, EncodedPayloadLineLength);
 
         // Everything the interactive shell reads as a separate command makes it print
@@ -44,12 +44,11 @@ public static class InteractiveShellPayloadRunner
         // epilogue — status capture, hook sourcing, echo restore, exit marker — shares
         // ONE logical line with the heredoc pipeline, so the shell reads a single
         // command and nothing is prompted or echoed after the script's own output.
-        // Disable interactive pagers (less/more). Otherwise git/systemctl/man open `less`,
-        // print "(END)", and never reach the EXIT marker — the AI then calls terminal_interrupt.
+        // Disable interactive pagers (less/more) strictly inside the pipeline subshell so
+        // git/systemctl/man never stall on `less` during script/agent runs, while leaving
+        // the user's interactive shell environment (e.g. LESS=-R) untouched afterwards.
         var prepareCommand =
             "stty -echo 2>/dev/null || true; " +
-            "export PAGER=cat GIT_PAGER=cat SYSTEMD_PAGER=cat MANPAGER=cat " +
-            "BAT_PAGER=cat DELTA_PAGER=cat GH_PAGER=cat LESS= LV=; " +
             "__jrm_old_ps2=${PS2-}; PS2=; " +
             "__jrm_current_shell_hook=${TMPDIR:-/tmp}/jeekremote-current-shell-" + token + "-$$.sh; " +
             "if ( umask 077 && : > \"$__jrm_current_shell_hook\" ) 2>/dev/null; then " +
@@ -59,7 +58,10 @@ public static class InteractiveShellPayloadRunner
             "printf '\\n%s%s\\n' '__JRM_READY_' '" + token + "__'\n";
 
         var executeCommand =
-            "base64 -d <<'" + payloadDelimiter + "' | gzip -dc | { printf '\\n%s%s\\n' '__JRM_BEGIN_' '" + token + "__'; sh -s; }; " +
+            "base64 -d <<'" + payloadDelimiter + "' | gzip -dc | { " +
+            "export PAGER=cat GIT_PAGER=cat SYSTEMD_PAGER=cat MANPAGER=cat " +
+            "BAT_PAGER=cat DELTA_PAGER=cat GH_PAGER=cat LESS= LV=; " +
+            "printf '\\n%s%s\\n' '__JRM_BEGIN_' '" + token + "__'; sh -s; }; " +
             "__jrm_status=$?; " +
             "if [ \"$__jrm_status\" -eq 0 ] && [ -n \"${__jrm_current_shell_hook:-}\" ] && [ -s \"$__jrm_current_shell_hook\" ]; then . \"$__jrm_current_shell_hook\" >/dev/null 2>&1 || true; fi; " +
             "if [ -n \"${__jrm_current_shell_hook:-}\" ]; then rm -f \"$__jrm_current_shell_hook\" 2>/dev/null || true; fi; " +
@@ -233,10 +235,10 @@ public sealed class InteractiveShellPayloadMonitor
         if (_output.Length >= required)
             return;
 
-        var size = _output.Length;
+        long size = _output.Length;
         while (size < required)
-            size *= 2;
-        Array.Resize(ref _output, size);
+            size = Math.Min(Array.MaxLength, size * 2);
+        Array.Resize(ref _output, (int)size);
     }
 
     /// <summary>

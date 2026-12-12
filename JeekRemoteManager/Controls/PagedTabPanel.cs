@@ -85,13 +85,22 @@ public sealed class PagedTabPanel : Panel
 
     protected override Size ArrangeOverride(Size finalSize)
     {
-        // Arrange off-page headers outside the clipped viewport. IsVisible stays true:
-        // hiding a TabItem would also hide it from keyboard selection and automation.
-        foreach (var child in Children)
-            child.Arrange(new Rect(-10000, -10000, child.DesiredSize.Width, child.DesiredSize.Height));
+        // Arrange each child once: on-page matching headers at their computed bounds,
+        // everything else off-screen. IsVisible stays true so keyboard selection and
+        // automation remain intact.
+        var pageBounds = new Dictionary<Control, Rect>(_matching.Length);
         for (var i = 0; i < _matching.Length; i++)
+        {
             if (_layout.Items[i].Page == CurrentPage)
-                _matching[i].Arrange(_layout.Items[i].Bounds);
+                pageBounds[_matching[i]] = _layout.Items[i].Bounds;
+        }
+
+        foreach (var child in Children)
+        {
+            child.Arrange(pageBounds.TryGetValue(child, out var bounds)
+                ? bounds
+                : new Rect(-10000, -10000, child.DesiredSize.Width, child.DesiredSize.Height));
+        }
         var state = (CurrentPage, PageCount, MatchingCount, TotalRows);
         if (state != _lastNotified)
         {

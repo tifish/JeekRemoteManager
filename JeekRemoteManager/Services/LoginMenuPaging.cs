@@ -150,7 +150,7 @@ public static class LoginMenuPager
         {
             var text = snapshot();
             var entries = LoginMenuSelection.ParseEntries(text);
-            result = LoginMenuSelection.ResolveFromEntries(entries, keyword);
+            result = LoginMenuSelection.Resolve(text, keyword);
             // An ambiguous page is a real answer: paging past it would silently pick a
             // machine from a later page over the ones already matching here.
             if (result.Success || result.Ambiguous || pageKeySequence is null)

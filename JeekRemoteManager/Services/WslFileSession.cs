@@ -99,13 +99,14 @@ public sealed class WslFileSession : IFileSystemSession
             ?? throw new InvalidOperationException("Could not start wsl.exe.");
         process.StandardInput.Close();
 
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeoutCts.CancelAfter(TimeSpan.FromSeconds(30));
+
         // Drain raw bytes asynchronously so WaitForExitAsync honors cancellation/timeout,
         // UTF-8 Linux $HOME paths aren't mangled by the ANSI code page, and UTF-16LE
         // wsl.exe error messages (written to stdout or stderr) are decoded cleanly.
-        var outputTask = ReadAllBytesAsync(process.StandardOutput.BaseStream, cancellationToken);
-        var errorTask = ReadAllBytesAsync(process.StandardError.BaseStream, cancellationToken);
-        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeoutCts.CancelAfter(TimeSpan.FromSeconds(30));
+        var outputTask = ReadAllBytesAsync(process.StandardOutput.BaseStream, timeoutCts.Token);
+        var errorTask = ReadAllBytesAsync(process.StandardError.BaseStream, timeoutCts.Token);
         try
         {
             await process.WaitForExitAsync(timeoutCts.Token).ConfigureAwait(false);
@@ -113,16 +114,29 @@ public sealed class WslFileSession : IFileSystemSession
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             try { process.Kill(entireProcessTree: true); } catch { /* ignore */ }
+            await ObserveAsync(outputTask).ConfigureAwait(false);
+            await ObserveAsync(errorTask).ConfigureAwait(false);
             throw new TimeoutException("WSL did not respond while resolving the home directory.");
         }
         catch (OperationCanceledException)
         {
             try { process.Kill(entireProcessTree: true); } catch { /* ignore */ }
+            await ObserveAsync(outputTask).ConfigureAwait(false);
+            await ObserveAsync(errorTask).ConfigureAwait(false);
             throw;
         }
 
-        var outputBytes = await outputTask.ConfigureAwait(false);
-        var errorBytes = await errorTask.ConfigureAwait(false);
+        byte[] outputBytes;
+        byte[] errorBytes;
+        try
+        {
+            outputBytes = await outputTask.ConfigureAwait(false);
+            errorBytes = await errorTask.ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new TimeoutException("WSL did not respond while resolving the home directory.");
+        }
 
         if (process.ExitCode != 0)
         {
@@ -136,6 +150,11 @@ public sealed class WslFileSession : IFileSystemSession
 
         var home = DecodeWslOutput(outputBytes).Trim();
         return home.StartsWith('/') ? home : "/";
+    }
+
+    private static async Task ObserveAsync(Task task)
+    {
+        try { await task.ConfigureAwait(false); } catch { /* ignored on teardown */ }
     }
 
     private static async Task<byte[]> ReadAllBytesAsync(Stream stream, CancellationToken cancellationToken)
@@ -211,9 +230,29 @@ public sealed class WslFileSession : IFileSystemSession
             var source = ToUnc(oldPath);
             var target = ToUnc(newPath);
             if (Directory.Exists(source))
+            {
+                // .NET's Directory.Move rejects case-only renames on Windows even on WSL's case-sensitive ext4.
+                if (string.Equals(source, target, StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(source, target, StringComparison.Ordinal))
+                {
+                    var parent = Path.GetDirectoryName(source)!;
+                    var temporary = Path.Combine(parent, ".jrm-rename-" + Guid.NewGuid().ToString("N"));
+                    Directory.Move(source, temporary);
+                    try { Directory.Move(temporary, target); }
+                    catch
+                    {
+                        try { Directory.Move(temporary, source); } catch { /* best effort */ }
+                        throw;
+                    }
+                    return;
+                }
+
                 Directory.Move(source, target);
+            }
             else
+            {
                 File.Move(source, target);
+            }
         }
 
         public void DeleteFile(string path)
@@ -252,14 +291,21 @@ public sealed class WslFileSession : IFileSystemSession
 
         private static void CopyWithProgress(Stream source, Stream destination, Action<ulong> progress)
         {
-            var buffer = new byte[128 * 1024];
-            ulong total = 0;
-            int read;
-            while ((read = source.Read(buffer, 0, buffer.Length)) > 0)
+            var buffer = System.Buffers.ArrayPool<byte>.Shared.Rent(128 * 1024);
+            try
             {
-                destination.Write(buffer, 0, read);
-                total += (ulong)read;
-                progress(total);
+                ulong total = 0;
+                int read;
+                while ((read = source.Read(buffer, 0, buffer.Length)) > 0)
+                {
+                    destination.Write(buffer, 0, read);
+                    total += (ulong)read;
+                    progress(total);
+                }
+            }
+            finally
+            {
+                System.Buffers.ArrayPool<byte>.Shared.Return(buffer);
             }
         }
     }

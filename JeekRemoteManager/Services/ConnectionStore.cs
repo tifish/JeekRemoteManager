@@ -146,12 +146,18 @@ public class ConnectionStore
     /// <summary>Switches the store to a different root folder, creating it if needed.</summary>
     public void SetRoot(string newRoot)
     {
-        using var lease = SharedDataFile.Acquire(newRoot);
-        RootPath = newRoot;
-        Directory.CreateDirectory(RootPath);
-        BastionProfiles.SetRoot(RootPath);
-        SshMfaProfiles = CreateSshMfaProfileStore(RootPath);
-        KnownSignature = null;
+        lock (_ownWriteGate)
+        {
+            _writeVersion++;
+            using var lease = SharedDataFile.Acquire(newRoot);
+            RootPath = newRoot;
+            Directory.CreateDirectory(RootPath);
+            BastionProfiles.SetRoot(RootPath);
+            SshMfaProfiles = CreateSshMfaProfileStore(RootPath);
+            lock (_textCache)
+                _textCache.Clear();
+            KnownSignature = null;
+        }
     }
 
     // --- Reading the tree ---
@@ -188,9 +194,42 @@ public class ConnectionStore
     private void WriteInPlace(Connection connection, string filePath)
     {
         using var lease = SharedDataFile.Acquire(RootPath);
+        WriteInPlaceCore(connection, filePath);
+    }
+
+    private void WriteInPlaceCore(Connection connection, string filePath)
+    {
         EnsureConnectionId(connection);
         var json = JsonSerializer.Serialize(connection, RemoteManagerJsonContext.Default.Connection);
         SharedDataFile.WriteAllTextAtomic(filePath, json);
+        InvalidateTextCachePath(filePath);
+    }
+
+    private void InvalidateTextCachePath(string filePath)
+    {
+        var full = Path.GetFullPath(filePath);
+        lock (_textCache)
+            _textCache.Remove(full);
+    }
+
+    private void InvalidateTextCacheSubtree(string folderPath)
+    {
+        var prefix = Path.GetFullPath(folderPath).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        lock (_textCache)
+        {
+            List<string>? toRemove = null;
+            foreach (var key in _textCache.Keys)
+            {
+                if (key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                    (toRemove ??= []).Add(key);
+            }
+
+            if (toRemove is not null)
+            {
+                foreach (var key in toRemove)
+                    _textCache.Remove(key);
+            }
+        }
     }
 
     /// <summary>
@@ -328,6 +367,16 @@ public class ConnectionStore
                         yield return param.Value;
                 }
             }
+        }
+    }
+
+    public bool HasAnySshMfaProfiles()
+    {
+        try { return SshMfaProfiles.List().Count > 0; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            // Treat an unreadable/corrupt profile directory as existing data so startup prompts Unlock rather than crashing.
+            return true;
         }
     }
 
@@ -493,23 +542,31 @@ public class ConnectionStore
     {
         if (string.IsNullOrWhiteSpace(id))
             return null;
+        if (!Directory.Exists(RootPath))
+            return null;
         ConnectionFileSnapshot? found = null;
-        foreach (var file in AllConnectionFiles())
+        var options = new EnumerationOptions
+        {
+            RecurseSubdirectories = true,
+            IgnoreInaccessible = true,
+            AttributesToSkip = 0,
+        };
+        foreach (var file in new DirectoryInfo(RootPath).EnumerateFiles("*" + FileExtension, options))
         {
             Connection candidate;
             try
             {
-                var text = ReadConnectionText(new FileInfo(file));
+                var text = ReadConnectionText(file);
                 if (!text.Contains(id, StringComparison.OrdinalIgnoreCase))
                     continue;
-                candidate = LoadFromText(file, text);
+                candidate = LoadFromText(file.FullName, text);
             }
             catch { continue; }
             if (!string.Equals(candidate.ConnectionId, id, StringComparison.OrdinalIgnoreCase))
                 continue;
             if (found is not null)
                 throw new InvalidOperationException($"Jump host identity '{id}' is ambiguous: multiple saved connections use it.");
-            found = new ConnectionFileSnapshot(file, candidate);
+            found = new ConnectionFileSnapshot(file.FullName, candidate);
         }
         return found;
     }
@@ -599,15 +656,16 @@ public class ConnectionStore
         {
             var known = KnownSignature;
             var before = known is null ? null : ComputeSignatureEntries();
-            var savedEntries = new HashSet<string>(StringComparer.Ordinal);
+            var savedRelativePaths = new HashSet<string>(StringComparer.Ordinal);
             var savedCount = 0;
 
             OwnWrite(() =>
             {
+                using var lease = SharedDataFile.Acquire(RootPath);
                 foreach (var (connection, filePath) in edits)
                 {
-                    WriteInPlace(connection, filePath);
-                    savedEntries.Add(Path.GetRelativePath(RootPath, filePath) + "|");
+                    WriteInPlaceCore(connection, filePath);
+                    savedRelativePaths.Add(Path.GetRelativePath(RootPath, filePath));
                     savedCount++;
                 }
             });
@@ -617,7 +675,11 @@ public class ConnectionStore
 
             var after = ComputeSignatureEntries();
             if (before.Except(after).Concat(after.Except(before))
-                .All(entry => savedEntries.Any(prefix => entry.StartsWith(prefix, StringComparison.Ordinal))))
+                .All(entry =>
+                {
+                    var sep = entry.IndexOf('|');
+                    return sep >= 0 && savedRelativePaths.Contains(entry[..sep]);
+                }))
             {
                 KnownSignature = HashSignature(after);
                 OwnEditsAdoptedForDebug++;
@@ -648,12 +710,14 @@ public class ConnectionStore
 
         var json = JsonSerializer.Serialize(connection, RemoteManagerJsonContext.Default.Connection);
         SharedDataFile.WriteAllTextAtomic(targetPath, json);
+        InvalidateTextCachePath(targetPath);
 
         if (!string.IsNullOrEmpty(previousFilePath)
             && !PathsEqual(targetPath, previousFilePath)
             && File.Exists(previousFilePath))
         {
             File.Delete(previousFilePath);
+            InvalidateTextCachePath(previousFilePath);
         }
 
         return targetPath;
@@ -662,25 +726,37 @@ public class ConnectionStore
     /// <summary>Moves a connection file to the Recycle Bin, so the delete can be undone.</summary>
     public void DeleteFile(string filePath)
     {
-        using var lease = SharedDataFile.Acquire(RootPath);
-        if (File.Exists(filePath))
-            OwnWrite(() => RecycleBin.Send(filePath));
+        OwnWrite(() =>
+        {
+            using var lease = SharedDataFile.Acquire(RootPath);
+            if (File.Exists(filePath))
+            {
+                RecycleBin.Send(filePath);
+                InvalidateTextCachePath(filePath);
+            }
+        });
     }
 
     /// <summary>Moves a folder and everything under it to the Recycle Bin.</summary>
     public void DeleteFolder(string folderPath)
     {
-        using var lease = SharedDataFile.Acquire(RootPath);
-        if (Directory.Exists(folderPath))
-            OwnWrite(() => RecycleBin.Send(folderPath));
+        OwnWrite(() =>
+        {
+            using var lease = SharedDataFile.Acquire(RootPath);
+            if (Directory.Exists(folderPath))
+            {
+                RecycleBin.Send(folderPath);
+                InvalidateTextCacheSubtree(folderPath);
+            }
+        });
     }
 
     /// <summary>Creates a new sub-folder with a unique name; returns its path.</summary>
     public string CreateFolder(string parentPath, string desiredName)
     {
-        using var lease = SharedDataFile.Acquire(RootPath);
         return OwnWrite(() =>
         {
+            using var lease = SharedDataFile.Acquire(RootPath);
             Directory.CreateDirectory(parentPath);
             var path = UniqueFolderPath(parentPath, SanitizeName(desiredName));
             Directory.CreateDirectory(path);
@@ -691,35 +767,38 @@ public class ConnectionStore
     /// <summary>Renames a folder; returns the new path.</summary>
     public string RenameFolder(string folderPath, string newName)
     {
-        using var lease = SharedDataFile.Acquire(RootPath);
-        var parent = Path.GetDirectoryName(folderPath)!;
-        var target = Path.Combine(parent, SanitizeName(newName));
-        if (string.Equals(Path.GetFullPath(target), Path.GetFullPath(folderPath), StringComparison.Ordinal))
-            return folderPath;
-
-        if (PathsEqual(target, folderPath))
+        var normalizedFolder = Path.TrimEndingDirectorySeparator(folderPath);
+        return OwnWrite(() =>
         {
-            // Directory.Move rejects paths differing only by case on Windows.
-            // Use a sibling on the same volume, restoring the source if step two fails.
-            var temporary = Path.Combine(parent, ".jrm-rename-" + Guid.NewGuid().ToString("N"));
-            OwnWrite(() =>
+            using var lease = SharedDataFile.Acquire(RootPath);
+            var parent = Path.GetDirectoryName(normalizedFolder)!;
+            var target = Path.Combine(parent, SanitizeName(newName));
+            if (string.Equals(Path.GetFullPath(target), Path.GetFullPath(normalizedFolder), StringComparison.Ordinal))
+                return normalizedFolder;
+
+            if (PathsEqual(target, normalizedFolder))
             {
-                Directory.Move(folderPath, temporary);
+                // Directory.Move rejects paths differing only by case on Windows.
+                // Use a sibling on the same volume, restoring the source if step two fails.
+                var temporary = Path.Combine(parent, ".jrm-rename-" + Guid.NewGuid().ToString("N"));
+                Directory.Move(normalizedFolder, temporary);
                 try { Directory.Move(temporary, target); }
                 catch
                 {
-                    Directory.Move(temporary, folderPath);
+                    Directory.Move(temporary, normalizedFolder);
                     throw;
                 }
-            });
+                InvalidateTextCacheSubtree(normalizedFolder);
+                return target;
+            }
+
+            if (Directory.Exists(target))
+                target = UniqueFolderPath(parent, SanitizeName(newName));
+
+            Directory.Move(normalizedFolder, target);
+            InvalidateTextCacheSubtree(normalizedFolder);
             return target;
-        }
-
-        if (Directory.Exists(target))
-            target = UniqueFolderPath(parent, SanitizeName(newName));
-
-        OwnWrite(() => Directory.Move(folderPath, target));
-        return target;
+        });
     }
 
     // --- Copy / move (for clipboard operations) ---
@@ -727,13 +806,14 @@ public class ConnectionStore
     /// <summary>Copies a connection file into a folder, giving it a unique name. Returns the new path.</summary>
     public string CopyFileInto(string filePath, string targetFolder, bool includeSshScriptBindings = true)
     {
-        using var lease = SharedDataFile.Acquire(RootPath);
         return OwnWrite(() =>
         {
+            using var lease = SharedDataFile.Acquire(RootPath);
             Directory.CreateDirectory(targetFolder);
             var baseName = Path.GetFileNameWithoutExtension(filePath);
             var target = UniqueFilePath(targetFolder, baseName);
             CopyConnectionFile(filePath, target, includeSshScriptBindings);
+            InvalidateTextCachePath(target);
             return target;
         });
     }
@@ -745,17 +825,19 @@ public class ConnectionStore
     /// </summary>
     public string MoveFileInto(string filePath, string targetFolder)
     {
-        using var lease = SharedDataFile.Acquire(RootPath);
-        var sourceFolder = Path.GetDirectoryName(filePath);
-        if (PathsEqual(sourceFolder, targetFolder))
-            return filePath;
-
         return OwnWrite(() =>
         {
+            using var lease = SharedDataFile.Acquire(RootPath);
+            var sourceFolder = Path.GetDirectoryName(filePath);
+            if (PathsEqual(sourceFolder, targetFolder))
+                return filePath;
+
             Directory.CreateDirectory(targetFolder);
             var baseName = Path.GetFileNameWithoutExtension(filePath);
             var target = UniqueFilePath(targetFolder, baseName);
             File.Move(filePath, target);
+            InvalidateTextCachePath(filePath);
+            InvalidateTextCachePath(target);
             return target;
         });
     }
@@ -765,11 +847,11 @@ public class ConnectionStore
     {
         if (IsSameOrInside(folderPath, targetParent))
             throw new IOException("Cannot copy a folder into itself or a descendant.");
-        using var lease = SharedDataFile.Acquire(RootPath);
         return OwnWrite(() =>
         {
+            using var lease = SharedDataFile.Acquire(RootPath);
             Directory.CreateDirectory(targetParent);
-            var name = Path.GetFileName(folderPath.TrimEnd(Path.DirectorySeparatorChar));
+            var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(folderPath));
             var target = UniqueFolderPath(targetParent, name);
             CopyDirectory(folderPath, target, includeSshScriptBindings);
             return target;
@@ -784,17 +866,19 @@ public class ConnectionStore
     {
         if (IsSameOrInside(folderPath, targetParent))
             throw new IOException("Cannot move a folder into itself or a descendant.");
-        using var lease = SharedDataFile.Acquire(RootPath);
-        var currentParent = Path.GetDirectoryName(folderPath.TrimEnd(Path.DirectorySeparatorChar));
-        if (PathsEqual(currentParent, targetParent))
-            return folderPath;
-
+        var normalizedFolder = Path.TrimEndingDirectorySeparator(folderPath);
         return OwnWrite(() =>
         {
+            using var lease = SharedDataFile.Acquire(RootPath);
+            var currentParent = Path.GetDirectoryName(normalizedFolder);
+            if (PathsEqual(currentParent, targetParent))
+                return normalizedFolder;
+
             Directory.CreateDirectory(targetParent);
-            var name = Path.GetFileName(folderPath.TrimEnd(Path.DirectorySeparatorChar));
+            var name = Path.GetFileName(normalizedFolder);
             var target = UniqueFolderPath(targetParent, name);
-            Directory.Move(folderPath, target);
+            Directory.Move(normalizedFolder, target);
+            InvalidateTextCacheSubtree(normalizedFolder);
             return target;
         });
     }
