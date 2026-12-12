@@ -8,7 +8,7 @@ JeekRemoteManager 是一个 Windows 桌面的远程连接管理器：把 SSH / R
 
 - **一切围绕"一条终端字节流"展开。** SSH shell channel 和本地 ConPTY 进程被抽象成同一个 `ITerminalChannel`，登录命令、脚本执行、ZMODEM、AI 工具全都建在这个抽象之上，而不是各自再开一条链路。
 - **凭据只进不出。** 密码、私钥口令一律以主密码派生的 `jrm1` 信封落盘，任何对外接口（MCP 工具、日志、诊断快照）只回答"有没有"，不回答"是什么"。
-- **可被 agent 驱动。** 应用自带两套 MCP 服务端：产品面给用户的 AI 用，调试面给开发用的 agent 用。两套面永不合并。
+- **可被 agent 驱动。** 应用在单一命名管道上提供统一的 MCP 服务端（产品工具 + 诊断与调试探针，已移除反射式 `ObjectGraph` 调用以兼容 Native AOT）。
 
 ## 进程与模块
 
@@ -21,7 +21,7 @@ JeekRemoteManager.exe            Avalonia 桌面应用（唯一的有状态进�
 └── Controls/                    自定义控件（登录命令编辑器）
 
 JeekRemoteManagerMcp.exe         MCP stdio 适配器（无状态转发器）
-JeekTools.NET/                   submodule：McpHost、AutoUpdater、SettingsStorage、ObjectGraph 等通用件
+JeekTools.NET/                   submodule：McpHost、McpPipeServer、JeekTools.Update（自更新）、SettingsStorage 等通用件
 Tests/SmokeTest/                 控制台断言集，直接引用主工程的类
 ```
 
@@ -32,7 +32,7 @@ Tests/SmokeTest/                 控制台断言集，直接引用主工程的�
 - `TerminalView`：`.axaml.cs`（生命周期、输入、输出管线）、`.Connection.cs`（拨号、通道、重连、登录命令与堡垒机复用）、`.Panels.cs`、`.AgentTools.cs`、`.Transfers.cs`（拖放上传与 ZMODEM）、`.FindAndLog.cs`。
 - `MainWindow`：`.axaml.cs`、`.TerminalTabs.cs`、`.Tree.cs`、`.Layout.cs`、`.Dialogs.cs`；设置对话框是独立的 `SettingsDialog` 类，只通过委托拿窗口提供的服务（选文件夹、改主密码）。
 - `MainWindowViewModel`：`.cs`、`.Tree.cs`、`.TreeCommands.cs`、`.Watcher.cs`、`.Scripts.cs`、`.Maintenance.cs`。
-- `DebugMcpServer`：`.cs`（宿主、对象图、通用工具）加按领域分的探针文件 `.Terminal.cs`、`.Ssh.cs`、`.Connections.cs`、`.Mcp.cs`、`.Agents.cs`、`.Bastion.cs`。
+- `DebugMcpServer`：`.cs`（宿主、通用诊断工具）加按领域分的探针 partial 文件（`.Terminal.cs`、`.Ssh.cs`、`.SshMfa*.cs`、`.Connections.cs`、`.Mcp.cs`、`.Agents.cs`、`.Bastion.cs`、`.JumpHosts.cs`、`.BackgroundPortForwards.cs`、`.MultiEdit.cs`、`.PrivateKeyDrop.cs`、`.Scripts.cs`、`.TabPagination.cs`、`.TabSideClose.cs`、`.TreeRename.cs`、`.TreeVirtualization.cs`、`.UiDesign.cs`、`.Wsl.cs`）。
 
 拆分只移动整块成员、不改行为。仍然成立的一点：SSH 会话的生命周期还在 `TerminalView`（视图层）里，只是有了自己的文件。把它抽成独立于视图的会话对象是下一步，但它牵动堡垒机复用、登录命令和面板的全部时序，而这些时序只有在真实堡垒机上才能完整回归，所以没有和这次拆分一起做。
 
@@ -55,7 +55,7 @@ Tests/SmokeTest/                 控制台断言集，直接引用主工程的�
 3. **字体回退链。** 终端默认字体 Cascadia Mono 没有 CJK 字形，显式排出中日韩字体的回退顺序，不能依赖平台的通用回退。
 4. **注册固定 MCP 适配器。** 失败只记警告，不阻断 GUI。
 5. **`ShutdownMode = OnExplicitShutdown`。** 关主窗口只是隐藏到托盘，退出走托盘菜单。
-6. **启动两套 MCP 服务端。** Debug 面和 Product 面在所有构建中都会在各自的命名管道上监听；应用写给用户 agent 配置的永远只指向 Product 面。
+6. **启动统一 MCP 服务端。** 在单一命名管道上注册产品工具与调试诊断探针；Release 用裸管道名，Debug 带 worktree 实例 id。
 7. **主密码闸门。** 先试 DPAPI 缓存静默解锁；解出来的密钥还必须能真正解开至少一个已存在的 `jrm1` blob，否则视为不可用并重新提问。用户取消就退出进程——没有"跳过加密"这条路。
 8. 主窗口构建、托盘菜单构建、后台更新检查。
 

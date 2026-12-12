@@ -138,8 +138,6 @@ public sealed class SharedSshClient
             if (!_shellCapacity.HasCapacity)
             {
                 throw new SshChannelCapacityException(
-                    _shellCapacity.ActiveChannels,
-                    _shellCapacity.KnownLimit ?? _shellCapacity.ActiveChannels,
                     "This SSH transport has no free shell channels.");
             }
 
@@ -175,8 +173,6 @@ public sealed class SharedSshClient
                 }
 
                 throw new SshChannelCapacityException(
-                    limit,
-                    limit,
                     $"SSH shell channel did not open within {ShellOpenTimeoutSeconds} seconds. "
                     + $"The observed channel limit for this transport is {limit}.",
                     ex);
@@ -185,8 +181,6 @@ public sealed class SharedSshClient
             {
                 var limit = _shellCapacity.RecordObservedLimit();
                 throw new SshChannelCapacityException(
-                    limit,
-                    limit,
                     $"The server rejected another shell channel. "
                     + $"The observed channel limit for this transport is {limit}.",
                     ex);
@@ -386,17 +380,8 @@ public sealed class SharedShellStreamLease : IDisposable
 
 public sealed class SshChannelCapacityException : InvalidOperationException
 {
-    public SshChannelCapacityException(
-        int activeChannels,
-        int channelLimit,
-        string message,
-        Exception? innerException = null)
+    public SshChannelCapacityException(string message, Exception? innerException = null)
         : base(message, innerException)
     {
-        ActiveChannels = activeChannels;
-        ChannelLimit = channelLimit;
     }
-
-    public int ActiveChannels { get; }
-    public int ChannelLimit { get; }
 }

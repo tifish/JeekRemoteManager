@@ -110,7 +110,7 @@ public static class AutoUpdateService
         }
     }
 
-    public static string? TryGetReusableStagedPackageDir() =>
+    public static string? TryGetReusableStagedExePath() =>
         _stagedVersion == RemoteCommitCount && !string.IsNullOrEmpty(_stagedExePath) && File.Exists(_stagedExePath)
             ? _stagedExePath
             : null;

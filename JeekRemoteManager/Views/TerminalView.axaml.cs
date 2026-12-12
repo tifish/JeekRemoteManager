@@ -237,20 +237,9 @@ public partial class TerminalView : UserControl
     // declared dead. A live shell, menu, or foreground program answers at once.
     private static readonly TimeSpan UnresponsiveChannelProbeTimeout = TimeSpan.FromSeconds(5);
 
-    // Strips ANSI escape sequences (CSI colors/cursor, OSC titles, other Fe escapes) and
-    // stray control characters so captured shell output reads as plain text in the AI panel
-    // and when fed back to the model. Keeps tab/newline.
-    private static readonly Regex AnsiAndControlChars = new(
-        "\u001b\\[[0-9;?]*[ -/]*[@-~]" +
-        "|\u001b\\][\\s\\S]*?(?:\u0007|\u001b\\\\)" +
-        "|\u001b[@-_]" +
-        "|[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]",
-        RegexOptions.Compiled);
-
     private static string CleanShellOutput(string text)
     {
-        text = AnsiAndControlChars.Replace(text, string.Empty);
-        text = text.Replace("\r\n", "\n").Replace('\r', '\n');
+        text = AnsiTextStripper.StripOnce(text, loneCarriageReturnAsNewline: true);
 
         // InteractiveShellPayloadMonitor returns the full raw stream, including the prepare
         // command echo and READY/BEGIN/EXIT markers. The AI panel only wants the script body
@@ -431,6 +420,7 @@ public partial class TerminalView : UserControl
         ToolTip.SetTip(FindPreviousButton, Jeek.Avalonia.Localization.Localizer.Get("FindPrevious"));
         ToolTip.SetTip(FindNextButton, Jeek.Avalonia.Localization.Localizer.Get("FindNext"));
         ToolTip.SetTip(FindCloseButton, Jeek.Avalonia.Localization.Localizer.Get("Close"));
+        _aiViewModel?.RefreshLocalization();
     }
 
     private static void ReleaseLocalValueBindings(params Control[] roots)

@@ -69,13 +69,11 @@ public static class KeyboardInteractiveDialog
         return window;
     }
 
-    public static Task<string?> ShowAsync(
+    public static async Task<string?> ShowAsync(
         Window? owner,
         SshConnectionFactory.KeyboardInteractiveChallenge challenge,
         CancellationToken cancellationToken = default)
     {
-        var tcs = new TaskCompletionSource<string?>();
-
         var request = string.IsNullOrWhiteSpace(challenge.Request)
             ? Localizer.Get("SshAuthResponse")
             : challenge.Request.Trim();
@@ -156,6 +154,24 @@ public static class KeyboardInteractiveDialog
             Content = body,
         };
 
+        dialog.Opened += (_, _) => box.Focus();
+
+        var cancellation = cancellationToken.Register(() => Dispatcher.UIThread.Post(() => dialog.Close()));
+        dialog.Closed += (_, _) => cancellation.Dispose();
+        if (cancellationToken.IsCancellationRequested)
+        {
+            cancellation.Dispose();
+            return null;
+        }
+
+        if (owner is not null)
+        {
+            ok.Click += (_, _) => dialog.Close(box.Text ?? "");
+            cancel.Click += (_, _) => dialog.Close(null);
+            return await dialog.ShowDialog<string?>(owner);
+        }
+
+        var tcs = new TaskCompletionSource<string?>();
         ok.Click += (_, _) =>
         {
             tcs.TrySetResult(box.Text ?? "");
@@ -167,21 +183,7 @@ public static class KeyboardInteractiveDialog
             dialog.Close();
         };
         dialog.Closed += (_, _) => tcs.TrySetResult(null);
-        dialog.Opened += (_, _) => box.Focus();
-
-        var cancellation = cancellationToken.Register(() => Dispatcher.UIThread.Post(() => dialog.Close()));
-        dialog.Closed += (_, _) => cancellation.Dispose();
-        if (cancellationToken.IsCancellationRequested)
-        {
-            cancellation.Dispose();
-            return Task.FromResult<string?>(null);
-        }
-
-        if (owner is null)
-            dialog.Show();
-        else
-            dialog.ShowDialog(owner);
-
-        return tcs.Task;
+        dialog.Show();
+        return await tcs.Task;
     }
 }

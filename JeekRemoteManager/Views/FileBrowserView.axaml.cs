@@ -406,20 +406,35 @@ public partial class FileBrowserView : UserControl
         return folders.Count > 0 ? folders[0].TryGetLocalPath() : null;
     }
 
-    private Task<bool> ConfirmAsync(string title, string message)
+    private async Task<bool> ConfirmAsync(string title, string message)
     {
         if (TopLevel.GetTopLevel(this) is not Window owner)
-            return Task.FromResult(false);
+            return false;
 
-        var tcs = new TaskCompletionSource<bool>();
         var yes = new Button
         {
             Content = Localizer.Get("DialogYes"),
             MinWidth = 88,
-            IsDefault = true,
+            IsDefault = false,
             Classes = { "danger" },
         };
-        var no = new Button { Content = Localizer.Get("DialogNo"), MinWidth = 88, IsCancel = true };
+        var no = new Button
+        {
+            Content = Localizer.Get("DialogNo"),
+            MinWidth = 88,
+            IsDefault = true,
+            IsCancel = true,
+            Classes = { "accent" },
+        };
+
+        // Keep destructive remote deletion visually separated on the left from the safe default on the right.
+        var actions = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
+            Children = { yes },
+        };
+        Grid.SetColumn(no, 2);
+        actions.Children.Add(no);
 
         var dialog = new Window
         {
@@ -434,32 +449,23 @@ public partial class FileBrowserView : UserControl
                 Spacing = 16,
                 Children =
                 {
-                    new TextBlock { Text = message, TextWrapping = Avalonia.Media.TextWrapping.Wrap },
-                    new StackPanel
-                    {
-                        Orientation = Orientation.Horizontal,
-                        HorizontalAlignment = HorizontalAlignment.Right,
-                        Spacing = 8,
-                        Children = { yes, no },
-                    },
+                    DialogHeading.Create("\uE7BA", message, warning: true),
+                    actions,
                 },
             },
         };
 
-        yes.Click += (_, _) => { tcs.TrySetResult(true); dialog.Close(); };
-        no.Click += (_, _) => { tcs.TrySetResult(false); dialog.Close(); };
-        dialog.Closed += (_, _) => tcs.TrySetResult(false);
+        yes.Click += (_, _) => dialog.Close(true);
+        no.Click += (_, _) => dialog.Close(false);
 
-        dialog.ShowDialog(owner);
-        return tcs.Task;
+        return await dialog.ShowDialog<bool>(owner);
     }
 
-    private Task<string?> PromptAsync(string title, string message, string initial)
+    private async Task<string?> PromptAsync(string title, string message, string initial)
     {
         if (TopLevel.GetTopLevel(this) is not Window owner)
-            return Task.FromResult<string?>(null);
+            return null;
 
-        var tcs = new TaskCompletionSource<string?>();
         var input = new TextBox { Text = initial };
         var ok = new Button
         {
@@ -504,12 +510,10 @@ public partial class FileBrowserView : UserControl
             },
         };
 
-        ok.Click += (_, _) => { tcs.TrySetResult(input.Text); dialog.Close(); };
-        cancel.Click += (_, _) => { tcs.TrySetResult(null); dialog.Close(); };
-        dialog.Closed += (_, _) => tcs.TrySetResult(null);
+        ok.Click += (_, _) => dialog.Close(input.Text);
+        cancel.Click += (_, _) => dialog.Close(null);
         dialog.Opened += (_, _) => { input.Focus(); input.SelectAll(); };
 
-        dialog.ShowDialog(owner);
-        return tcs.Task;
+        return await dialog.ShowDialog<string?>(owner);
     }
 }

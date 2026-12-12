@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -10,6 +11,7 @@ using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 using Jeek.Avalonia.Localization;
 using JeekRemoteManager.Services;
 using JeekRemoteManager.ViewModels;
@@ -58,6 +60,9 @@ public sealed class McpProjectLinkDialog : Window
     private bool _isGlobalScope;
     private bool _suppressDirectoryScan;
     private bool _suppressScopeChange;
+    private int _directoryProbeGeneration;
+    private int _directoryScanGeneration;
+    private bool _isClosed;
 
     private McpProjectLinkDialog(
         string title,
@@ -102,7 +107,17 @@ public sealed class McpProjectLinkDialog : Window
             Content = Localizer.Get("McpLinkBrowse"),
             MinWidth = 88,
         };
-        browse.Click += async (_, _) => await BrowseAsync();
+        browse.Click += async (_, _) =>
+        {
+            try
+            {
+                await BrowseAsync();
+            }
+            catch (Exception ex)
+            {
+                SetStatus(ex.Message, error: true);
+            }
+        };
 
         _lastUsedButton = new Button
         {
@@ -306,13 +321,14 @@ public sealed class McpProjectLinkDialog : Window
         layout.Children.Add(agentCard);
         Content = layout;
 
-        _directoryBox.TextChanged += (_, _) => UpdateActionState();
-        _directoryBox.LostFocus += (_, _) => ScanDirectory();
+        Closed += (_, _) => _isClosed = true;
+        _directoryBox.TextChanged += (_, _) => ScheduleDirectoryActionStateUpdate();
+        _directoryBox.LostFocus += (_, _) => _ = ScanDirectoryAsync();
         _directoryBox.KeyDown += (_, e) =>
         {
             if (e.Key == Avalonia.Input.Key.Enter)
             {
-                ScanDirectory();
+                _ = ScanDirectoryAsync();
                 e.Handled = true;
             }
         };
@@ -730,6 +746,7 @@ public sealed class McpProjectLinkDialog : Window
         if (_suppressDirectoryScan || _isGlobalScope)
             return;
 
+        Interlocked.Increment(ref _directoryScanGeneration);
         var directory = TargetDirectoryText.Trim();
         if (directory.Length > 0 && Directory.Exists(directory))
         {
@@ -748,6 +765,91 @@ public sealed class McpProjectLinkDialog : Window
         }
 
         UpdateActionState();
+    }
+
+    private async Task ScanDirectoryAsync()
+    {
+        if (_suppressDirectoryScan || _isGlobalScope || _isClosed)
+            return;
+
+        var generation = Interlocked.Increment(ref _directoryScanGeneration);
+        var directory = TargetDirectoryText.Trim();
+        if (directory.Length == 0)
+        {
+            SetAllChecked(false);
+            ApplyActionEnabled(false);
+            return;
+        }
+
+        var (exists, written) = await Task.Run(() =>
+        {
+            try
+            {
+                if (!Directory.Exists(directory))
+                    return (false, (IReadOnlyList<string>?)null);
+                return (true, _detectWritten(directory));
+            }
+            catch
+            {
+                return (true, (IReadOnlyList<string>?)null);
+            }
+        });
+
+        if (_isClosed || _isGlobalScope || generation != Volatile.Read(ref _directoryScanGeneration))
+            return;
+        if (!string.Equals(TargetDirectoryText.Trim(), directory, StringComparison.Ordinal))
+            return;
+
+        if (exists && written is not null)
+            SetSelectedTargetPaths(written);
+        else
+            SetAllChecked(false);
+
+        ApplyActionEnabled(exists);
+    }
+
+    private void ScheduleDirectoryActionStateUpdate()
+    {
+        if (_isGlobalScope)
+        {
+            ApplyActionEnabled(true);
+            return;
+        }
+
+        var directory = TargetDirectoryText.Trim();
+        var generation = Interlocked.Increment(ref _directoryProbeGeneration);
+        if (directory.Length == 0)
+        {
+            ApplyActionEnabled(false);
+            return;
+        }
+
+        _ = ProbeDirectoryExistsAsync(directory, generation);
+    }
+
+    private async Task ProbeDirectoryExistsAsync(string directory, int generation)
+    {
+        try
+        {
+            await Task.Delay(120);
+            if (_isClosed || _isGlobalScope || generation != Volatile.Read(ref _directoryProbeGeneration))
+                return;
+
+            var exists = await Task.Run(() =>
+            {
+                try { return Directory.Exists(directory); }
+                catch { return false; }
+            });
+
+            if (_isClosed || _isGlobalScope || generation != Volatile.Read(ref _directoryProbeGeneration))
+                return;
+
+            ApplyActionEnabled(exists);
+        }
+        catch
+        {
+            // Ignore probe errors while typing.
+        }
     }
 
     private void ApplyLastUsed()
@@ -846,7 +948,13 @@ public sealed class McpProjectLinkDialog : Window
 
     private void UpdateActionState()
     {
+        Interlocked.Increment(ref _directoryProbeGeneration);
         var enabled = _isGlobalScope || Directory.Exists(TargetDirectoryText.Trim());
+        ApplyActionEnabled(enabled);
+    }
+
+    private void ApplyActionEnabled(bool enabled)
+    {
         _writeButton.IsEnabled = enabled;
         _removeAllButton.IsEnabled = enabled;
     }

@@ -71,9 +71,53 @@ public sealed class ZmodemTriggerDetector
         [ZmodemConstants.ZPAD, ZmodemConstants.ZDLE, ZmodemConstants.ZBIN32, (byte)ZmodemHeaderType.ZRINIT];
 
     // Reused across packets: it settles at the largest packet size seen and then stops
-    // growing, so a steady stream allocates only the display buffer it hands back.
+    // growing, so a steady stream allocates only when a partial trigger is split across reads.
+    private const int MaxRetainedPendingCapacity = 64 * 1024;
     private byte[] _pending = [];
     private int _pendingLength;
+
+    /// <summary>
+    /// Zero-copy fast path for callers that already hold a byte array and treat
+    /// <paramref name="displayBytes"/> as read-only: when nothing is pending and the packet
+    /// neither contains nor ends with a trigger prefix, <paramref name="data"/> is handed
+    /// straight back without allocating a copy.
+    /// </summary>
+    public ZmodemDetection? Append(byte[] data, out byte[] displayBytes)
+    {
+        displayBytes = [];
+        if (data.Length == 0)
+            return null;
+
+        if (_pendingLength == 0)
+        {
+            var span = data.AsSpan();
+            if (FindTrigger(span) is { } directTrigger)
+            {
+                var (index, direction) = directTrigger;
+                return new ZmodemDetection(direction, span[..index].ToArray(), span[index..].ToArray());
+            }
+
+            var directRetain = PartialTriggerTailLength(span);
+            if (directRetain == 0)
+            {
+                displayBytes = data;
+                return null;
+            }
+
+            if (directRetain == data.Length)
+            {
+                AppendPending(span);
+                return null;
+            }
+
+            var directFlush = data.Length - directRetain;
+            displayBytes = span[..directFlush].ToArray();
+            AppendPending(span[directFlush..]);
+            return null;
+        }
+
+        return Append(data.AsSpan(), out displayBytes);
+    }
 
     public ZmodemDetection? Append(ReadOnlySpan<byte> data, out byte[] displayBytes)
     {
@@ -167,10 +211,16 @@ public sealed class ZmodemTriggerDetector
     public byte[] Flush()
     {
         if (_pendingLength == 0)
+        {
+            if (_pending.Length > MaxRetainedPendingCapacity)
+                _pending = [];
             return [];
+        }
 
         var bytes = _pending.AsSpan(0, _pendingLength).ToArray();
         _pendingLength = 0;
+        if (_pending.Length > MaxRetainedPendingCapacity)
+            _pending = [];
         return bytes;
     }
 
@@ -292,6 +342,8 @@ public sealed class ZmodemSession
     private readonly Func<CancellationToken, ValueTask<byte>> _readByteAsync;
     private readonly Action<string>? _trace;
     private readonly Queue<byte> _pushback = new();
+    private byte[] _rxBuffer = new byte[8192];
+    private readonly List<byte> _txSubpacketBuffer = new(8192 + 64);
     private ZmodemHeaderFormat _lastHeaderFormat = ZmodemHeaderFormat.Hex;
     private bool _peerSupportsCrc32 = true;
 
@@ -418,7 +470,7 @@ public sealed class ZmodemSession
     private async Task<string?> ReceiveFileAsync(string destinationFolder, CancellationToken cancellationToken)
     {
         var packet = await ReadDataSubpacketAsync(cancellationToken).ConfigureAwait(false);
-        var info = ZmodemFileInfo.Parse(packet.Data);
+        var info = ZmodemFileInfo.Parse(packet.Data.Span);
         Trace($"RX file metadata name=\"{info.FileName}\" size={info.Size?.ToString() ?? "unknown"}");
         if (string.IsNullOrWhiteSpace(info.FileName))
         {
@@ -822,7 +874,7 @@ public sealed class ZmodemSession
         timeoutCts.CancelAfter(HeaderTimeout);
         var token = timeoutCts.Token;
 
-        var data = new List<byte>(8192);
+        var rxCount = 0;
         ZmodemFrameEnd end;
 
         try
@@ -836,14 +888,16 @@ public sealed class ZmodemSession
                     break;
                 }
 
-                if (data.Count >= MaxDataSubpacketBytes)
+                if (rxCount >= MaxDataSubpacketBytes)
                 {
                     Trace($"RX data subpacket exceeded {MaxDataSubpacketBytes} bytes without a frame end");
                     throw new InvalidDataException(
                         $"ZMODEM data subpacket exceeded {MaxDataSubpacketBytes} bytes without a frame terminator.");
                 }
 
-                data.Add(item.Byte!.Value);
+                if (rxCount == _rxBuffer.Length)
+                    Array.Resize(ref _rxBuffer, Math.Min(MaxDataSubpacketBytes, _rxBuffer.Length * 2));
+                _rxBuffer[rxCount++] = item.Byte!.Value;
             }
 
             if (_lastHeaderFormat == ZmodemHeaderFormat.Bin32)
@@ -852,13 +906,11 @@ public sealed class ZmodemSession
                 for (var i = 0; i < crcBytes.Length; i++)
                     crcBytes[i] = await ReadEscapedDataByteAsync(token).ConfigureAwait(false);
 
-                // Span overload: the IReadOnlyList one boxes the enumerator and makes an
-                // interface call per byte of the subpacket.
-                var expected = ZmodemCrc.Crc32(CollectionsMarshal.AsSpan(data), (byte)end);
+                var expected = ZmodemCrc.Crc32(_rxBuffer.AsSpan(0, rxCount), (byte)end);
                 var actual = BinaryPrimitives.ReadUInt32LittleEndian(crcBytes);
                 if (expected != actual)
                 {
-                    Trace($"RX data CRC32 mismatch end={end} len={data.Count} expected=0x{expected:x8} actual=0x{actual:x8}");
+                    Trace($"RX data CRC32 mismatch end={end} len={rxCount} expected=0x{expected:x8} actual=0x{actual:x8}");
                     throw new InvalidDataException("ZMODEM CRC32 mismatch.");
                 }
             }
@@ -868,11 +920,11 @@ public sealed class ZmodemSession
                 for (var i = 0; i < crcBytes.Length; i++)
                     crcBytes[i] = await ReadEscapedDataByteAsync(token).ConfigureAwait(false);
 
-                var expected = ZmodemCrc.Crc16(CollectionsMarshal.AsSpan(data), (byte)end);
+                var expected = ZmodemCrc.Crc16(_rxBuffer.AsSpan(0, rxCount), (byte)end);
                 var actual = BinaryPrimitives.ReadUInt16BigEndian(crcBytes);
                 if (expected != actual)
                 {
-                    Trace($"RX data CRC16 mismatch end={end} len={data.Count} expected=0x{expected:x4} actual=0x{actual:x4}");
+                    Trace($"RX data CRC16 mismatch end={end} len={rxCount} expected=0x{expected:x4} actual=0x{actual:x4}");
                     throw new InvalidDataException("ZMODEM CRC16 mismatch.");
                 }
             }
@@ -883,8 +935,8 @@ public sealed class ZmodemSession
             throw new TimeoutException("Timed out waiting for ZMODEM data.");
         }
 
-        Trace($"RX data end={end} len={data.Count} crcFormat={_lastHeaderFormat}");
-        return new ZmodemDataSubpacket(data.ToArray(), end);
+        Trace($"RX data end={end} len={rxCount} crcFormat={_lastHeaderFormat}");
+        return new ZmodemDataSubpacket(_rxBuffer.AsMemory(0, rxCount), end);
     }
 
     // ValueTask on the per-byte reads: with the queue handing bytes out synchronously
@@ -1030,7 +1082,10 @@ public sealed class ZmodemSession
 
     private Task SendDataSubpacketAsync(ReadOnlyMemory<byte> data, ZmodemFrameEnd end, CancellationToken cancellationToken)
     {
-        var output = new List<byte>(data.Length + 16);
+        var output = _txSubpacketBuffer;
+        output.Clear();
+        if (output.Capacity < data.Length + 16)
+            output.Capacity = data.Length + 16;
         AppendEscaped(output, data.Span);
         output.Add(ZmodemConstants.ZDLE);
         output.Add((byte)end);
@@ -1259,7 +1314,7 @@ internal readonly record struct ZmodemHeader(
     }
 }
 
-internal readonly record struct ZmodemDataSubpacket(byte[] Data, ZmodemFrameEnd End);
+internal readonly record struct ZmodemDataSubpacket(ReadOnlyMemory<byte> Data, ZmodemFrameEnd End);
 
 internal readonly record struct ZmodemEscapedRead(byte? Byte, ZmodemFrameEnd? FrameEnd)
 {
@@ -1270,18 +1325,18 @@ internal readonly record struct ZmodemEscapedRead(byte? Byte, ZmodemFrameEnd? Fr
 
 internal sealed record ZmodemFileInfo(string FileName, long? Size, DateTimeOffset? ModifiedAt)
 {
-    public static ZmodemFileInfo Parse(byte[] data)
+    public static ZmodemFileInfo Parse(ReadOnlySpan<byte> data)
     {
-        var firstNull = Array.IndexOf(data, (byte)0);
+        var firstNull = data.IndexOf((byte)0);
         if (firstNull < 0)
             return new ZmodemFileInfo(Encoding.UTF8.GetString(data).Trim(), null, null);
 
-        var name = Encoding.UTF8.GetString(data, 0, firstNull).Trim();
-        var metadataLength = Array.IndexOf(data, (byte)0, firstNull + 1) is var secondNull && secondNull >= 0
-            ? secondNull - firstNull - 1
-            : data.Length - firstNull - 1;
-        var metadata = metadataLength > 0
-            ? Encoding.ASCII.GetString(data, firstNull + 1, metadataLength)
+        var name = Encoding.UTF8.GetString(data[..firstNull]).Trim();
+        var afterFirstNull = data[(firstNull + 1)..];
+        var secondNull = afterFirstNull.IndexOf((byte)0);
+        var metadataSlice = secondNull >= 0 ? afterFirstNull[..secondNull] : afterFirstNull;
+        var metadata = metadataSlice.Length > 0
+            ? Encoding.ASCII.GetString(metadataSlice)
             : "";
         var parts = metadata.Split(' ', StringSplitOptions.RemoveEmptyEntries);
 

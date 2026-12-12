@@ -1,14 +1,24 @@
-# Run the installer's actual copy step against isolated directories, without
-# downloading a release, stopping an app, or creating a shortcut.
+# Run install.cmd's actual copy/preserve/cleanup step against isolated directories,
+# without downloading a release, stopping an app, or creating shortcuts.
 $ErrorActionPreference = "Stop"
 $repoRoot = Split-Path -Parent $PSScriptRoot
-$installer = Get-Content -LiteralPath (Join-Path $repoRoot "install.ps1") -Raw
-$copyStart = $installer.IndexOf('# 4. Mirror the package')
-$copyEnd = $installer.IndexOf('Remove-Item -Recurse -Force $tempRoot', $copyStart)
-if ($copyStart -lt 0 -or $copyEnd -lt 0) { throw "Installer copy step not found." }
+$installerPath = Join-Path $repoRoot "install.cmd"
+$installer = [System.IO.File]::ReadAllText($installerPath, [System.Text.Encoding]::UTF8)
+
+$helpersStart = $installer.IndexOf('function Copy-FileWithRetry')
+$helpersEnd = $installer.IndexOf('function New-Shortcut', $helpersStart)
+$copyStart = $installer.IndexOf('# --- BEGIN COPY AND CLEANUP ---')
+$copyEnd = $installer.IndexOf('# --- END COPY AND CLEANUP ---', $copyStart)
+if ($helpersStart -lt 0 -or $helpersEnd -lt 0 -or $copyStart -lt 0 -or $copyEnd -lt 0) {
+    throw "Installer helper or copy/cleanup section not found in install.cmd."
+}
+
+$PreservedPrefixes = @('config/', 'connections/', 'scripts/', 'logs/')
+. ([scriptblock]::Create($installer.Substring($helpersStart, $helpersEnd - $helpersStart)))
 $installerStep = [scriptblock]::Create($installer.Substring($copyStart, $copyEnd - $copyStart))
+
 $testRoot = Join-Path ([IO.Path]::GetTempPath()) ("Jrm install test " + [guid]::NewGuid())
-$stageDir = Join-Path $testRoot "package"
+$payloadRoot = Join-Path $testRoot "package"
 
 function Write-FixtureFile([string]$root, [string]$relativePath, [string]$value) {
     $path = Join-Path $root $relativePath
@@ -24,12 +34,12 @@ function Assert-File([string]$relativePath, [string]$expected) {
 }
 
 function Test-CopyStep($copyStep, $InstallDir) {
-    Write-FixtureFile $stageDir "JeekRemoteManager.exe" "fixture"
-    Write-FixtureFile $stageDir "Data\Scripts\Example suite\params.conf" "TARGET=string"
-    Write-FixtureFile $stageDir "Data\Scripts\Example suite\run.sh" "echo first"
+    Write-FixtureFile $payloadRoot "JeekRemoteManager.exe" "fixture"
+    Write-FixtureFile $payloadRoot "Data\Scripts\Example suite\params.conf" "TARGET=string"
+    Write-FixtureFile $payloadRoot "Data\Scripts\Example suite\run.sh" "echo first"
     foreach ($name in @("Config", "Connections", "Scripts", "Logs")) {
-        Write-FixtureFile $stageDir "$name\package-only.txt" "must not install"
-        Write-FixtureFile $stageDir "Data\$name\bundled.txt" "bundled"
+        Write-FixtureFile $payloadRoot "$name\package-only.txt" "must not install"
+        Write-FixtureFile $payloadRoot "Data\$name\bundled.txt" "bundled"
     }
 
     & $copyStep
@@ -44,8 +54,10 @@ function Test-CopyStep($copyStep, $InstallDir) {
 
     Write-FixtureFile $InstallDir "Scripts\Custom suite\run.sh" "keep custom script"
     Write-FixtureFile $InstallDir "Data\Scripts\Obsolete suite\run.sh" "remove old suite"
+    Write-FixtureFile $InstallDir "Libs\old.dll" "remove legacy Libs folder"
+    Write-FixtureFile $InstallDir "runtimes\win-x64\old.dll" "remove legacy runtimes folder"
     Write-FixtureFile $InstallDir "stale.dll" "remove old binary"
-    Write-FixtureFile $stageDir "Data\Scripts\Example suite\run.sh" "echo updated"
+    Write-FixtureFile $payloadRoot "Data\Scripts\Example suite\run.sh" "echo updated"
     & $copyStep
     Assert-File "Data\Scripts\Example suite\run.sh" "echo updated"
     Assert-File "Scripts\Custom suite\run.sh" "keep custom script"
@@ -53,7 +65,7 @@ function Test-CopyStep($copyStep, $InstallDir) {
         Assert-File "$name\user-only.txt" "keep user data"
         Assert-File "$name\package-only.txt" "keep local version"
     }
-    foreach ($relativePath in @("Data\Scripts\Obsolete suite", "stale.dll")) {
+    foreach ($relativePath in @("Data\Scripts\Obsolete suite", "Libs", "runtimes", "stale.dll")) {
         if (Test-Path -LiteralPath (Join-Path $InstallDir $relativePath)) { throw "Stale package content survived: $relativePath" }
     }
 }

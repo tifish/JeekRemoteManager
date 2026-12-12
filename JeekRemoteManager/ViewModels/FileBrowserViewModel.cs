@@ -275,8 +275,6 @@ public partial class FileBrowserViewModel : ViewModelBase, IDisposable
 
     public bool HasBrowseSession => _browseSession is not null;
 
-    public bool HasTransferSession => _transferSession is not null;
-
     // ---- Navigation ----
 
     [RelayCommand]

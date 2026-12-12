@@ -802,7 +802,11 @@ internal static class SshMfaDialog
                         Children = { copyIcon, copyLabel },
                     },
                 };
-                copyButton.Click += async (_, _) => await CopyEntryCodeAsync(entry);
+                copyButton.Click += async (_, _) =>
+                {
+                    try { await CopyEntryCodeAsync(entry); }
+                    catch { ShowError(error, "SshMfaStoreError"); }
+                };
 
                 var editButton = new Button
                 {
@@ -813,8 +817,15 @@ internal static class SshMfaDialog
                 };
                 editButton.Click += async (_, _) =>
                 {
-                    list.SelectedItem = entry;
-                    await EditAsync(entry.Choice);
+                    try
+                    {
+                        list.SelectedItem = entry;
+                        await EditAsync(entry.Choice);
+                    }
+                    catch
+                    {
+                        ShowError(error, "SshMfaStoreError");
+                    }
                 };
 
                 var removeIcon = new TextBlock
@@ -829,7 +840,11 @@ internal static class SshMfaDialog
                     Content = removeIcon,
                 };
                 ToolTip.SetTip(removeButton, Localizer.Get("SshMfaRemove"));
-                removeButton.Click += async (_, _) => await RemoveAsync(entry);
+                removeButton.Click += async (_, _) =>
+                {
+                    try { await RemoveAsync(entry); }
+                    catch { ShowError(error, "SshMfaStoreError"); }
+                };
 
                 var actionsColumn = new StackPanel
                 {
@@ -1221,8 +1236,16 @@ internal static class SshMfaDialog
             searchBox.Focus();
         };
 
-        add.Click += async (_, _) => await EditAsync(null);
-        emptyAddButton.Click += async (_, _) => await EditAsync(null);
+        add.Click += async (_, _) =>
+        {
+            try { await EditAsync(null); }
+            catch { ShowError(error, "SshMfaStoreError"); }
+        };
+        emptyAddButton.Click += async (_, _) =>
+        {
+            try { await EditAsync(null); }
+            catch { ShowError(error, "SshMfaStoreError"); }
+        };
         close.Click += (_, _) => manager.Close();
 
         list.DoubleTapped += async (_, e) =>
@@ -1235,7 +1258,8 @@ internal static class SshMfaDialog
             }
 
             e.Handled = true;
-            await CopyEntryCodeAsync(entry);
+            try { await CopyEntryCodeAsync(entry); }
+            catch { ShowError(error, "SshMfaStoreError"); }
         };
 
         manager.KeyDown += async (_, e) =>
@@ -1258,20 +1282,27 @@ internal static class SshMfaDialog
             if (searchBox.IsFocused || list.SelectedItem is not MfaProfileEntry selected)
                 return;
 
-            if (e.Key == Key.C && e.KeyModifiers.HasFlag(KeyModifiers.Control))
+            try
             {
-                e.Handled = true;
-                await CopyEntryCodeAsync(selected);
+                if (e.Key == Key.C && e.KeyModifiers.HasFlag(KeyModifiers.Control))
+                {
+                    e.Handled = true;
+                    await CopyEntryCodeAsync(selected);
+                }
+                else if (e.Key == Key.F2 && e.KeyModifiers == KeyModifiers.None)
+                {
+                    e.Handled = true;
+                    await EditAsync(selected.Choice);
+                }
+                else if (e.Key == Key.Delete && e.KeyModifiers == KeyModifiers.None)
+                {
+                    e.Handled = true;
+                    await RemoveAsync(selected);
+                }
             }
-            else if (e.Key == Key.F2 && e.KeyModifiers == KeyModifiers.None)
+            catch
             {
-                e.Handled = true;
-                await EditAsync(selected.Choice);
-            }
-            else if (e.Key == Key.Delete && e.KeyModifiers == KeyModifiers.None)
-            {
-                e.Handled = true;
-                await RemoveAsync(selected);
+                ShowError(error, "SshMfaStoreError");
             }
         };
 
@@ -1290,7 +1321,7 @@ internal static class SshMfaDialog
 
     private static TextBlock CreateIcon(string glyph, double fontSize) => new()
     {
-        FontFamily = new FontFamily("Segoe MDL2 Assets"),
+        Classes = { "icon" },
         FontSize = fontSize,
         Text = glyph,
         HorizontalAlignment = HorizontalAlignment.Center,
@@ -1555,8 +1586,16 @@ internal static class SshMfaDialog
             if (accounts.SelectedItem is string label && (string.IsNullOrWhiteSpace(name.Text) || name.Text == suggestedName))
                 name.Text = suggestedName = label;
         };
-        openQr.Click += async (_, _) => await ReadQrAsync(pickQrImage ?? (() => PickQrImageAsync(dialog)));
-        pasteQr.Click += async (_, _) => await ReadQrAsync(() => ReadClipboardImageAsync(dialog), "SshMfaQrClipboardEmpty");
+        openQr.Click += async (_, _) =>
+        {
+            try { await ReadQrAsync(pickQrImage ?? (() => PickQrImageAsync(dialog))); }
+            catch (Exception ex) { ShowError(error, ex.Message); }
+        };
+        pasteQr.Click += async (_, _) =>
+        {
+            try { await ReadQrAsync(() => ReadClipboardImageAsync(dialog), "SshMfaQrClipboardEmpty"); }
+            catch (Exception ex) { ShowError(error, ex.Message); }
+        };
         useKey.Click += (_, _) =>
         {
             imported = [];

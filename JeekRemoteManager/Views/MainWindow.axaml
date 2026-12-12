@@ -973,8 +973,24 @@
                                                          Text="{Binding WslStartDirectory, Mode=TwoWay}"
                                                          PlaceholderText="{l:Localize WslStartDirectoryWatermark}" />
 
-                                                <TextBlock Grid.Row="1" Grid.Column="0" Classes="label" Text="{l:Localize LoginCommands}"
-                                                           VerticalAlignment="Top" Margin="0,6,0,0" />
+                                                <StackPanel Grid.Row="1" Grid.Column="0"
+                                                            Orientation="Horizontal" Spacing="6"
+                                                            VerticalAlignment="Top" Margin="0,4,0,0">
+                                                    <TextBlock Classes="label" Text="{l:Localize LoginCommands}"
+                                                               VerticalAlignment="Center" />
+                                                    <Button x:Name="WslLoginCommandsHelpButton"
+                                                            Width="24" Height="24"
+                                                            MinWidth="0" MinHeight="0" Padding="0"
+                                                            HorizontalContentAlignment="Center"
+                                                            VerticalContentAlignment="Center"
+                                                            Click="OnLoginCommandsHelpClick"
+                                                            ToolTip.Tip="{l:Localize LoginCommandsHelpTitle}">
+                                                        <TextBlock Text="?"
+                                                                   HorizontalAlignment="Center"
+                                                                   VerticalAlignment="Center"
+                                                                   TextAlignment="Center" />
+                                                    </Button>
+                                                </StackPanel>
                                                 <controls:LoginCommandsTextBox x:Name="WslLoginCommandsEditor"
                                                          Grid.Row="1" Grid.Column="1"
                                                          Classes="mono"

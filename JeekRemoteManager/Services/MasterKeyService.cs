@@ -226,6 +226,9 @@ public sealed class MasterKeyService
     /// <summary>Encrypts a clear-text password under an arbitrary master password.</summary>
     public static string EncryptWithPassword(string password, string clearText)
     {
+        if (string.IsNullOrEmpty(clearText))
+            return "";
+
         var secret = PasswordToBytes(password);
         try
         {

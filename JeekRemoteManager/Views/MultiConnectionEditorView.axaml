@@ -526,10 +526,25 @@
                                 </TextBox.InnerRightContent>
                             </TextBox>
 
-                            <TextBlock Grid.Row="1" Grid.Column="0" Classes="label"
-                                       Classes.modified="{Binding IsLoginCommandsModified}"
-                                       Text="{l:Localize LoginCommands}"
-                                       VerticalAlignment="Top" Margin="0,6,0,0" />
+                            <StackPanel Grid.Row="1" Grid.Column="0"
+                                        Orientation="Horizontal" Spacing="6"
+                                        VerticalAlignment="Top" Margin="0,4,0,0">
+                                <TextBlock Classes="label"
+                                           Classes.modified="{Binding IsLoginCommandsModified}"
+                                           Text="{l:Localize LoginCommands}"
+                                           VerticalAlignment="Center" />
+                                <Button Width="24" Height="24"
+                                        MinWidth="0" MinHeight="0" Padding="0"
+                                        HorizontalContentAlignment="Center"
+                                        VerticalContentAlignment="Center"
+                                        Click="OnLoginCommandsHelpClick"
+                                        ToolTip.Tip="{l:Localize LoginCommandsHelpTitle}">
+                                    <TextBlock Text="?"
+                                               HorizontalAlignment="Center"
+                                               VerticalAlignment="Center"
+                                               TextAlignment="Center" />
+                                </Button>
+                            </StackPanel>
                             <controls:LoginCommandsTextBox Grid.Row="1" Grid.Column="1"
                                      Classes="mono"
                                      Text="{Binding LoginCommands, Mode=TwoWay}"

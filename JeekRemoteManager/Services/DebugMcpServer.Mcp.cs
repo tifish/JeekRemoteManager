@@ -115,6 +115,7 @@ internal static partial class DebugMcpServer
                 foreach (var arg in new[] { "--surface", "debug", "--pipe", pipeName, "--no-launch" })
                     psi.ArgumentList.Add(arg);
                 adapter = Process.Start(psi)!;
+                _ = adapter.StandardError.ReadToEndAsync();
                 for (var id = 1; id <= requestCount; id++)
                 {
                     await adapter.StandardInput.WriteLineAsync(new JsonObject
@@ -190,6 +191,7 @@ internal static partial class DebugMcpServer
             psi.ArgumentList.Add(arg);
 
         using var adapter = Process.Start(psi)!;
+        _ = adapter.StandardError.ReadToEndAsync();
         using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         async Task<JsonNode?> CallAsync(string line)
         {
@@ -378,6 +380,7 @@ internal static partial class DebugMcpServer
             foreach (var arg in new[] { "--surface", "debug", "--pipe", pipeName, "--no-launch" })
                 psi.ArgumentList.Add(arg);
             adapter = Process.Start(psi)!;
+            _ = adapter.StandardError.ReadToEndAsync();
 
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
             await adapter.StandardInput.WriteLineAsync(
@@ -543,7 +546,11 @@ internal static partial class DebugMcpServer
             Check("tools/list advertises terminal-tab reordering",
                 toolList.Contains("\"session_move\"", StringComparison.Ordinal)
                 && toolList.Contains("\"position\"", StringComparison.Ordinal));
-            Check("debug tools stay off the product surface", !toolList.Contains("\"get_value\"", StringComparison.Ordinal));
+            Check("unified pipe advertises diagnostic tools and omits removed reflection ObjectGraph tools",
+                toolList.Contains("\"read_logs\"", StringComparison.Ordinal)
+                && toolList.Contains("\"visual_tree\"", StringComparison.Ordinal)
+                && !toolList.Contains("\"get_value\"", StringComparison.Ordinal)
+                && !toolList.Contains("\"invoke\"", StringComparison.Ordinal));
             Check("command tools have no separate confirmation variants",
                 !toolList.Contains("\"terminal_run_danger\"", StringComparison.Ordinal)
                 && !toolList.Contains("\"terminal_run_batch_danger\"", StringComparison.Ordinal));

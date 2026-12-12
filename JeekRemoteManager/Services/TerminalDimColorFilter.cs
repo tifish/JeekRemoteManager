@@ -14,13 +14,15 @@ namespace JeekRemoteManager.Services;
 public sealed class TerminalDimColorFilter
 {
     private const int MaxCsiParamBytes = 256;
+    private const int DefaultOutputCapacity = 4096;
+    private const int MaxRetainedOutputCapacity = 64 * 1024;
 
     private bool _injectedDimGray;
     private bool _explicitColorActive;
     private bool _pendingEsc;
     // Reused across frames: a full-screen TUI repaint runs through here dozens of times a
     // second, and handing back a fresh array each time was pure garbage.
-    private byte[] _output = new byte[4096];
+    private byte[] _output = new byte[DefaultOutputCapacity];
     private int _outputLength;
     private readonly List<byte> _csiParams = new(64);
     // Reused per SGR sequence; a TUI repaint carries hundreds of them per frame.
@@ -37,6 +39,8 @@ public sealed class TerminalDimColorFilter
         _inCsi = false;
         _csiParams.Clear();
         _outputLength = 0;
+        if (_output.Length > MaxRetainedOutputCapacity)
+            _output = new byte[DefaultOutputCapacity];
     }
 
     /// <summary>
@@ -46,6 +50,8 @@ public sealed class TerminalDimColorFilter
     /// </summary>
     public ArraySegment<byte> Process(ReadOnlySpan<byte> data)
     {
+        if (_output.Length > MaxRetainedOutputCapacity && data.Length <= MaxRetainedOutputCapacity / 4)
+            _output = new byte[DefaultOutputCapacity];
         _outputLength = 0;
         var i = 0;
         if (_pendingEsc)

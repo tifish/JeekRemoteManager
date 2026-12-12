@@ -1,18 +1,19 @@
 @echo off
+rem Local IL build into bin\. Usage: Build.cmd [Debug|Release] (default: Debug)
+rem For official Native AOT release builds, use Publish.cmd.
 setlocal
 cd /d "%~dp0"
+set "CONFIG=%~1"
+if "%CONFIG%"=="" set "CONFIG=Debug"
 
-rem Release build into bin\. Cleans stale outputs first so NetBeauty / dependency
-rem churn does not leave orphan DLLs. Strips PDBs for a shippable tree.
-rem The main project also publishes the single-file MCP adapter beside the app.
 set "APP_EXE=%~dp0bin\JeekRemoteManager.exe"
-powershell.exe -NoProfile -Command "$target=[IO.Path]::GetFullPath($env:APP_EXE); foreach($process in (Get-CimInstance Win32_Process -Filter 'Name=''JeekRemoteManager.exe''')) { if($process.ExecutablePath -and [IO.Path]::GetFullPath($process.ExecutablePath) -eq $target) { Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue } }"
+powershell.exe -NoProfile -Command "$target=[IO.Path]::GetFullPath($env:APP_EXE); $ids=@(); foreach($process in (Get-CimInstance Win32_Process -Filter 'Name=''JeekRemoteManager.exe''')) { if($process.ExecutablePath -and [IO.Path]::GetFullPath($process.ExecutablePath) -eq $target) { $ids += $process.ProcessId; Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue } }; if($ids.Count -gt 0) { Wait-Process -Id $ids -Timeout 10 -ErrorAction SilentlyContinue }"
 
 del /q "bin\*.deps.json" "bin\*.runtimeconfig.json" "bin\*.dll" "bin\*.pdb" 2>nul
 rd /s /q "bin\Libs" 2>nul
-rd /s /q "bin\Logs" 2>nul
 
-dotnet build --configuration Release "%~dp0JeekRemoteManager\JeekRemoteManager.csproj"
+echo Building IL (%CONFIG%)...
+dotnet build "%~dp0JeekRemoteManager\JeekRemoteManager.csproj" -c %CONFIG% -p:PublishAot=false
 if errorlevel 1 (
     echo.
     echo Build FAILED.
@@ -20,8 +21,6 @@ if errorlevel 1 (
     exit /b 1
 )
 
-del /q /s bin\*.pdb 2>nul
-
 echo.
-echo Build succeeded -^> "%~dp0bin"
+echo Build succeeded (%CONFIG% IL) -^> "%~dp0bin"
 endlocal

@@ -38,10 +38,10 @@ internal static class SettingsDialog
     /// <param name="pickFolder">(suggested path, title) =&gt; chosen folder or null.</param>
     /// <param name="changeMasterPassword">Re-encrypts everything under a new master password.</param>
     /// <param name="previewTerminal">Applies a terminal appearance to the open terminals without saving it.</param>
-    public static Task<SettingsDialogResult?> ShowAsync(
+    public static async Task<SettingsDialogResult?> ShowAsync(
         Window owner,
         Func<string, string?, Task<string?>> pickFolder,
-        Action<string> changeMasterPassword,
+        Func<string, Task> changeMasterPasswordAsync,
         Action<TerminalAppearanceSettings> previewTerminal,
         StorageLocation current,
         string? currentCustomPath,
@@ -52,8 +52,6 @@ internal static class SettingsDialog
         string? currentEditorPath,
         TerminalAppearanceSettings currentTerminal)
     {
-        var tcs = new TaskCompletionSource<SettingsDialogResult?>();
-
         var userRadio = new RadioButton
         {
             GroupName = "storage",
@@ -127,12 +125,19 @@ internal static class SettingsDialog
 
         browseButton.Click += async (_, _) =>
         {
-            var picked = await pickFolder(customPath ?? string.Empty, Localizer.Get("DialogPickStorageTitle"));
-            if (picked is null)
-                return;
-            customPath = picked;
-            customRadio.IsChecked = true;
-            RefreshCustomPathText();
+            try
+            {
+                var picked = await pickFolder(customPath ?? string.Empty, Localizer.Get("DialogPickStorageTitle"));
+                if (picked is null)
+                    return;
+                customPath = picked;
+                customRadio.IsChecked = true;
+                RefreshCustomPathText();
+            }
+            catch
+            {
+                // Best-effort folder picker; leave the current path unchanged on failure.
+            }
         };
 
         // null code = follow system. Native names match the in-app language list.
@@ -262,13 +267,20 @@ internal static class SettingsDialog
         Window? dialog = null;
         editorBrowse.Click += async (_, _) =>
         {
-            var files = await (dialog ?? owner).StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            try
             {
-                Title = Localizer.Get("DialogPickEditorTitle"),
-                AllowMultiple = false,
-            });
-            if (files.Count > 0 && files[0].TryGetLocalPath() is { } picked)
-                editorBox.Text = picked;
+                var files = await (dialog ?? owner).StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+                {
+                    Title = Localizer.Get("DialogPickEditorTitle"),
+                    AllowMultiple = false,
+                });
+                if (files.Count > 0 && files[0].TryGetLocalPath() is { } picked)
+                    editorBox.Text = picked;
+            }
+            catch
+            {
+                // Best-effort file picker; leave the current editor path unchanged on failure.
+            }
         };
         var editorRow = new Grid
         {
@@ -538,15 +550,22 @@ internal static class SettingsDialog
 
         changePassword.Click += async (_, _) =>
         {
-            await MasterPasswordDialog.ShowAsync(
-                dialog,
-                Localizer.Get("MasterChangeTitle"),
-                Localizer.Get("MasterChangePrompt"),
-                newPassword =>
-                {
-                    changeMasterPassword(newPassword);
-                    return true;
-                });
+            try
+            {
+                await MasterPasswordDialog.ShowAsync(
+                    dialog,
+                    Localizer.Get("MasterChangeTitle"),
+                    Localizer.Get("MasterChangePrompt"),
+                    async newPassword =>
+                    {
+                        await changeMasterPasswordAsync(newPassword);
+                        return true;
+                    });
+            }
+            catch
+            {
+                // ChangeMasterPasswordAsync reports errors through the main window status bar.
+            }
         };
 
         ok.Click += (_, _) =>
@@ -571,7 +590,7 @@ internal static class SettingsDialog
             var checkOnStartup = checkOnStartupBox.IsChecked == true;
             var intervalHours = (intervalBox.SelectedItem as IntervalChoice)?.Hours ?? 0;
             committed = true;
-            tcs.TrySetResult(new SettingsDialogResult(
+            dialog.Close(new SettingsDialogResult(
                 storage,
                 storage == StorageLocation.CustomDirectory ? customPath : currentCustomPath,
                 language,
@@ -584,9 +603,8 @@ internal static class SettingsDialog
                     terminalSchemeBox.SelectedItem as string ?? TerminalAppearance.DefaultSchemeName,
                     terminalScrollbackBox.SelectedItem is int lines ? lines : currentTerminal.ScrollbackLines),
                 selectedPalette.Code));
-            dialog.Close();
         };
-        cancel.Click += (_, _) => { tcs.TrySetResult(null); dialog.Close(); };
+        cancel.Click += (_, _) => dialog.Close(null);
         dialog.Closed += (_, _) =>
         {
             if (!committed)
@@ -598,11 +616,9 @@ internal static class SettingsDialog
             }
             if (previewed && !committed)
                 previewTerminal(currentTerminal);
-            tcs.TrySetResult(null);
         };
 
-        dialog.ShowDialog(owner);
-        return tcs.Task;
+        return await dialog.ShowDialog<SettingsDialogResult?>(owner);
     }
 
     /// <summary>A selectable UI language; <see cref="Code"/> is null for "follow system".</summary>

@@ -504,8 +504,8 @@ public static class AgentProjectLink
           .Append("`session_open` first; `session_list` shows what is live.\n");
         sb.Append("- Your built-in shell and file tools run on the **local machine** and on **this ")
           .Append("project folder**, never on the remote server. Never assume a local command reaches it.\n");
-        sb.Append("- Passwords and two-factor codes are typed by the user in that window and are ")
-          .Append("never accepted as tool arguments; no tool returns a stored password.\n");
+        sb.Append("- Master passwords and two-factor codes are typed by the user in that window; ")
+          .Append("stored passwords are write-only and no tool ever returns a password or encrypted blob.\n");
         sb.Append("- Full operating rules and tool table for this connection:\n  `")
           .Append(PortableWorkspaceAgentsPath(relative)).Append("`\n");
         sb.Append("- The configs below launch `")

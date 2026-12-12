@@ -296,6 +296,7 @@ public sealed class BastionSessionPool : IDisposable
     {
         if (_disposed
             || !client.IsConnected
+            || client.IsShellChannelExhausted
             || !TryGetEligibleCommands(routeConnection, out var resolvedCommands)
             || !client.TryAddRef())
         {

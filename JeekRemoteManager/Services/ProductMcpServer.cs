@@ -22,12 +22,13 @@ using ZLogger;
 namespace JeekRemoteManager.Services;
 
 /// <summary>
-/// The product MCP surface: JeekRemoteManager as a second front-end for an agent, served on
-/// a named pipe (see <see cref="McpPipeNames"/>) so a user's project config never carries a
-/// port or a token. Ships in every build, unlike the Debug object-graph surface, which stays
-/// a separate endpoint with its own pipe — the two tool registries must never merge.
+/// The unified MCP server: JeekRemoteManager as an agent front-end served on a single
+/// named pipe (see <see cref="McpPipeNames"/>) so configs never carry a port or token.
+/// Registers both product tools (<see cref="ProductMcpContract"/>) and Native-AOT-safe
+/// diagnostic/probe tools (<see cref="DebugMcpServer"/>), with reflection-based
+/// ObjectGraph tools removed.
 ///
-/// Responses are assembled field by field, never by serializing a <see cref="Connection"/>:
+/// Product responses are assembled field by field, never by serializing a <see cref="Connection"/>:
 /// passwords are write-only, so no encrypted blob or clear text can leak through a field
 /// added to the model later.
 /// </summary>
@@ -154,10 +155,9 @@ internal static partial class ProductMcpServer
         var folder = NormalizeTreePath(args["folder"]?.GetValue<string>());
         var limit = Math.Clamp(args["limit"]?.GetValue<int>() ?? 200, 1, 2000);
 
-        var entries = await OnUiAsync(() =>
+        var (root, store) = await OnUiAsync(() => (MainVm.RootPath, MainVm.Store)).ConfigureAwait(false);
+        var entries = await Task.Run(() =>
         {
-            var root = MainVm.RootPath;
-            var store = MainVm.Store;
             var list = new List<JsonObject>();
             foreach (var file in store.AllConnectionFiles())
             {
@@ -673,9 +673,12 @@ internal static partial class ProductMcpServer
         if (!Directory.Exists(path))
             return ToolText($"No folder at '{path}'.", isError: true);
 
-        var report = await OnUiAsync(() =>
+        if (source is not ("xshell" or "securecrt" or "finalshell"))
+            throw new InvalidOperationException($"Unknown source '{source}'. Use xshell, securecrt, or finalshell.");
+
+        var store = await OnUiAsync(() => MainVm.Store).ConfigureAwait(false);
+        var report = await Task.Run(() =>
         {
-            var store = MainVm.Store;
             var result = new JsonObject { ["source"] = source, ["path"] = path };
             switch (source)
             {
@@ -709,14 +712,15 @@ internal static partial class ProductMcpServer
                         result["passwordsImported"] = 0;
                         break;
                     }
-
-                default:
-                    throw new InvalidOperationException(
-                        $"Unknown source '{source}'. Use xshell, securecrt, or finalshell.");
             }
 
-            MainVm.ReloadTreeFromDisk();
             return result;
+        }).ConfigureAwait(false);
+
+        await OnUiAsync(() =>
+        {
+            MainVm.ReloadTreeFromDisk();
+            return true;
         }).ConfigureAwait(false);
 
         return ToolText(report.ToJsonString(PrettyOptions));
@@ -782,15 +786,13 @@ internal static partial class ProductMcpServer
     private static async Task<JsonObject> ScriptGetAsync(JsonObject args)
     {
         var suiteName = McpHost.RequiredString(args, "suite");
-        var result = await OnUiAsync(() =>
-        {
-            var suite = MainVm.ScriptSuites.FirstOrDefault(s =>
-                            string.Equals(s.Name, suiteName, StringComparison.OrdinalIgnoreCase))
-                        ?? throw new InvalidOperationException(
-                            $"No script suite '{suiteName}'. Call script_list.");
-            return BuildScriptSuiteJson(suite, includeContents: true);
-        }).ConfigureAwait(false);
+        var suite = await OnUiAsync(() =>
+            MainVm.ScriptSuites.FirstOrDefault(s =>
+                string.Equals(s.Name, suiteName, StringComparison.OrdinalIgnoreCase))
+            ?? throw new InvalidOperationException(
+                $"No script suite '{suiteName}'. Call script_list.")).ConfigureAwait(false);
 
+        var result = await Task.Run(() => BuildScriptSuiteJson(suite, includeContents: true)).ConfigureAwait(false);
         return ToolText(result.ToJsonString(PrettyOptions));
     }
 

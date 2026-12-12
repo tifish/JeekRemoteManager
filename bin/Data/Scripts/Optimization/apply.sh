@@ -653,17 +653,23 @@ fi
 
 if [ "$(id -u 2>/dev/null || printf '1')" = "0" ]; then
     prompt_user_color='31'
+    prompt_zsh_color='red'
+    prompt_sigil='#'
 else
     prompt_user_color='32'
+    prompt_zsh_color='green'
+    prompt_sigil='$'
 fi
 
 if [ -n "${BASH_VERSION:-}" ]; then
     PS1='\[\033[1;'"${prompt_user_color}"'m\]\u\[\033[0m\]@\[\033[1;36m\]\h\[\033[0m\]:\[\033[1;34m\]\w\[\033[0m\] \[\033[1;33m\]\$ \[\033[0m\]'
+elif [ -n "${ZSH_VERSION:-}" ]; then
+    PS1="%F{${prompt_zsh_color}}%B%n%b%f@%F{cyan}%B%m%b%f:%F{blue}%B%~%b%f %F{yellow}%B%#%b%f "
 else
     prompt_escape=$(printf '\033')
     prompt_user=$(id -un 2>/dev/null || printf 'user')
     prompt_host=$(hostname -s 2>/dev/null || hostname 2>/dev/null || printf 'host')
-    PS1="${prompt_escape}[1;${prompt_user_color}m${prompt_user}${prompt_escape}[0m@${prompt_escape}[1;36m${prompt_host}${prompt_escape}[0m:${prompt_escape}[1;34m"'$PWD'"${prompt_escape}[0m ${prompt_escape}[1;33m\\$ ${prompt_escape}[0m"
+    PS1="${prompt_escape}[1;${prompt_user_color}m${prompt_user}${prompt_escape}[0m@${prompt_escape}[1;36m${prompt_host}${prompt_escape}[0m ${prompt_escape}[1;33m${prompt_sigil} ${prompt_escape}[0m"
 fi
 export PS1
 EOF

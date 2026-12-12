@@ -95,7 +95,7 @@ public sealed partial class ServerMonitorViewModel : ViewModelBase, IDisposable
     [ObservableProperty]
     private string _downloadRateText = "—";
 
-    public ObservableCollection<ServerMonitorProcessRow> Processes { get; } = new();
+    public BulkObservableCollection<ServerMonitorProcessRow> Processes { get; } = new();
 
     public ServerMonitorProcessSort ProcessSort
     {
@@ -114,7 +114,7 @@ public sealed partial class ServerMonitorViewModel : ViewModelBase, IDisposable
     public bool IsProcessSortByMemory => ProcessSort == ServerMonitorProcessSort.Memory;
     public bool IsProcessSortByCpu => ProcessSort == ServerMonitorProcessSort.Cpu;
 
-    public ObservableCollection<ServerMonitorDiskRow> Disks { get; } = new();
+    public BulkObservableCollection<ServerMonitorDiskRow> Disks { get; } = new();
 
     /// <summary>Raised on the UI thread whenever the network rate history gains a
     /// sample; the view redraws its sparkline from <see cref="GetNetHistory"/>.</summary>
@@ -288,15 +288,11 @@ public sealed partial class ServerMonitorViewModel : ViewModelBase, IDisposable
 
         if (snapshot.Disks is { } disks)
         {
-            Disks.Clear();
-            foreach (var disk in disks)
-            {
-                Disks.Add(new ServerMonitorDiskRow(
-                    disk.MountPoint,
-                    FileBrowserViewModel.FormatSize(disk.AvailableBytes)
-                        + " / " + FileBrowserViewModel.FormatSize(disk.TotalBytes),
-                    disk.UsedPercent));
-            }
+            Disks.ReplaceAll(disks.Select(disk => new ServerMonitorDiskRow(
+                disk.MountPoint,
+                FileBrowserViewModel.FormatSize(disk.AvailableBytes)
+                    + " / " + FileBrowserViewModel.FormatSize(disk.TotalBytes),
+                disk.UsedPercent)));
         }
     }
 
@@ -312,18 +308,14 @@ public sealed partial class ServerMonitorViewModel : ViewModelBase, IDisposable
                 .ThenByDescending(process => process.CpuPercent ?? double.MinValue),
         };
 
-        Processes.Clear();
-        foreach (var process in sorted.Take(VisibleProcessCount))
-        {
-            Processes.Add(new ServerMonitorProcessRow(
-                process.MemBytes,
-                process.CpuPercent,
-                process.MemBytes is { } mem ? FileBrowserViewModel.FormatSize(mem) : "—",
-                process.CpuPercent is { } processCpu
-                    ? processCpu.ToString("0.0", CultureInfo.InvariantCulture)
-                    : "—",
-                process.Command));
-        }
+        Processes.ReplaceAll(sorted.Take(VisibleProcessCount).Select(process => new ServerMonitorProcessRow(
+            process.MemBytes,
+            process.CpuPercent,
+            process.MemBytes is { } mem ? FileBrowserViewModel.FormatSize(mem) : "—",
+            process.CpuPercent is { } processCpu
+                ? processCpu.ToString("0.0", CultureInfo.InvariantCulture)
+                : "—",
+            process.Command)));
     }
 
     private void UpdateNetwork(ServerMonitorNetRates? rates)

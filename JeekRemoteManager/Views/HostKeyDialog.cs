@@ -43,11 +43,9 @@ public static class HostKeyDialog
         return owner;
     }
 
-    public static Task<bool> ShowAsync(Window? owner, string host, int port, string keyType,
+    public static async Task<bool> ShowAsync(Window? owner, string host, int port, string keyType,
         string oldFingerprintSha256, string newFingerprintSha256)
     {
-        var tcs = new TaskCompletionSource<bool>();
-
         var replace = new Button
         {
             Content = Localizer.Get("HostKeyReplace"),
@@ -136,15 +134,18 @@ public static class HostKeyDialog
             Content = content,
         };
 
+        if (owner is not null)
+        {
+            replace.Click += (_, _) => dialog.Close(true);
+            reject.Click += (_, _) => dialog.Close(false);
+            return await dialog.ShowDialog<bool>(owner);
+        }
+
+        var tcs = new TaskCompletionSource<bool>();
         replace.Click += (_, _) => { tcs.TrySetResult(true); dialog.Close(); };
         reject.Click += (_, _) => { tcs.TrySetResult(false); dialog.Close(); };
         dialog.Closed += (_, _) => tcs.TrySetResult(false);
-
-        if (owner is null)
-            dialog.Show();
-        else
-            dialog.ShowDialog(owner);
-
-        return tcs.Task;
+        dialog.Show();
+        return await tcs.Task;
     }
 }

@@ -32,8 +32,18 @@ public partial class MultiConnectionEditorView : UserControl
 
     private async void OnLoginCommandsHelpClick(object? sender, RoutedEventArgs e)
     {
-        if (OwnerWindow is { } window)
+        if (OwnerWindow is not { } window)
+            return;
+
+        try
+        {
             await window.ShowLoginCommandsHelpAsync();
+        }
+        catch (Exception ex)
+        {
+            if (window.DataContext is MainWindowViewModel vm)
+                vm.StatusMessage = ex.Message;
+        }
     }
 
     private void OnLoginCommandsLostFocus(object? sender, RoutedEventArgs e)
@@ -45,7 +55,7 @@ public partial class MultiConnectionEditorView : UserControl
     private void OnPrivateKeyFileDragOver(object? sender, DragEventArgs e)
     {
         var accepted = sender is TextBox { DataContext: MultiConnectionEditorViewModel { IsAllSsh: true } }
-            && MainWindow.PrivateKeyDropPath(e.DataTransfer) is not null;
+            && MainWindow.PrivateKeyDropPath(e.DataTransfer, useCache: true) is not null;
         e.DragEffects = accepted ? DragDropEffects.Copy : DragDropEffects.None;
         if (sender is TextBox box)
             box.Classes.Set("private-key-file-over", accepted);
@@ -54,6 +64,7 @@ public partial class MultiConnectionEditorView : UserControl
 
     private void OnPrivateKeyFileDragLeave(object? sender, DragEventArgs e)
     {
+        MainWindow.ClearPrivateKeyDropCache();
         if (sender is TextBox box)
             box.Classes.Remove("private-key-file-over");
         e.Handled = true;
@@ -63,6 +74,7 @@ public partial class MultiConnectionEditorView : UserControl
     {
         e.Handled = true;
         e.DragEffects = DragDropEffects.None;
+        MainWindow.ClearPrivateKeyDropCache();
         if (sender is not TextBox box)
             return;
         box.Classes.Remove("private-key-file-over");

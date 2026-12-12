@@ -221,12 +221,12 @@ public partial class MainWindowViewModel
             if (terminal is null)
             {
                 if (EnsureSshTerminalAsync is null)
-                    throw new InvalidOperationException(Localizer.Get("StatusScriptTerminalUnavailable"));
+                    throw new InvalidOperationException(L("StatusScriptTerminalUnavailable"));
 
                 panel.StatusText = L("ScriptExecutionWaitingTerminal");
                 terminal = await EnsureSshTerminalAsync(node.Connection, node.FullPath);
                 context.Terminal = terminal
-                    ?? throw new InvalidOperationException(Localizer.Get("StatusScriptTerminalUnavailable"));
+                    ?? throw new InvalidOperationException(L("StatusScriptTerminalUnavailable"));
             }
 
             terminal.Activate();
@@ -292,6 +292,7 @@ public partial class MainWindowViewModel
         FlushPendingAutoSave();
 
         var targets = new List<TreeNodeViewModel>();
+        var seenPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var node in EffectiveSelection())
         {
             if (node is not
@@ -305,7 +306,7 @@ public partial class MainWindowViewModel
             }
 
             // A Recent shadow and its real node share the connection file.
-            if (targets.Any(t => PathEquals(t.FullPath, node.FullPath)))
+            if (!seenPaths.Add(NormalizePathKey(node.FullPath)))
                 continue;
 
             targets.Add(node);
@@ -359,7 +360,7 @@ public partial class MainWindowViewModel
         var ensureTerminal = EnsureSshTerminalQuietlyAsync ?? EnsureSshTerminalAsync;
         if (ensureTerminal is null)
         {
-            panel.StatusText = Localizer.Get("StatusScriptTerminalUnavailable");
+            panel.StatusText = L("StatusScriptTerminalUnavailable");
             return;
         }
 
@@ -422,12 +423,12 @@ public partial class MainWindowViewModel
                 target.SetState(BatchScriptTargetState.Connecting, L("BatchTargetConnecting"));
 
                 var terminal = await ensureTerminal(target.Connection, target.SourcePath)
-                    ?? throw new InvalidOperationException(Localizer.Get("StatusScriptTerminalUnavailable"));
+                    ?? throw new InvalidOperationException(L("StatusScriptTerminalUnavailable"));
                 target.Terminal = terminal;
 
                 if (terminal.IsScriptRunning)
                 {
-                    target.SetState(BatchScriptTargetState.Skipped, Localizer.Get("StatusScriptAlreadyRunning"));
+                    target.SetState(BatchScriptTargetState.Skipped, L("StatusScriptAlreadyRunning"));
                     return;
                 }
 

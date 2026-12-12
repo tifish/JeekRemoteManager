@@ -192,10 +192,10 @@ public partial class MainWindowViewModel
                 if (ConfirmAsync is null || _updateDownloadInProgress)
                     return;
 
-                // Prefer a previously postponed package when its sidecar still
-                // matches remote version.txt; otherwise download into LocalAppData.
-                string? stagedDir = AutoUpdateService.TryGetReusableStagedPackageDir();
-                if (stagedDir is null)
+                // Reuse a package already staged in this session when its version matches
+                // the latest manifest; otherwise download and stage into LocalAppData.
+                string? stagedExePath = AutoUpdateService.TryGetReusableStagedExePath();
+                if (stagedExePath is null)
                 {
                     _updateDownloadInProgress = true;
                     try
@@ -203,14 +203,14 @@ public partial class MainWindowViewModel
                         var progress = new Progress<UpdateDownloadProgress>(p =>
                             StatusMessage = L("StatusDownloadingUpdate", FormatUpdateDownloadProgress(p)));
                         StatusMessage = L("StatusDownloadingUpdate", "");
-                        stagedDir = await AutoUpdateService.DownloadAndStageAsync(progress: progress);
+                        stagedExePath = await AutoUpdateService.DownloadAndStageAsync(progress: progress);
                     }
                     finally
                     {
                         _updateDownloadInProgress = false;
                     }
 
-                    if (stagedDir is null)
+                    if (stagedExePath is null)
                     {
                         StatusMessage = L("StatusUpdateDownloadFailed", AutoUpdateService.FailureReason ?? "");
                         return;
@@ -218,8 +218,8 @@ public partial class MainWindowViewModel
                 }
 
                 // Package is local; ask once before restart so live sessions
-                // are never torn down unannounced. Declining keeps the stage
-                // for the next check (sidecar still matches remote version).
+                // are never torn down unannounced. Declining keeps the staged
+                // executable available for the rest of this app session.
                 var restart = await ConfirmAsync(
                     L("DialogUpdateReadyTitle"),
                     L("DialogUpdateReadyMessage",
@@ -234,13 +234,13 @@ public partial class MainWindowViewModel
                 FlushPendingAutoSave();
                 FlushSettings();
 
-                if (!AutoUpdateService.LaunchInstall(stagedDir))
+                if (!AutoUpdateService.LaunchInstall(stagedExePath))
                 {
                     StatusMessage = L("StatusUpdateLauncherFail");
                     return;
                 }
 
-                // Hand off to the PowerShell updater: it waits for our exit,
+                // Hand off to the staged EXE (--apply-update): it waits for our exit,
                 // replaces the install, then relaunches the app.
                 if (Avalonia.Application.Current?.ApplicationLifetime
                     is Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime desktop)
@@ -546,13 +546,32 @@ public partial class MainWindowViewModel
     }
 
     /// <summary>
-    /// Switches the master password by re-encrypting every stored secret on every
-    /// connection — the login password, the private-key passphrase, SSH TOTP, and any
-    /// script-binding secret parameters — each decrypted with the current master
-    /// password and re-encrypted as a fresh jrm1 blob under <paramref name="newPassword"/>.
-    /// If any secret on a connection cannot be decrypted, the whole change aborts
-    /// before anything is written, so we never strand data. The new password
-    /// replaces the cached one only after the sweep succeeds.
+    /// Switches the master password asynchronously, running the PBKDF2 decrypt/re-encrypt
+    /// sweep off the UI thread so large connection libraries never freeze the window.
+    /// </summary>
+    public async Task ChangeMasterPasswordAsync(string newPassword)
+    {
+        try
+        {
+            FlushPendingAutoSave();
+
+            var current = MasterKeyService.Current
+                          ?? throw new InvalidOperationException("Master password not initialised.");
+
+            await Task.Run(() => ReencryptAllSecrets(current, newPassword));
+
+            current.SetPassword(newPassword);
+            ReloadTree();
+            StatusMessage = L("StatusMasterChanged");
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = L("StatusMasterChangeFailed", ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// Synchronous wrapper for tests and callers already running off the UI thread.
     /// </summary>
     public void ChangeMasterPassword(string newPassword)
     {
@@ -563,142 +582,7 @@ public partial class MainWindowViewModel
             var current = MasterKeyService.Current
                           ?? throw new InvalidOperationException("Master password not initialised.");
 
-            var mfaStore = _store.SshMfaProfiles;
-            using var mfaLease = mfaStore.AcquireWriteLock();
-            var originalMfaProfiles = mfaStore.Read();
-            var migratedMfaProfiles = new List<SshMfaProfileStore.Profile>(originalMfaProfiles.Count);
-            foreach (var profile in originalMfaProfiles)
-            {
-                if (!current.TryDecryptPassword(profile.EncryptedCredential, out var credential))
-                    throw new InvalidOperationException(L("SshMfaMasterChangeFailed"));
-                migratedMfaProfiles.Add(profile with
-                {
-                    EncryptedCredential = MasterKeyService.EncryptWithPassword(newPassword, credential),
-                });
-            }
-
-            var pending = new List<(
-                string File,
-                Connection Connection,
-                string? ClearPassword,
-                string? ClearPassphrase,
-                List<(ConnectionScriptParameterValue Param, string Clear)> ScriptSecrets)>();
-            var unreadable = 0;
-
-            foreach (var file in _store.AllConnectionFiles())
-            {
-                try
-                {
-                    var c = _store.Load(file);
-
-                    string? clearPassword = null;
-                    string? clearPassphrase = null;
-                    var scriptSecrets = new List<(ConnectionScriptParameterValue Param, string Clear)>();
-                    var failed = false;
-
-                    // Every master-password-encrypted secret on the connection must
-                    // decrypt with the CURRENT master password; if any one can't, skip
-                    // the whole connection so we never clobber it under a new password.
-                    if (!string.IsNullOrEmpty(c.EncryptedPassword))
-                    {
-                        if (current.TryDecryptPassword(c.EncryptedPassword, out var clear))
-                            clearPassword = clear;
-                        else
-                            failed = true;
-                    }
-
-                    if (!failed && !string.IsNullOrEmpty(c.EncryptedPrivateKeyPassphrase))
-                    {
-                        if (current.TryDecryptPassword(c.EncryptedPrivateKeyPassphrase, out var clearPp))
-                            clearPassphrase = clearPp;
-                        else
-                            failed = true;
-                    }
-
-                    // Script-binding secret parameters are jrm1 blobs too (detected by
-                    // prefix, no suite definition needed).
-                    if (!failed)
-                    {
-                        foreach (var param in c.ScriptBindings.SelectMany(b => b.Params))
-                        {
-                            if (string.IsNullOrEmpty(param.Value) || !MasterKeyService.IsPasswordBlob(param.Value))
-                                continue;
-                            if (current.TryDecryptPassword(param.Value, out var clearSecret))
-                                scriptSecrets.Add((param, clearSecret));
-                            else
-                            {
-                                failed = true;
-                                break;
-                            }
-                        }
-                    }
-
-                    if (failed)
-                    {
-                        unreadable++;
-                        continue;
-                    }
-
-                    // Nothing encrypted on this connection -> nothing to migrate.
-                    if (clearPassword is null && clearPassphrase is null && scriptSecrets.Count == 0)
-                        continue;
-
-                    pending.Add((file, c, clearPassword, clearPassphrase, scriptSecrets));
-                }
-                catch
-                {
-                    unreadable++;
-                }
-            }
-
-            if (unreadable > 0)
-                throw new InvalidOperationException(L("MasterChangeUnreadablePasswords", unreadable));
-
-            var mfaWrites = 0;
-            var writtenConnectionBackups = new List<(string File, byte[] OriginalBytes)>();
-            try
-            {
-                foreach (var profile in migratedMfaProfiles)
-                {
-                    mfaStore.Write(profile);
-                    mfaWrites++;
-                }
-                _store.RunBatch(() =>
-                {
-                    foreach (var item in pending)
-                    {
-                        var originalBytes = File.ReadAllBytes(item.File);
-                        if (item.ClearPassword is not null)
-                            item.Connection.EncryptedPassword =
-                                MasterKeyService.EncryptWithPassword(newPassword, item.ClearPassword);
-                        if (item.ClearPassphrase is not null)
-                            item.Connection.EncryptedPrivateKeyPassphrase =
-                                MasterKeyService.EncryptWithPassword(newPassword, item.ClearPassphrase);
-                        foreach (var (param, clear) in item.ScriptSecrets)
-                            param.Value = MasterKeyService.EncryptWithPassword(newPassword, clear);
-                        _store.SaveInPlace(item.Connection, item.File);
-                        writtenConnectionBackups.Add((item.File, originalBytes));
-                    }
-                });
-            }
-            catch
-            {
-                if (writtenConnectionBackups.Count > 0)
-                {
-                    _store.RunBatch(() =>
-                    {
-                        foreach (var (file, originalBytes) in writtenConnectionBackups)
-                        {
-                            try { File.WriteAllBytes(file, originalBytes); } catch { /* best-effort rollback */ }
-                        }
-                    });
-                }
-                foreach (var original in originalMfaProfiles.Take(mfaWrites))
-                {
-                    try { mfaStore.Write(original); } catch { /* best-effort rollback */ }
-                }
-                throw;
-            }
+            ReencryptAllSecrets(current, newPassword);
 
             current.SetPassword(newPassword);
             ReloadTree();
@@ -707,6 +591,146 @@ public partial class MainWindowViewModel
         catch (Exception ex)
         {
             StatusMessage = L("StatusMasterChangeFailed", ex.Message);
+        }
+    }
+
+    private void ReencryptAllSecrets(MasterKeyService current, string newPassword)
+    {
+        var mfaStore = _store.SshMfaProfiles;
+        using var mfaLease = mfaStore.AcquireWriteLock();
+        var originalMfaProfiles = mfaStore.Read();
+        var migratedMfaProfiles = new List<SshMfaProfileStore.Profile>(originalMfaProfiles.Count);
+        foreach (var profile in originalMfaProfiles)
+        {
+            if (!current.TryDecryptPassword(profile.EncryptedCredential, out var credential))
+                throw new InvalidOperationException(L("SshMfaMasterChangeFailed"));
+            migratedMfaProfiles.Add(profile with
+            {
+                EncryptedCredential = MasterKeyService.EncryptWithPassword(newPassword, credential),
+            });
+        }
+
+        var pending = new List<(
+            string File,
+            Connection Connection,
+            string? ClearPassword,
+            string? ClearPassphrase,
+            List<(ConnectionScriptParameterValue Param, string Clear)> ScriptSecrets)>();
+        var unreadable = 0;
+
+        foreach (var file in _store.AllConnectionFiles())
+        {
+            try
+            {
+                var c = _store.Load(file);
+
+                string? clearPassword = null;
+                string? clearPassphrase = null;
+                var scriptSecrets = new List<(ConnectionScriptParameterValue Param, string Clear)>();
+                var failed = false;
+
+                // Every master-password-encrypted secret on the connection must
+                // decrypt with the CURRENT master password; if any one can't, skip
+                // the whole connection so we never clobber it under a new password.
+                if (!string.IsNullOrEmpty(c.EncryptedPassword))
+                {
+                    if (current.TryDecryptPassword(c.EncryptedPassword, out var clear))
+                        clearPassword = clear;
+                    else
+                        failed = true;
+                }
+
+                if (!failed && !string.IsNullOrEmpty(c.EncryptedPrivateKeyPassphrase))
+                {
+                    if (current.TryDecryptPassword(c.EncryptedPrivateKeyPassphrase, out var clearPp))
+                        clearPassphrase = clearPp;
+                    else
+                        failed = true;
+                }
+
+                // Script-binding secret parameters are jrm1 blobs too (detected by
+                // prefix, no suite definition needed).
+                if (!failed)
+                {
+                    foreach (var param in c.ScriptBindings.SelectMany(b => b.Params))
+                    {
+                        if (string.IsNullOrEmpty(param.Value) || !MasterKeyService.IsPasswordBlob(param.Value))
+                            continue;
+                        if (current.TryDecryptPassword(param.Value, out var clearSecret))
+                            scriptSecrets.Add((param, clearSecret));
+                        else
+                        {
+                            failed = true;
+                            break;
+                        }
+                    }
+                }
+
+                if (failed)
+                {
+                    unreadable++;
+                    continue;
+                }
+
+                // Nothing encrypted on this connection -> nothing to migrate.
+                if (clearPassword is null && clearPassphrase is null && scriptSecrets.Count == 0)
+                    continue;
+
+                pending.Add((file, c, clearPassword, clearPassphrase, scriptSecrets));
+            }
+            catch
+            {
+                unreadable++;
+            }
+        }
+
+        if (unreadable > 0)
+            throw new InvalidOperationException(L("MasterChangeUnreadablePasswords", unreadable));
+
+        var mfaWrites = 0;
+        var writtenConnectionBackups = new List<(string File, byte[] OriginalBytes)>();
+        try
+        {
+            foreach (var profile in migratedMfaProfiles)
+            {
+                mfaStore.Write(profile);
+                mfaWrites++;
+            }
+            _store.RunBatch(() =>
+            {
+                foreach (var item in pending)
+                {
+                    var originalBytes = File.ReadAllBytes(item.File);
+                    if (item.ClearPassword is not null)
+                        item.Connection.EncryptedPassword =
+                            MasterKeyService.EncryptWithPassword(newPassword, item.ClearPassword);
+                    if (item.ClearPassphrase is not null)
+                        item.Connection.EncryptedPrivateKeyPassphrase =
+                            MasterKeyService.EncryptWithPassword(newPassword, item.ClearPassphrase);
+                    foreach (var (param, clear) in item.ScriptSecrets)
+                        param.Value = MasterKeyService.EncryptWithPassword(newPassword, clear);
+                    _store.SaveInPlace(item.Connection, item.File);
+                    writtenConnectionBackups.Add((item.File, originalBytes));
+                }
+            });
+        }
+        catch
+        {
+            if (writtenConnectionBackups.Count > 0)
+            {
+                _store.RunBatch(() =>
+                {
+                    foreach (var (file, originalBytes) in writtenConnectionBackups)
+                    {
+                        try { File.WriteAllBytes(file, originalBytes); } catch { /* best-effort rollback */ }
+                    }
+                });
+            }
+            foreach (var original in originalMfaProfiles.Take(mfaWrites))
+            {
+                try { mfaStore.Write(original); } catch { /* best-effort rollback */ }
+            }
+            throw;
         }
     }
 

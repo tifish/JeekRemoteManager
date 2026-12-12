@@ -3,6 +3,8 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading;
+using System.Threading.Channels;
+using System.Threading.Tasks;
 
 namespace JeekRemoteManager.Services;
 
@@ -13,19 +15,24 @@ namespace JeekRemoteManager.Services;
 /// so the log reads like the screen rather than like a byte dump.
 /// </summary>
 /// <remarks>
-/// Fed from the output frame drain on the UI thread, so a write only appends to a buffered
-/// stream; a timer flushes it once a second, off the UI thread, and <see cref="Dispose"/>
-/// flushes the rest. Machine-local (never in portable data): transcripts can hold anything
-/// a server printed, and they belong to this machine.
+/// Fed from the output frame drain on the UI thread, so <see cref="Write"/> only enqueues
+/// onto an unbounded channel; a single background writer strips ANSI sequences, writes to
+/// disk, and flushes every second while dirty. <see cref="Dispose"/> drains the queue,
+/// writes the footer, and closes the stream. Machine-local (never in portable data):
+/// transcripts can hold anything a server printed, and they belong to this machine.
 /// </remarks>
 public sealed class TerminalSessionLog : IDisposable
 {
-    private readonly object _gate = new();
+    private static readonly TimeSpan FlushInterval = TimeSpan.FromSeconds(1);
+
+    private readonly record struct QueueItem(string? Text, TaskCompletionSource? FlushSignal);
+
     private readonly StreamWriter _writer;
-    private readonly Timer _flushTimer;
+    private readonly Channel<QueueItem> _queue;
+    private readonly Task _writerTask;
     private readonly AnsiTextStripper _stripper = new();
-    private bool _writeFailed;
-    private bool _disposed;
+    private volatile bool _writeFailed;
+    private int _disposed;
 
     private TerminalSessionLog(string path)
     {
@@ -33,7 +40,12 @@ public sealed class TerminalSessionLog : IDisposable
         _writer = new StreamWriter(
             new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read | FileShare.Delete),
             new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-        _flushTimer = new Timer(_ => Flush(), null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+        _queue = Channel.CreateUnbounded<QueueItem>(new UnboundedChannelOptions
+        {
+            SingleReader = true,
+            SingleWriter = false,
+        });
+        _writerTask = Task.Run(RunWriterLoopAsync);
     }
 
     public string Path { get; }
@@ -83,66 +95,108 @@ public sealed class TerminalSessionLog : IDisposable
 
     private void WriteHeader(string connectionName)
     {
-        lock (_gate)
-            _writer.Write($"# {connectionName} - session log started {DateTime.Now:yyyy-MM-dd HH:mm:ss}\n");
+        _queue.Writer.TryWrite(new QueueItem(
+            $"# {connectionName} - session log started {DateTime.Now:yyyy-MM-dd HH:mm:ss}\n",
+            null));
     }
 
-    /// <summary>Appends decoded terminal output; escape sequences are stripped.</summary>
+    /// <summary>Queues decoded terminal output; escape sequences are stripped off the UI thread.</summary>
     public void Write(string terminalText)
     {
-        if (terminalText.Length == 0)
+        if (terminalText.Length == 0 || Volatile.Read(ref _disposed) != 0 || _writeFailed)
             return;
 
-        lock (_gate)
-        {
-            if (_disposed || _writeFailed)
-                return;
-            var plain = _stripper.Strip(terminalText);
-            if (plain.Length > 0)
-            {
-                try
-                {
-                    _writer.Write(plain);
-                }
-                catch
-                {
-                    // Disk full or stream unavailable; keep the terminal session running.
-                    _writeFailed = true;
-                }
-            }
-        }
+        _queue.Writer.TryWrite(new QueueItem(terminalText, null));
     }
 
     public void Flush()
     {
-        lock (_gate)
+        if (Volatile.Read(ref _disposed) != 0 || _writeFailed)
+            return;
+
+        var signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (!_queue.Writer.TryWrite(new QueueItem(null, signal)))
+            return;
+
+        try
         {
-            if (_disposed || _writeFailed)
-                return;
-            try
-            {
-                _writer.Flush();
-            }
-            catch
-            {
-                // Disk full or the file went away; keep the session running and stop retrying.
-                _writeFailed = true;
-            }
+            signal.Task.GetAwaiter().GetResult();
+        }
+        catch
+        {
+            // Best effort.
         }
     }
 
-    public void Dispose()
+    private async Task RunWriterLoopAsync()
     {
-        _flushTimer.Dispose();
-        lock (_gate)
+        var dirty = false;
+        var reader = _queue.Reader;
+        try
         {
-            if (_disposed)
-                return;
-            _disposed = true;
+            while (true)
+            {
+                while (reader.TryRead(out var item))
+                {
+                    if (item.Text is not null && !_writeFailed)
+                    {
+                        var plain = _stripper.Strip(item.Text);
+                        if (plain.Length > 0)
+                        {
+                            try
+                            {
+                                _writer.Write(plain);
+                                dirty = true;
+                            }
+                            catch
+                            {
+                                // Disk full or stream unavailable; keep the terminal session running.
+                                _writeFailed = true;
+                                dirty = false;
+                            }
+                        }
+                    }
+
+                    if (item.FlushSignal is not null)
+                    {
+                        FlushWriter(ref dirty);
+                        item.FlushSignal.TrySetResult();
+                    }
+                }
+
+                if (dirty)
+                {
+                    using var flushDelay = new CancellationTokenSource(FlushInterval);
+                    try
+                    {
+                        if (!await reader.WaitToReadAsync(flushDelay.Token).ConfigureAwait(false))
+                            break;
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        FlushWriter(ref dirty);
+                    }
+                }
+                else
+                {
+                    if (!await reader.WaitToReadAsync().ConfigureAwait(false))
+                        break;
+                }
+            }
+        }
+        finally
+        {
+            // Unblock any concurrent Flush() waiters if the channel completed unexpectedly.
+            while (reader.TryRead(out var leftover))
+                leftover.FlushSignal?.TrySetResult();
+
             try
             {
                 if (!_writeFailed)
+                {
                     _writer.Write($"\n# session log ended {DateTime.Now:yyyy-MM-dd HH:mm:ss}\n");
+                    _writer.Flush();
+                }
             }
             catch
             {
@@ -154,15 +208,48 @@ public sealed class TerminalSessionLog : IDisposable
             }
         }
     }
+
+    private void FlushWriter(ref bool dirty)
+    {
+        if (_writeFailed || !dirty)
+            return;
+        try
+        {
+            _writer.Flush();
+            dirty = false;
+        }
+        catch
+        {
+            // Disk full or the file went away; keep the session running and stop retrying.
+            _writeFailed = true;
+            dirty = false;
+        }
+    }
+
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            return;
+
+        _queue.Writer.TryComplete();
+        try
+        {
+            _writerTask.GetAwaiter().GetResult();
+        }
+        catch
+        {
+            // Best effort.
+        }
+    }
 }
 
 /// <summary>
 /// Removes VT escape sequences and control characters from terminal output, keeping text
 /// and line breaks. Stateful: an escape sequence split across two chunks is still removed.
-/// "\r\n" becomes "\n"; a lone "\r" (a progress bar redrawing its line) is dropped, so the
-/// redraws run together on one line instead of producing a line each.
+/// "\r\n" becomes "\n"; by default a lone "\r" (a progress bar redrawing its line) is
+/// dropped so redraws run together on one line instead of producing a line each.
 /// </summary>
-public sealed class AnsiTextStripper
+public sealed class AnsiTextStripper(bool loneCarriageReturnAsNewline = false)
 {
     private enum State
     {
@@ -176,9 +263,23 @@ public sealed class AnsiTextStripper
 
     private const int MaxStringSequenceLength = 64 * 1024;
 
+    private readonly bool _loneCarriageReturnAsNewline = loneCarriageReturnAsNewline;
     private State _state;
     private bool _pendingCr;
     private int _stringLength;
+
+    /// <summary>Stateless single-shot strip for complete snapshots (menus, shell output, ConPTY errors).</summary>
+    public static string StripOnce(string input, bool loneCarriageReturnAsNewline = false)
+    {
+        if (string.IsNullOrEmpty(input))
+            return input;
+
+        var stripper = new AnsiTextStripper(loneCarriageReturnAsNewline);
+        var result = stripper.Strip(input);
+        if (loneCarriageReturnAsNewline && stripper._pendingCr)
+            result += "\n";
+        return result;
+    }
 
     public string Strip(string input)
     {
@@ -196,6 +297,8 @@ public sealed class AnsiTextStripper
                             output.Append('\n');
                             continue;
                         }
+                        if (_loneCarriageReturnAsNewline)
+                            output.Append('\n');
                     }
 
                     switch (ch)

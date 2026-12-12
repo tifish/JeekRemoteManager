@@ -53,81 +53,44 @@ public class SecureCrtImporter
         var passwords = 0;
         var folderCache = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var file in Directory.EnumerateFiles(sessionsRoot, "*.ini", SearchOption.AllDirectories))
+        _store.RunBatch(() =>
         {
-            if (SkippedFileNames.Contains(Path.GetFileName(file)))
+            foreach (var file in Directory.EnumerateFiles(sessionsRoot, "*.ini", SearchOption.AllDirectories))
             {
-                skipped++;
-                continue;
-            }
+                if (SkippedFileNames.Contains(Path.GetFileName(file)))
+                {
+                    skipped++;
+                    continue;
+                }
 
-            Dictionary<string, string> fields;
-            try
-            {
-                fields = ParseIniFields(File.ReadAllText(file, DetectEncoding(file)));
-            }
-            catch
-            {
-                skipped++;
-                continue;
-            }
+                Dictionary<string, string> fields;
+                try
+                {
+                    fields = ParseIniFields(XshellImporter.ReadSessionText(file));
+                }
+                catch
+                {
+                    skipped++;
+                    continue;
+                }
 
-            var connection = MapToConnection(fields, Path.GetFileNameWithoutExtension(file), out var passwordImported);
-            if (connection is null)
-            {
-                skipped++;
-                continue;
-            }
+                var connection = MapToConnection(fields, Path.GetFileNameWithoutExtension(file), out var passwordImported);
+                if (connection is null)
+                {
+                    skipped++;
+                    continue;
+                }
 
-            var relativeDir = Path.GetRelativePath(sessionsRoot, Path.GetDirectoryName(file)!);
-            var targetFolder = ResolveTargetFolder(relativeDir, folderCache, ref folders);
-            _store.Save(connection, targetFolder);
-            imported++;
-            if (passwordImported)
-                passwords++;
-        }
+                var relativeDir = Path.GetRelativePath(sessionsRoot, Path.GetDirectoryName(file)!);
+                var targetFolder = XshellImporter.ResolveTargetFolder(_store, relativeDir, folderCache, ref folders);
+                _store.Save(connection, targetFolder);
+                imported++;
+                if (passwordImported)
+                    passwords++;
+            }
+        });
 
         return new ImportResult(imported, skipped, folders, passwords);
-    }
-
-    private string ResolveTargetFolder(
-        string relativeDir,
-        Dictionary<string, string> folderCache,
-        ref int folders)
-    {
-        if (string.IsNullOrEmpty(relativeDir) || relativeDir == ".")
-            return _store.RootPath;
-
-        if (folderCache.TryGetValue(relativeDir, out var cached))
-            return cached;
-
-        var parts = relativeDir.Split(
-            new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar },
-            StringSplitOptions.RemoveEmptyEntries);
-
-        var current = _store.RootPath;
-        var built = "";
-        foreach (var part in parts)
-        {
-            built = string.IsNullOrEmpty(built) ? part : Path.Combine(built, part);
-            if (folderCache.TryGetValue(built, out var existing))
-            {
-                current = existing;
-                continue;
-            }
-
-            var candidate = Path.Combine(current, ConnectionStore.SanitizeName(part));
-            if (!Directory.Exists(candidate))
-            {
-                candidate = _store.CreateFolder(current, part);
-                folders++;
-            }
-
-            folderCache[built] = candidate;
-            current = candidate;
-        }
-
-        return current;
     }
 
     private static Connection? MapToConnection(
@@ -348,23 +311,5 @@ public class SecureCrtImporter
             return hex;
 
         return 0;
-    }
-
-    private static Encoding DetectEncoding(string path)
-    {
-        var preamble = new byte[3];
-        using (var stream = File.OpenRead(path))
-        {
-            var read = stream.Read(preamble, 0, 3);
-            if (read >= 2 && preamble[0] == 0xFF && preamble[1] == 0xFE)
-                return Encoding.Unicode;
-            if (read >= 2 && preamble[0] == 0xFE && preamble[1] == 0xFF)
-                return Encoding.BigEndianUnicode;
-            if (read >= 3 && preamble[0] == 0xEF && preamble[1] == 0xBB && preamble[2] == 0xBF)
-                return Encoding.UTF8;
-        }
-
-        // Most modern SecureCRT session files are UTF-8 without multi-byte needs.
-        return Encoding.UTF8;
     }
 }

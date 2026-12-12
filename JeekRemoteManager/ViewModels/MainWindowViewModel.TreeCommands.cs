@@ -507,9 +507,10 @@ public partial class MainWindowViewModel
             : targets[0].IsFolder
                 ? L("DialogDeleteFolderPrompt", targets[0].Name)
                 : L("DialogDeleteConnectionPrompt", targets[0].Name);
-        if (ConfirmAsync is not null)
+        var confirm = ConfirmDestructiveAsync ?? ConfirmAsync;
+        if (confirm is not null)
         {
-            var ok = await ConfirmAsync(L("DialogDeleteTitle"), what);
+            var ok = await confirm(L("DialogDeleteTitle"), what);
             if (!ok)
                 return;
         }

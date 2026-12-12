@@ -42,7 +42,8 @@ public class FinalShellImporter
         var skipped = 0;
         var folders = 0;
 
-        ImportDirectory(finalShellConnRoot, _store.RootPath, isRoot: true, ref imported, ref skipped, ref folders);
+        _store.RunBatch(() =>
+            ImportDirectory(finalShellConnRoot, _store.RootPath, isRoot: true, ref imported, ref skipped, ref folders));
 
         return new ImportResult(imported, skipped, folders);
     }

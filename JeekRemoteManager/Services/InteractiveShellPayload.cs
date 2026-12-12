@@ -57,8 +57,12 @@ public static class InteractiveShellPayloadRunner
             "export " + CurrentShellHookVariable + "; " +
             "printf '\\n%s%s\\n' '__JRM_READY_' '" + token + "__'\n";
 
+        // POSIX sh has no pipefail, so if base64 or gzip is missing/fails, sh -s would
+        // otherwise read an empty stream and exit 0. Feeding invalid gzip bytes on base64
+        // failure and `exit 125` on gzip failure propagates decode errors into __jrm_status.
         var executeCommand =
-            "base64 -d <<'" + payloadDelimiter + "' | gzip -dc | { " +
+            "{ base64 -d <<'" + payloadDelimiter + "' || printf 'bad-base64'; } | " +
+            "{ gzip -dc || printf '\\nexit 125\\n'; } | { " +
             "export PAGER=cat GIT_PAGER=cat SYSTEMD_PAGER=cat MANPAGER=cat " +
             "BAT_PAGER=cat DELTA_PAGER=cat GH_PAGER=cat LESS= LV=; " +
             "printf '\\n%s%s\\n' '__JRM_BEGIN_' '" + token + "__'; sh -s; }; " +

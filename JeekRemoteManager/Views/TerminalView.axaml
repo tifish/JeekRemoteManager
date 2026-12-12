@@ -60,7 +60,7 @@
                         Margin="0,0,28,16"
                         IsVisible="False"
                         Click="OnScrollToBottomClick">
-                    <TextBlock FontFamily="Segoe MDL2 Assets"
+                    <TextBlock Classes="icon"
                                FontSize="14"
                                Text="&#xE74B;"
                                HorizontalAlignment="Center"
@@ -97,17 +97,17 @@
                                    Foreground="{DynamicResource TextMutedBrush}" />
                         <Button x:Name="FindPreviousButton" Grid.Column="2" Click="OnFindPreviousClick"
                                 Classes="toolbar compact-icon-button">
-                            <TextBlock FontFamily="Segoe MDL2 Assets" FontSize="11" Text="&#xE70E;"
+                            <TextBlock Classes="icon" FontSize="11" Text="&#xE70E;"
                                        HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Button>
                         <Button x:Name="FindNextButton" Grid.Column="3" Click="OnFindNextClick"
                                 Classes="toolbar compact-icon-button">
-                            <TextBlock FontFamily="Segoe MDL2 Assets" FontSize="11" Text="&#xE70D;"
+                            <TextBlock Classes="icon" FontSize="11" Text="&#xE70D;"
                                        HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Button>
                         <Button x:Name="FindCloseButton" Grid.Column="4" Click="OnFindCloseClick"
                                 Classes="toolbar compact-icon-button">
-                            <TextBlock FontFamily="Segoe MDL2 Assets" FontSize="10" Text="&#xE711;"
+                            <TextBlock Classes="icon" FontSize="10" Text="&#xE711;"
                                        HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Button>
                     </Grid>

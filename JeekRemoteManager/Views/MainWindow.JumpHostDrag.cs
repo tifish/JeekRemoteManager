@@ -19,10 +19,10 @@ public partial class MainWindow
     {
         zone = null!;
         editor = null!;
-        if (!EditorTab.IsSelected)
+        if (!EditorTab.IsSelected || EditorTab.Content is not Visual editorRoot)
             return false;
 
-        foreach (var candidate in EditorTab.GetVisualDescendants().OfType<Border>())
+        foreach (var candidate in editorRoot.GetVisualDescendants().OfType<Border>())
         {
             if (!Equals(candidate.Tag, "jump-host-drop")
                 || candidate.DataContext is not IJumpHostDropTarget targetEditor

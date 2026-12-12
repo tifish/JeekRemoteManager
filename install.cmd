@@ -756,6 +756,7 @@ try {
 
     Stop-RunningAppAt -TargetExePath $targetExe
 
+    # --- BEGIN COPY AND CLEANUP ---
     if (-not (Test-Path -LiteralPath $InstallDir)) {
         [void][System.IO.Directory]::CreateDirectory($InstallDir)
     }
@@ -774,9 +775,9 @@ try {
         [void]$copiedRelative.Add($norm)
     }
 
-    # Best-effort cleanup of obsolete top-level runtime artifacts and legacy managed folders.
+    # Best-effort cleanup of obsolete top-level runtime artifacts, legacy managed folders, and removed built-in scripts.
     try {
-        foreach ($legacyDir in @('Runtime', 'lib', 'ref')) {
+        foreach ($legacyDir in @('Runtime', 'lib', 'Libs', 'runtimes', 'ref')) {
             $legacyPrefix = "$legacyDir/"
             $hasLegacy = $false
             foreach ($cp in $copiedRelative) {
@@ -797,7 +798,31 @@ try {
                 Remove-Item -LiteralPath $existingFile.FullName -Force -ErrorAction SilentlyContinue
             }
         }
+        $hasBundledScripts = $false
+        foreach ($cp in $copiedRelative) {
+            if ($cp.StartsWith('Data/Scripts/', [System.StringComparison]::OrdinalIgnoreCase)) {
+                $hasBundledScripts = $true
+                break
+            }
+        }
+        $installedScriptsDir = Join-Path $InstallDir 'Data\Scripts'
+        if ($hasBundledScripts -and (Test-Path -LiteralPath $installedScriptsDir)) {
+            $installPrefix = $InstallDir.TrimEnd('\') + '\'
+            foreach ($existingScript in @(Get-ChildItem -LiteralPath $installedScriptsDir -Recurse -File)) {
+                $rel = $existingScript.FullName.Substring($installPrefix.Length).Replace('\', '/').TrimStart('/')
+                if (-not $copiedRelative.Contains($rel)) {
+                    Remove-Item -LiteralPath $existingScript.FullName -Force -ErrorAction SilentlyContinue
+                }
+            }
+            $scriptDirs = @(Get-ChildItem -LiteralPath $installedScriptsDir -Recurse -Directory | Sort-Object { $_.FullName.Length } -Descending)
+            foreach ($dir in $scriptDirs) {
+                if (@(Get-ChildItem -LiteralPath $dir.FullName -Force).Count -eq 0) {
+                    Remove-Item -LiteralPath $dir.FullName -Force -ErrorAction SilentlyContinue
+                }
+            }
+        }
     } catch {}
+    # --- END COPY AND CLEANUP ---
 
     $createdShortcuts = @()
     if (-not $NoStartMenuShortcut) {

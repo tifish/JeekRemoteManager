@@ -433,7 +433,10 @@ public partial class MainWindow
         ToolTip.SetTip(copyKey, Localizer.Get("CopyPublicKeyToServerTooltip"));
         copyKey.Click += async (_, _) =>
         {
-            if (DataContext is MainWindowViewModel vm)
+            if (DataContext is not MainWindowViewModel vm)
+                return;
+
+            try
             {
                 RightTabs.SelectedItem = tab;
                 if (tab.Content is TerminalView view)
@@ -445,6 +448,10 @@ public partial class MainWindow
                 {
                     await vm.CopyPublicKeyToServerAsync(connection);
                 }
+            }
+            catch (Exception ex)
+            {
+                vm.StatusMessage = string.Format(Localizer.Get("StatusPublicKeyFailed"), ex.Message);
             }
         };
 
@@ -465,7 +472,7 @@ public partial class MainWindow
         var sessionLog = new MenuItem
         {
             Name = "TerminalTabSessionLogItem",
-            Icon = CreateMenuIcon("\uE8A5", "log"),
+            Icon = CreateMenuIcon("\uE8A5"),
         };
         sessionLog.Click += (_, _) =>
         {
@@ -488,7 +495,7 @@ public partial class MainWindow
         var openLogFolder = new MenuItem
         {
             Header = Localizer.Get("SessionLogOpenFolder"),
-            Icon = CreateMenuIcon("\uE838", "folder"),
+            Icon = CreateMenuIcon("\uE838"),
         };
         openLogFolder.Click += (_, _) =>
         {
@@ -707,7 +714,7 @@ public partial class MainWindow
             Content = new TextBlock
             {
                 Text = "\uE711", // Segoe MDL2 ChromeClose
-                FontFamily = new FontFamily("Segoe MDL2 Assets"),
+                Classes = { "icon" },
                 FontSize = 10,
                 VerticalAlignment = VerticalAlignment.Center,
             },

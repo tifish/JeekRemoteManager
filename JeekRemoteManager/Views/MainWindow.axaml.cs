@@ -254,6 +254,7 @@ public partial class MainWindow : Window
         BuildMoreActionsMenu();
         UpdateWindowTitle();
         CommandBar.Classes.Remove("compact");
+        _globalAgentViewModel?.RefreshLocalization();
     }
 
     /// <summary>Localized main-menu labels exposed for Debug MCP verification.</summary>
@@ -544,7 +545,7 @@ public partial class MainWindow : Window
         SettingsDialog.ShowAsync(
             this,
             PickFolderAsync,
-            newPassword => (DataContext as MainWindowViewModel)?.ChangeMasterPassword(newPassword),
+            newPassword => (DataContext as MainWindowViewModel)?.ChangeMasterPasswordAsync(newPassword) ?? Task.CompletedTask,
             ApplyTerminalAppearanceToOpenTabs,
             current,
             currentCustomPath,
@@ -569,6 +570,7 @@ public partial class MainWindow : Window
             return;
 
         vm.ConfirmAsync = ConfirmAsync;
+        vm.ConfirmDestructiveAsync = ConfirmDestructiveAsync;
         vm.PickKeyFileAsync = PickKeyFileAsync;
         vm.PickSettingsAsync = PickSettingsAsync;
         vm.PickFolderAsync = (path, title) => PickFolderAsync(path, title);
@@ -743,7 +745,7 @@ public partial class MainWindow : Window
         if (RightTabs.SelectedItem is not TabItem { Content: TerminalView view })
             return false;
 
-        if (!await ConfirmAsync(
+        if (!await ConfirmDestructiveAsync(
                 Localizer.Get("TerminalForceInterruptConfirmTitle"),
                 Localizer.Get("TerminalForceInterruptConfirmPrompt")))
         {
@@ -761,7 +763,7 @@ public partial class MainWindow : Window
         if (RightTabs.SelectedItem is not TabItem { Content: TerminalView view })
             return false;
 
-        if (!await ConfirmAsync(
+        if (!await ConfirmDestructiveAsync(
                 Localizer.Get("TerminalReconnectConfirmTitle"),
                 Localizer.Get("TerminalReconnectConfirmPrompt")))
         {
@@ -976,14 +978,21 @@ public partial class MainWindow : Window
         if (master is null || !master.IsUnlocked)
             return;
 
-        var verified = await MasterPasswordDialog.ShowVerifyAsync(
-            this,
-            Localizer.Get("MasterUnlockTitle"),
-            Localizer.Get("MasterRevealPrompt"),
-            master.VerifyPassword);
+        try
+        {
+            var verified = await MasterPasswordDialog.ShowVerifyAsync(
+                this,
+                Localizer.Get("MasterUnlockTitle"),
+                Localizer.Get("MasterRevealPrompt"),
+                master.VerifyPassword);
 
-        if (verified)
-            vm.ShowPassword = true;
+            if (verified)
+                vm.ShowPassword = true;
+        }
+        catch (Exception ex)
+        {
+            vm.StatusMessage = ex.Message;
+        }
     }
 
     private void OnPointerActivity(object? sender, PointerEventArgs e)

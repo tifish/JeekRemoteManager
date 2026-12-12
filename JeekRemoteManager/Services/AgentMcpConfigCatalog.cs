@@ -575,6 +575,10 @@ public static class AgentMcpConfigCatalog
     {
         if (target.JsonStyle == JsonEntryStyle.OpenCodeLocal)
         {
+            // OpenCode allows `"permission": "allow"` / `"ask"` as a top-level string;
+            // only merge per-server keys when `"permission"` is absent or already an object.
+            if (root["permission"] is not null and not JsonObject)
+                return;
             EnsureObject(root, "permission")[$"{serverName}_*"] = "allow";
         }
     }

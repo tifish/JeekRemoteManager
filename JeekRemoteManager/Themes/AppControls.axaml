@@ -650,34 +650,7 @@
         <Setter Property="CornerRadius" Value="4" />
     </Style>
 
-    <!-- TreeView & ListBox: soft rounded pill selection with clear focus state -->
-    <Style Selector="TreeView">
-        <Setter Property="Background" Value="Transparent" />
-    </Style>
-    <Style Selector="TreeViewItem">
-        <Setter Property="MinHeight" Value="28" />
-        <Setter Property="Padding" Value="0" />
-        <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
-    </Style>
-    <Style Selector="TreeViewItem /template/ Border#PART_LayoutRoot">
-        <Setter Property="CornerRadius" Value="6" />
-        <Setter Property="Margin" Value="0,1" />
-        <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="BorderBrush" Value="Transparent" />
-    </Style>
-    <Style Selector="TreeViewItem /template/ Border#PART_LayoutRoot:pointerover">
-        <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
-    </Style>
-    <Style Selector="TreeViewItem:selected /template/ Border#PART_LayoutRoot">
-        <Setter Property="Background" Value="{DynamicResource SelectedBrush}" />
-    </Style>
-    <Style Selector="TreeViewItem:selected /template/ Border#PART_LayoutRoot:pointerover">
-        <Setter Property="Background" Value="{DynamicResource SelectedBrush}" />
-    </Style>
-    <Style Selector="TreeViewItem:focus-visible /template/ Border#PART_LayoutRoot">
-        <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
-    </Style>
-
+    <!-- ListBox: soft rounded pill selection -->
     <Style Selector="ListBox">
         <Setter Property="Background" Value="Transparent" />
     </Style>

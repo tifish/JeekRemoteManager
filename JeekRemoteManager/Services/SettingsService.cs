@@ -31,6 +31,7 @@ public class SettingsService
     /// <summary>True when startup will use the executable directory for roaming data.</summary>
     public static bool IsPortable => Storage.IsPortable;
 
+    private readonly object _gate = new();
     private string _lastSavedMachineJson;
     private string _lastSavedRoamingJson;
     private string _lastSavedRoamingPath;
@@ -42,7 +43,8 @@ public class SettingsService
     {
         MachineSettingsPath = machineSettingsPath ?? DefaultMachineSettingsPath;
 
-        var legacySettings = LoadAppSettings(MachineSettingsPath, out var machineFileLoaded);
+        var (machineText, machineJsonObj) = TryReadTextAndObject(MachineSettingsPath);
+        var legacySettings = DeserializeAppSettings(machineText, out var machineFileLoaded);
         var machineSettings = machineFileLoaded
             ? ToMachineSettings(legacySettings)
             : new MachineAppSettings();
@@ -55,15 +57,15 @@ public class SettingsService
         _roamingSettingsPathOverride = roamingSettingsPath;
         RoamingSettingsPath = roamingSettingsPath
             ?? ResolveSettingsPath(Storage.ResolveEffectiveLocation(machineSettings.StorageLocation), machineSettings.CustomStoragePath);
-        var legacyClaudeEndpointsPresent =
-            TryReadJsonObject(RoamingSettingsPath)?.ContainsKey("AiEndpoints") == true;
-        var roamingSettings = LoadRoamingSettings(RoamingSettingsPath, fallbackRoamingSettings);
+        var (roamingText, roamingJsonObj) = TryReadTextAndObject(RoamingSettingsPath);
+        var legacyClaudeEndpointsPresent = roamingJsonObj?.ContainsKey("AiEndpoints") == true;
+        var roamingSettings = DeserializeRoamingSettings(roamingText, fallbackRoamingSettings);
         NormalizeRoamingSettings(roamingSettings);
 
         var preMigrationMachineSettings = JsonSettingsFile.Clone(
             machineSettings, RemoteManagerJsonContext.Default.MachineAppSettings);
         var migratedMachineSettings = TryAdoptLegacyRoamingLayoutSettings(
-            machineSettings, MachineSettingsPath, RoamingSettingsPath);
+            machineSettings, machineJsonObj, roamingJsonObj);
         if (migratedMachineSettings is not null)
         {
             NormalizeMachineSettings(migratedMachineSettings);
@@ -71,7 +73,6 @@ public class SettingsService
         }
 
         Settings = MergeSettings(machineSettings, roamingSettings);
-        NormalizeSettings(Settings);
 
         // After a migration the baseline stays at the pre-migration disk state so
         // the immediate save below writes the adopted values through the merge.
@@ -80,9 +81,9 @@ public class SettingsService
         // aliased baseline would mutate along and make every change look unchanged.
         _baseMachineSettings = migratedMachineSettings is not null
             ? preMigrationMachineSettings
-            : JsonSettingsFile.Clone(ToMachineSettings(Settings), RemoteManagerJsonContext.Default.MachineAppSettings);
+            : JsonSettingsFile.Clone(machineSettings, RemoteManagerJsonContext.Default.MachineAppSettings);
         _baseRoamingSettings = JsonSettingsFile.Clone(
-            ToRoamingSettings(Settings), RemoteManagerJsonContext.Default.RoamingAppSettings);
+            roamingSettings, RemoteManagerJsonContext.Default.RoamingAppSettings);
         _lastSavedMachineJson = JsonSettingsFile.Serialize(
             _baseMachineSettings, RemoteManagerJsonContext.Default.MachineAppSettings);
         _lastSavedRoamingPath = CurrentRoamingSettingsPath();
@@ -121,14 +122,12 @@ public class SettingsService
     /// </summary>
     private static MachineAppSettings? TryAdoptLegacyRoamingLayoutSettings(
         MachineAppSettings machineSettings,
-        string machineSettingsPath,
-        string roamingSettingsPath)
+        JsonObject? machineJson,
+        JsonObject? roamingJson)
     {
-        var roamingJson = TryReadJsonObject(roamingSettingsPath);
         if (roamingJson is null)
             return null;
 
-        var machineJson = TryReadJsonObject(machineSettingsPath);
         if (JsonSerializer.SerializeToNode(
                 machineSettings, RemoteManagerJsonContext.Default.MachineAppSettings) is not JsonObject machineNode)
             return null;
@@ -157,19 +156,58 @@ public class SettingsService
         }
     }
 
-    private static JsonObject? TryReadJsonObject(string path)
+    private static (string? Text, JsonObject? Obj) TryReadTextAndObject(string path)
     {
         try
         {
             if (!File.Exists(path))
-                return null;
+                return (null, null);
 
-            return JsonNode.Parse(File.ReadAllText(path)) as JsonObject;
+            var text = File.ReadAllText(path);
+            return (text, JsonNode.Parse(text) as JsonObject);
         }
         catch
         {
-            return null;
+            return (null, null);
         }
+    }
+
+    private static AppSettings DeserializeAppSettings(string? text, out bool loaded)
+    {
+        loaded = false;
+        if (string.IsNullOrWhiteSpace(text))
+            return new AppSettings();
+        try
+        {
+            var settings = JsonSerializer.Deserialize(text, RemoteManagerJsonContext.Default.AppSettings);
+            if (settings is not null)
+            {
+                loaded = true;
+                return settings;
+            }
+        }
+        catch
+        {
+            // Fall back to defaults on corrupt JSON.
+        }
+        return new AppSettings();
+    }
+
+    private static RoamingAppSettings DeserializeRoamingSettings(string? text, RoamingAppSettings fallback)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return fallback;
+        try
+        {
+            var settings = JsonSerializer.Deserialize(text, RemoteManagerJsonContext.Default.RoamingAppSettings);
+            if (settings is not null)
+                return settings;
+        }
+        catch
+        {
+            // Fall back on corrupt JSON.
+        }
+        return fallback;
     }
 
     /// <summary>Compatibility property for callers that report the settings path.</summary>
@@ -183,12 +221,6 @@ public class SettingsService
 
     public StorageLocation CurrentStorageLocation =>
         Storage.ResolveEffectiveLocation(Settings.StorageLocation);
-
-    private static AppSettings LoadAppSettings(string path, out bool loaded)
-    {
-        loaded = JsonSettingsFile.TryLoad(path, RemoteManagerJsonContext.Default.AppSettings, out AppSettings settings);
-        return loaded ? settings : new AppSettings();
-    }
 
     private static RoamingAppSettings LoadRoamingSettings(
         string path,
@@ -296,50 +328,6 @@ public class SettingsService
         return roamingSettings;
     }
 
-    private static void NormalizeSettings(AppSettings settings)
-    {
-        var machineSettings = ToMachineSettings(settings);
-        var roamingSettings = ToRoamingSettings(settings);
-        var normalized = MergeSettings(machineSettings, roamingSettings);
-
-        settings.StorageLocation = normalized.StorageLocation;
-        settings.CustomStoragePath = normalized.CustomStoragePath;
-        settings.MainWindowWidth = normalized.MainWindowWidth;
-        settings.MainWindowHeight = normalized.MainWindowHeight;
-        settings.MainWindowX = normalized.MainWindowX;
-        settings.MainWindowY = normalized.MainWindowY;
-        settings.MainWindowMaximized = normalized.MainWindowMaximized;
-        settings.ConnectionPanelWidth = normalized.ConnectionPanelWidth;
-        settings.TerminalTabMaxRows = normalized.TerminalTabMaxRows;
-        settings.ConnectionPanelCollapsed = normalized.ConnectionPanelCollapsed;
-        settings.RecentConnectionPaths = normalized.RecentConnectionPaths;
-        settings.LastSelectedConnectionPath = normalized.LastSelectedConnectionPath;
-        settings.RecentExpanded = normalized.RecentExpanded;
-        settings.CollapsedFolderPaths = normalized.CollapsedFolderPaths;
-        settings.AiPanelWidth = normalized.AiPanelWidth;
-        settings.FileBrowserPanelHeight = normalized.FileBrowserPanelHeight;
-        settings.MonitorPanelWidth = normalized.MonitorPanelWidth;
-        settings.FileBrowserEditorPath = normalized.FileBrowserEditorPath;
-        settings.AiRunMode = normalized.AiRunMode;
-        settings.AiGrokRunMode = normalized.AiGrokRunMode;
-        settings.AiHideSshTerminal = normalized.AiHideSshTerminal;
-        settings.AiAutoOpenPanel = normalized.AiAutoOpenPanel;
-        settings.LastMcpProjectDirectory = normalized.LastMcpProjectDirectory;
-        settings.LastMcpWrittenTargetPaths = normalized.LastMcpWrittenTargetPaths;
-        settings.LastMcpWriteGlobal = normalized.LastMcpWriteGlobal;
-        settings.LastMcpGlobalWrittenTargetIds = normalized.LastMcpGlobalWrittenTargetIds;
-        settings.Language = normalized.Language;
-        settings.Theme = normalized.Theme;
-        settings.Palette = normalized.Palette;
-        settings.CheckUpdateOnStartup = normalized.CheckUpdateOnStartup;
-        settings.UpdateCheckIntervalHours = normalized.UpdateCheckIntervalHours;
-        settings.TerminalFontSize = normalized.TerminalFontSize;
-        settings.TerminalFontFamily = normalized.TerminalFontFamily;
-        settings.TerminalColorScheme = normalized.TerminalColorScheme;
-        settings.TerminalScrollbackLines = normalized.TerminalScrollbackLines;
-        settings.AiProvider = normalized.AiProvider;
-    }
-
     private static void NormalizeMachineSettings(MachineAppSettings settings)
     {
         settings.StorageLocation = Storage.NormalizeLocation(settings.StorageLocation);
@@ -433,20 +421,23 @@ public class SettingsService
     /// </summary>
     public bool RoamingFileMatchesLastSave()
     {
-        try
+        lock (_gate)
         {
-            return JsonSettingsFile.TryLoad(
-                       CurrentRoamingSettingsPath(),
-                       RemoteManagerJsonContext.Default.RoamingAppSettings,
-                       out var onDisk)
-                   && string.Equals(
-                       JsonSettingsFile.Serialize(onDisk, RemoteManagerJsonContext.Default.RoamingAppSettings),
-                       _lastSavedRoamingJson,
-                       StringComparison.Ordinal);
-        }
-        catch
-        {
-            return false;
+            try
+            {
+                return JsonSettingsFile.TryLoad(
+                           CurrentRoamingSettingsPath(),
+                           RemoteManagerJsonContext.Default.RoamingAppSettings,
+                           out var onDisk)
+                       && string.Equals(
+                           JsonSettingsFile.Serialize(onDisk, RemoteManagerJsonContext.Default.RoamingAppSettings),
+                           _lastSavedRoamingJson,
+                           StringComparison.Ordinal);
+            }
+            catch
+            {
+                return false;
+            }
         }
     }
 
@@ -457,87 +448,96 @@ public class SettingsService
     /// <summary>Reloads the roaming settings file from the active storage Config folder.</summary>
     public void ReloadRoamingSettings()
     {
-        NormalizeSettings(Settings);
-        var machineSettings = ToMachineSettings(Settings);
-        var path = CurrentRoamingSettingsPath();
-        var roamingSettings = LoadRoamingSettings(path, ToRoamingSettings(Settings));
-        NormalizeRoamingSettings(roamingSettings);
+        lock (_gate)
+        {
+            var machineSettings = ToMachineSettings(Settings);
+            var path = ResolveSettingsPath(
+                Storage.ResolveEffectiveLocation(machineSettings.StorageLocation),
+                machineSettings.CustomStoragePath);
+            if (_roamingSettingsPathOverride is not null)
+                path = _roamingSettingsPathOverride;
+            var roamingSettings = LoadRoamingSettings(path, ToRoamingSettings(Settings));
+            NormalizeRoamingSettings(roamingSettings);
 
-        Settings = MergeSettings(machineSettings, roamingSettings);
-        NormalizeSettings(Settings);
-        RoamingSettingsPath = CurrentRoamingSettingsPath();
-        _lastSavedRoamingPath = RoamingSettingsPath;
-        _baseRoamingSettings = JsonSettingsFile.Clone(
-            ToRoamingSettings(Settings), RemoteManagerJsonContext.Default.RoamingAppSettings);
-        _lastSavedRoamingJson = JsonSettingsFile.Serialize(
-            _baseRoamingSettings, RemoteManagerJsonContext.Default.RoamingAppSettings);
+            Settings = MergeSettings(machineSettings, roamingSettings);
+            RoamingSettingsPath = CurrentRoamingSettingsPath();
+            _lastSavedRoamingPath = RoamingSettingsPath;
+            _baseRoamingSettings = JsonSettingsFile.Clone(
+                roamingSettings, RemoteManagerJsonContext.Default.RoamingAppSettings);
+            _lastSavedRoamingJson = JsonSettingsFile.Serialize(
+                _baseRoamingSettings, RemoteManagerJsonContext.Default.RoamingAppSettings);
+        }
     }
 
     /// <summary>Persists changed settings to their machine-local and roaming files.</summary>
     public bool SaveIfChanged()
     {
-        NormalizeSettings(Settings);
-
-        var localMachine = ToMachineSettings(Settings);
-        var localRoaming = ToRoamingSettings(Settings);
-        var machineJson = JsonSettingsFile.Serialize(localMachine, RemoteManagerJsonContext.Default.MachineAppSettings);
-        var roamingPath = CurrentRoamingSettingsPath();
-        var roamingJson = JsonSettingsFile.Serialize(localRoaming, RemoteManagerJsonContext.Default.RoamingAppSettings);
-
-        var saved = true;
-        var mergedMachine = localMachine;
-        var mergedRoaming = localRoaming;
-
-        if (!string.Equals(machineJson, _lastSavedMachineJson, StringComparison.Ordinal))
+        lock (_gate)
         {
-            var machineSaved = JsonSettingsFile.TryMergeAndWrite<MachineAppSettings>(
-                MachineSettingsPath, _baseMachineSettings, localMachine,
-                NormalizeMachineSettings, forceAllLocal: false,
-                RemoteManagerJsonContext.Default.MachineAppSettings, out mergedMachine);
-            saved &= machineSaved;
-            if (machineSaved)
+            var localMachine = ToMachineSettings(Settings);
+            var localRoaming = ToRoamingSettings(Settings);
+            var machineJson = JsonSettingsFile.Serialize(localMachine, RemoteManagerJsonContext.Default.MachineAppSettings);
+            var roamingPath = _roamingSettingsPathOverride
+                ?? ResolveSettingsPath(Storage.ResolveEffectiveLocation(localMachine.StorageLocation), localMachine.CustomStoragePath);
+            var roamingJson = JsonSettingsFile.Serialize(localRoaming, RemoteManagerJsonContext.Default.RoamingAppSettings);
+
+            var allSaved = true;
+            var machineSaved = false;
+            var roamingSaved = false;
+            var mergedMachine = localMachine;
+            var mergedRoaming = localRoaming;
+
+            if (!string.Equals(machineJson, _lastSavedMachineJson, StringComparison.Ordinal))
             {
-                // Clone: Settings is rebuilt from mergedMachine below and would
-                // otherwise share its List instances with this baseline.
-                _baseMachineSettings = JsonSettingsFile.Clone(
-                    mergedMachine, RemoteManagerJsonContext.Default.MachineAppSettings);
-                _lastSavedMachineJson = JsonSettingsFile.Serialize(
-                    mergedMachine, RemoteManagerJsonContext.Default.MachineAppSettings);
+                machineSaved = JsonSettingsFile.TryMergeAndWrite<MachineAppSettings>(
+                    MachineSettingsPath, _baseMachineSettings, localMachine,
+                    NormalizeMachineSettings, forceAllLocal: false,
+                    RemoteManagerJsonContext.Default.MachineAppSettings, out mergedMachine);
+                allSaved &= machineSaved;
+                if (machineSaved)
+                {
+                    // Clone: Settings is rebuilt from mergedMachine below and would
+                    // otherwise share its List instances with this baseline.
+                    _baseMachineSettings = JsonSettingsFile.Clone(
+                        mergedMachine, RemoteManagerJsonContext.Default.MachineAppSettings);
+                    _lastSavedMachineJson = JsonSettingsFile.Serialize(
+                        mergedMachine, RemoteManagerJsonContext.Default.MachineAppSettings);
+                }
             }
-        }
 
-        var roamingPathChanged = !string.Equals(
-            roamingPath, _lastSavedRoamingPath, StringComparison.OrdinalIgnoreCase);
-        if (roamingPathChanged || !string.Equals(roamingJson, _lastSavedRoamingJson, StringComparison.Ordinal))
-        {
-            var roamingSaved = JsonSettingsFile.TryMergeAndWrite<RoamingAppSettings>(
-                roamingPath, _baseRoamingSettings, localRoaming,
-                NormalizeRoamingSettings,
-                forceAllLocal: roamingPathChanged && !File.Exists(roamingPath),
-                RemoteManagerJsonContext.Default.RoamingAppSettings,
-                out mergedRoaming);
-            saved &= roamingSaved;
-            if (roamingSaved)
+            var roamingPathChanged = !string.Equals(
+                roamingPath, _lastSavedRoamingPath, StringComparison.OrdinalIgnoreCase);
+            if (roamingPathChanged || !string.Equals(roamingJson, _lastSavedRoamingJson, StringComparison.Ordinal))
             {
-                RoamingSettingsPath = roamingPath;
-                _lastSavedRoamingPath = roamingPath;
-                // Clone, for the same reason the machine baseline is cloned: Settings is rebuilt
-                // from mergedRoaming below, so an uncloned baseline would share its Dictionary
-                // and List instances. The next save would then diff those collections against
-                // themselves, see no change, and silently drop the edit.
-                _baseRoamingSettings = JsonSettingsFile.Clone(
-                    mergedRoaming, RemoteManagerJsonContext.Default.RoamingAppSettings);
-                _lastSavedRoamingJson = JsonSettingsFile.Serialize(
-                    mergedRoaming, RemoteManagerJsonContext.Default.RoamingAppSettings);
+                roamingSaved = JsonSettingsFile.TryMergeAndWrite<RoamingAppSettings>(
+                    roamingPath, _baseRoamingSettings, localRoaming,
+                    NormalizeRoamingSettings,
+                    forceAllLocal: roamingPathChanged && !File.Exists(roamingPath),
+                    RemoteManagerJsonContext.Default.RoamingAppSettings,
+                    out mergedRoaming);
+                allSaved &= roamingSaved;
+                if (roamingSaved)
+                {
+                    RoamingSettingsPath = roamingPath;
+                    _lastSavedRoamingPath = roamingPath;
+                    // Clone, for the same reason the machine baseline is cloned: Settings is rebuilt
+                    // from mergedRoaming below, so an uncloned baseline would share its Dictionary
+                    // and List instances. The next save would then diff those collections against
+                    // themselves, see no change, and silently drop the edit.
+                    _baseRoamingSettings = JsonSettingsFile.Clone(
+                        mergedRoaming, RemoteManagerJsonContext.Default.RoamingAppSettings);
+                    _lastSavedRoamingJson = JsonSettingsFile.Serialize(
+                        mergedRoaming, RemoteManagerJsonContext.Default.RoamingAppSettings);
+                }
             }
-        }
 
-        if (saved)
-        {
-            Settings = MergeSettings(mergedMachine, mergedRoaming);
-            NormalizeSettings(Settings);
+            // Always adopt whichever file(s) succeeded so a partial failure never leaves
+            // Settings out of sync with the updated baseline and reverts merged edits next time.
+            Settings = MergeSettings(
+                machineSaved ? mergedMachine : localMachine,
+                roamingSaved ? mergedRoaming : localRoaming);
+            return allSaved;
         }
-        return saved;
     }
 
     /// <summary>Resolves the active Config folder for roaming settings and user data.</summary>

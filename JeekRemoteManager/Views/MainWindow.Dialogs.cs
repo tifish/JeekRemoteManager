@@ -29,27 +29,56 @@ namespace JeekRemoteManager.Views;
 /// <summary>Modal dialogs other than settings: confirmation, prompts, login-command help and the bastion template editor.</summary>
 public partial class MainWindow
 {
-    private Task<bool> ConfirmAsync(string title, string message) => ConfirmAsync(this, title, message);
+    private Task<bool> ConfirmAsync(string title, string message) =>
+        ConfirmAsync(this, title, message, destructive: false);
 
-    private static Task<bool> ConfirmAsync(Window owner, string title, string message)
+    private Task<bool> ConfirmDestructiveAsync(string title, string message) =>
+        ConfirmAsync(this, title, message, destructive: true);
+
+    private static async Task<bool> ConfirmAsync(Window owner, string title, string message, bool destructive = false)
     {
-        var tcs = new TaskCompletionSource<bool>();
-
         var yes = new Button
         {
             Name = "ConfirmYesButton",
             Content = Localizer.Get("DialogYes"),
             MinWidth = 88,
-            IsDefault = true,
-            Classes = { "accent" },
+            IsDefault = !destructive,
+            Classes = { destructive ? "danger" : "accent" },
         };
         var no = new Button
         {
             Name = "ConfirmNoButton",
             Content = Localizer.Get("DialogNo"),
             MinWidth = 88,
+            IsDefault = destructive,
             IsCancel = true,
         };
+        if (destructive)
+            no.Classes.Add("accent");
+
+        Control actions;
+        if (destructive)
+        {
+            // Keep destructive confirmation visually separated on the left from the safe default on the right.
+            var grid = new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
+                Children = { yes },
+            };
+            Grid.SetColumn(no, 2);
+            grid.Children.Add(no);
+            actions = grid;
+        }
+        else
+        {
+            actions = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                Spacing = 8,
+                Children = { yes, no },
+            };
+        }
 
         var dialog = new Window
         {
@@ -64,31 +93,43 @@ public partial class MainWindow
                 Spacing = 16,
                 Children =
                 {
-                    DialogHeading.Create("\uE946", message),
-                    new StackPanel
-                    {
-                        Orientation = Orientation.Horizontal,
-                        HorizontalAlignment = HorizontalAlignment.Right,
-                        Spacing = 8,
-                        Children = { yes, no },
-                    },
+                    DialogHeading.Create(destructive ? "\uE7BA" : "\uE946", message, warning: destructive),
+                    actions,
                 },
             },
         };
 
-        yes.Click += (_, _) => { tcs.TrySetResult(true); dialog.Close(); };
-        no.Click += (_, _) => { tcs.TrySetResult(false); dialog.Close(); };
-        dialog.Closed += (_, _) => tcs.TrySetResult(false);
+        yes.Click += (_, _) => dialog.Close(true);
+        no.Click += (_, _) => dialog.Close(false);
 
-        dialog.ShowDialog(owner);
-        return tcs.Task;
+        return await dialog.ShowDialog<bool>(owner);
     }
 
-    private async void OnLoginCommandsHelpClick(object? sender, RoutedEventArgs e) =>
-        await ShowLoginCommandsHelpAsync();
+    private async void OnLoginCommandsHelpClick(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            await ShowLoginCommandsHelpAsync();
+        }
+        catch (Exception ex)
+        {
+            if (DataContext is MainWindowViewModel vm)
+                vm.StatusMessage = ex.Message;
+        }
+    }
 
-    private async void OnEditBastionTemplateClick(object? sender, RoutedEventArgs e) =>
-        await ShowBastionTemplateEditorAsync();
+    private async void OnEditBastionTemplateClick(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            await ShowBastionTemplateEditorAsync();
+        }
+        catch (Exception ex)
+        {
+            if (DataContext is MainWindowViewModel vm)
+                vm.StatusMessage = ex.Message;
+        }
+    }
 
     private void OnSshMfaProfileDropDownOpened(object? sender, EventArgs e) =>
         (DataContext as MainWindowViewModel)?.RefreshSshMfaProfileChoices();
@@ -101,8 +142,18 @@ public partial class MainWindow
         if (DataContext is not MainWindowViewModel vm)
             return;
 
-        await SshMfaDialog.ShowManagerAsync(this, vm.Store.SshMfaProfiles, ConfirmAsync);
-        vm.RefreshSshMfaProfileChoices();
+        try
+        {
+            await SshMfaDialog.ShowManagerAsync(
+                this,
+                vm.Store.SshMfaProfiles,
+                (owner, title, message) => ConfirmAsync(owner, title, message, destructive: true));
+            vm.RefreshSshMfaProfileChoices();
+        }
+        catch (Exception ex)
+        {
+            vm.StatusMessage = ex.Message;
+        }
     }
 
     private void OnLoginCommandsLostFocus(object? sender, RoutedEventArgs e)
@@ -278,26 +329,33 @@ public partial class MainWindow
                 vm.StatusMessage = message;
         }
 
-        var requestConfirmation = confirmAsync ?? ((title, message) => ConfirmAsync(dialog, title, message));
+        var requestConfirmation = confirmAsync ?? ((title, message) => ConfirmAsync(dialog, title, message, destructive: true));
         insertTypical.Click += async (_, _) =>
         {
-            if (fragments.Any(fragment => !string.IsNullOrWhiteSpace(fragment.Text))
-                && !await requestConfirmation(
-                    Localizer.Get("BastionTemplateOverwriteTitle"),
-                    Localizer.Get("BastionTemplateOverwritePrompt")))
+            try
             {
-                return;
-            }
+                if (fragments.Any(fragment => !string.IsNullOrWhiteSpace(fragment.Text))
+                    && !await requestConfirmation(
+                        Localizer.Get("BastionTemplateOverwriteTitle"),
+                        Localizer.Get("BastionTemplateOverwritePrompt")))
+                {
+                    return;
+                }
 
-            for (var id = 1; id <= BastionLoginProfile.SegmentCount; id++)
+                for (var id = 1; id <= BastionLoginProfile.SegmentCount; id++)
+                {
+                    fragments[id - 1].Text = BastionLoginTemplatePreset
+                        .GetSegment(id)
+                        .ReplaceLineEndings(Environment.NewLine);
+                }
+
+                insertConnectionLoginCommands =
+                    string.IsNullOrWhiteSpace(editor.LoginCommands);
+            }
+            catch (Exception ex)
             {
-                fragments[id - 1].Text = BastionLoginTemplatePreset
-                    .GetSegment(id)
-                    .ReplaceLineEndings(Environment.NewLine);
+                ShowInlineError(ex.Message);
             }
-
-            insertConnectionLoginCommands =
-                string.IsNullOrWhiteSpace(editor.LoginCommands);
         };
         save.Click += (_, _) =>
         {

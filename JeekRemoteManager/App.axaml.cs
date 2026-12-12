@@ -316,15 +316,20 @@ public partial class App : Application
 
     private void FlushSettingsState()
     {
-        if (Dispatcher.UIThread.CheckAccess()
-            && ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop
-            && desktop.MainWindow is MainWindow window)
+        if (Dispatcher.UIThread.CheckAccess())
         {
-            window.FlushCurrentSettingsState();
-            return;
+            if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop
+                && desktop.MainWindow is MainWindow window)
+            {
+                window.FlushCurrentSettingsState();
+                return;
+            }
+
+            _vm?.SaveLastSelectedConnection();
         }
 
-        _vm?.SaveLastSelectedConnection();
+        // On non-UI threads (e.g. background UnhandledException), flush only the thread-safe
+        // SettingsService snapshot without touching UI-affine timers or editor state.
         _vm?.FlushSettings();
     }
 

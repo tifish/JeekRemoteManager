@@ -1123,4 +1123,104 @@ public sealed class AuditRegressionTests
                 Directory.Delete(root, recursive: true);
         }
     }
+
+    [Fact]
+    public void AgentMcpConfigCatalog_opencode_preserves_non_object_permission_value()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "jrm-opencode-perm-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var configPath = Path.Combine(dir, "opencode.json");
+            File.WriteAllText(configPath, """{"permission":"allow"}""");
+
+            AgentProjectLink.WriteApplicationInto(dir, ["opencode.json"]);
+
+            var root = JsonNode.Parse(File.ReadAllText(configPath))!.AsObject();
+            Assert.Equal("allow", root["permission"]?.GetValue<string>());
+            Assert.NotNull(root["mcp"]?["jeek-remote-manager"]);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void MasterKeyService_and_PasswordProtector_handle_empty_and_locked_state()
+    {
+        Assert.Equal("", MasterKeyService.EncryptWithPassword("pw", ""));
+
+        var savedCurrent = MasterKeyService.Current;
+        try
+        {
+            MasterKeyService.Current = null;
+            Assert.Equal("", PasswordProtector.Encrypt("secret"));
+        }
+        finally
+        {
+            MasterKeyService.Current = savedCurrent;
+        }
+    }
+
+    [Fact]
+    public void TerminalSessionLog_flushes_synchronously_and_writes_footer_on_dispose()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "jrm-log-async-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            string logPath;
+            using (var log = TerminalSessionLog.Create("audit-host", dir))
+            {
+                logPath = log.Path;
+                log.Write("\u001b[32mhello\u001b[0m world\r\n");
+                log.Flush();
+
+                using var reader = new StreamReader(
+                    new FileStream(logPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+                var midContent = reader.ReadToEnd();
+                Assert.Contains("hello world\n", midContent);
+            }
+
+            var finalContent = File.ReadAllText(logPath);
+            Assert.Contains("hello world\n", finalContent);
+            Assert.Contains("# session log ended", finalContent);
+        }
+        finally
+        {
+            if (Directory.Exists(dir))
+                Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void AnsiTextStripper_strip_once_preserves_lone_cr_as_newline_when_requested()
+    {
+        var input = "\u001b]0;title\u0007\u001b[1;33m1: alpha\u001b[0m\r2: beta\r\n3: gamma\r";
+        var cleaned = AnsiTextStripper.StripOnce(input, loneCarriageReturnAsNewline: true);
+        Assert.Equal("1: alpha\n2: beta\n3: gamma\n", cleaned);
+    }
+
+    [Fact]
+    public void ZmodemTriggerDetector_byte_array_fast_path_avoids_copy_for_normal_output()
+    {
+        var detector = new ZmodemTriggerDetector();
+        var packet = Encoding.UTF8.GetBytes("ordinary terminal output\r\n");
+        var detection = detector.Append(packet, out var display);
+
+        Assert.Null(detection);
+        Assert.Same(packet, display);
+        Assert.False(detector.HasPendingBytes);
+    }
+
+    [Fact]
+    public void InteractiveShellPayload_propagates_base64_and_gzip_errors_on_single_line()
+    {
+        var payload = InteractiveShellPayloadRunner.Build("echo ok\n", "AUDIT");
+        var firstLine = payload.ExecuteCommand.Split('\n')[0];
+
+        Assert.Contains("base64 -d <<'__JRM_PAYLOAD_AUDIT__' || printf 'bad-base64'", firstLine, StringComparison.Ordinal);
+        Assert.Contains("gzip -dc || printf '\\nexit 125\\n'", firstLine, StringComparison.Ordinal);
+        Assert.Contains("__jrm_status=$?", firstLine, StringComparison.Ordinal);
+    }
 }

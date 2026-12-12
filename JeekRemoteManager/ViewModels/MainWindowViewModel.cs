@@ -135,6 +135,7 @@ public partial class MainWindowViewModel : ViewModelBase
         OnPropertyChanged(nameof(EditorTabTitle));
         RefreshSshMfaProfileChoices();
         MultiEditor?.RefreshLocalization();
+        BatchPanel?.RefreshLocalization();
         if (_recentGroup != null)
             _recentGroup.Name = L("RecentGroup");
     }
@@ -247,11 +248,12 @@ public partial class MainWindowViewModel : ViewModelBase
         }
 
         var targets = new List<TreeNodeViewModel>();
+        var seenPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var node in _selectedNodes)
         {
             if (node is not { IsRecent: false, IsConnection: true, Connection: not null })
                 continue;
-            if (targets.Any(existing => PathEquals(existing.FullPath, node.FullPath)))
+            if (!seenPaths.Add(NormalizePathKey(node.FullPath)))
                 continue;
             targets.Add(node);
         }
@@ -400,19 +402,52 @@ public partial class MainWindowViewModel : ViewModelBase
     /// </summary>
     private static List<TreeNodeViewModel> RemoveNestedNodes(IReadOnlyList<TreeNodeViewModel> nodes)
     {
-        var result = new List<TreeNodeViewModel>();
+        var folderKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var node in nodes)
         {
-            var nestedInAnother = nodes.Any(other =>
-                !ReferenceEquals(other, node)
-                && other.IsFolder
-                && !PathEquals(other.FullPath, node.FullPath)
-                && ConnectionStore.IsSameOrInside(other.FullPath, node.FullPath));
+            if (node.IsFolder)
+                folderKeys.Add(NormalizePathKey(node.FullPath));
+        }
+
+        if (folderKeys.Count == 0)
+            return nodes.ToList();
+
+        var result = new List<TreeNodeViewModel>(nodes.Count);
+        foreach (var node in nodes)
+        {
+            var current = Path.GetDirectoryName(NormalizePathKey(node.FullPath));
+            var nestedInAnother = false;
+            while (!string.IsNullOrEmpty(current))
+            {
+                if (folderKeys.Contains(current))
+                {
+                    nestedInAnother = true;
+                    break;
+                }
+
+                var parent = Path.GetDirectoryName(current);
+                if (string.Equals(parent, current, StringComparison.OrdinalIgnoreCase))
+                    break;
+                current = parent;
+            }
+
             if (!nestedInAnother)
                 result.Add(node);
         }
 
         return result;
+    }
+
+    private static string NormalizePathKey(string path)
+    {
+        try
+        {
+            return Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        }
+        catch
+        {
+            return path;
+        }
     }
 
     /// <summary>True when the selection is the synthetic "Recent" group folder.</summary>
@@ -519,6 +554,7 @@ public partial class MainWindowViewModel : ViewModelBase
     // Wired up by the view so the VM can reach platform services without a
     // hard dependency on the window.
     public Func<string, string, Task<bool>>? ConfirmAsync { get; set; }
+    public Func<string, string, Task<bool>>? ConfirmDestructiveAsync { get; set; }
     public Func<Task<string?>>? PickKeyFileAsync { get; set; }
     public Func<StorageLocation, string?, string?, string?, bool, int, string?, TerminalAppearanceSettings, Task<SettingsDialogResult?>>? PickSettingsAsync { get; set; }
     /// <summary>Opens a folder picker. Args: suggested start path, optional dialog title.</summary>
@@ -972,22 +1008,7 @@ public partial class MainWindowViewModel : ViewModelBase
             FlushPendingAutoSave();
 
             var node = value;
-            Dispatcher.UIThread.Post(async () =>
-            {
-                try
-                {
-                    await LaunchAsync(node);
-                }
-                catch (Exception ex)
-                {
-                    StatusMessage = L("StatusFailedToLaunch", ex.Message);
-                }
-                finally
-                {
-                    if (ReferenceEquals(SelectedNode, node))
-                        SelectedNode = null;
-                }
-            });
+            Dispatcher.UIThread.Post(() => _ = LaunchRecentAsync(node));
             return;
         }
 
@@ -1024,6 +1045,23 @@ public partial class MainWindowViewModel : ViewModelBase
             Editor.PropertyChanged += OnEditorPropertyChanged;
 
         BrowseKeyCommand.NotifyCanExecuteChanged();
+    }
+
+    private async Task LaunchRecentAsync(TreeNodeViewModel node)
+    {
+        try
+        {
+            await LaunchAsync(node);
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = L("StatusFailedToLaunch", ex.Message);
+        }
+        finally
+        {
+            if (ReferenceEquals(SelectedNode, node))
+                SelectedNode = null;
+        }
     }
 
     private bool TryRetargetEditor(TreeNodeViewModel? value)

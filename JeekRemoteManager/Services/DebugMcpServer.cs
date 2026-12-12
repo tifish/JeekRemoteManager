@@ -33,17 +33,14 @@ using ZLogger;
 namespace JeekRemoteManager.Services;
 
 /// <summary>
-/// App-specific configuration over the generic <see cref="McpHost"/> in
-/// JeekTools: object-graph roots (App/Desktop/MainWindow/MainVm), '#Name'
-/// visual-tree lookup, the Avalonia tools (visual_tree, screenshot), the app
-/// probe tools, and the instance discovery file. Listens in every build, so an
-/// agent can diagnose a Release install too. Agents reach it through the fixed per-user
-/// <c>JeekRemoteManagerMcp.exe</c> (via the repo-root
-/// <c>JeekRemoteManagerDebugMcp.cmd</c> with <c>--surface debug --app</c> this
-/// worktree's exe, or plain <c>--surface debug</c> for the Release install), which
-/// forwards stdio to this instance's named pipe — Debug pipe names carry the worktree's
-/// instance id, so parallel Debug builds never answer for each other or for Release,
-/// and there is no port to collide over. Agents must not launch
+/// App-specific diagnostic and probe tools registered on the unified <see cref="McpHost"/>
+/// (<see cref="ProductMcpServer.SharedHost"/>): visual-tree inspection, screenshots, log
+/// reading, snapshots, and self-test probes. Listens in every build on the single named
+/// pipe (bare <c>JeekRemoteManager.Mcp</c> in Release; suffixed with the worktree instance
+/// id in Debug so parallel Debug builds never collide). Agents reach it through the fixed
+/// per-user <c>JeekRemoteManagerMcp.exe</c> (via the repo-root
+/// <c>JeekRemoteManagerDebugMcp.cmd</c> with <c>--surface debug --app</c> this worktree's
+/// exe, or plain <c>--surface debug</c> for the Release install). Agents must not launch
 /// <c>bin\JeekRemoteManagerMcp.exe</c> directly; that path is build output
 /// (installed to the fixed path on app startup) and would lock rebuilds if an
 /// agent held it open.

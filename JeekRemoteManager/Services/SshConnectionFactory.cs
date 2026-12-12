@@ -149,7 +149,7 @@ public static class SshConnectionFactory
         var context = new KeyboardInteractiveChallenge(host, port, user, "", false, "");
         mfa ??= SshMfaAttempt.Load(connection);
         Func<string?>? generateTotp = mfa is null ? null : mfa.GenerateCode;
-        Func<string, bool>? matchTotp = mfa is { Input.Mode: SshMfaInputMode.MatchPrompt } ? mfa.Input.MatchesPrompt : null;
+        Func<string, bool>? matchTotp = mfa is null ? null : mfa.Input.MatchesPrompt;
         keyboard.AuthenticationPrompt += (_, e) =>
         {
             HandleAuthenticationPrompt(e, password, conversation, context, promptUser, generateTotp, matchTotp);
@@ -403,13 +403,11 @@ public static class SshConnectionFactory
         @"\b(?:(?:sms|duo|yubikey)\w*|e-mail|email|text message|sent to|push|recovery|backup|scratch)\b|短信|简讯|短訊|邮件|郵件|推送|恢复码|復原碼|备份码|備份碼",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
-    // Some server prompts join or punctuate these terms, for example "DuoPush".
+    // Some server prompts join or punctuate these terms (not covered by TotpWording/OtherFactorWording).
     // Use them to guard the stored password without assuming they stand for TOTP.
     private static readonly string[] AdditionalSecondFactorKeywords =
     [
-        "mfa", "2fa", "two-factor", "two factor", "second factor", "2nd password",
-        "one-time", "one time", "onetime", "otp", "passcode", "authenticator",
-        "duo", "yubikey", "token:", "二次验证", "二次驗證", "令牌",
+        "second factor", "one-time", "one time", "onetime", "passcode", "token:", "令牌",
     ];
 
     private static bool LooksLikeTotpPrompt(string request) =>

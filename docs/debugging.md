@@ -4,17 +4,15 @@
 
 ## 为什么要有 Debug MCP
 
-这是个 GUI 应用，绝大多数机制（终端渲染、堡垒机登录、面板生命周期、AI 面板）只有在**真的跑起来**的时候才能验证。Debug MCP 让 agent 能像人一样驱动运行中的实例：读对象图、读可视树、截图、读日志，以及跑一组针对性的**探针工具**。
+这是个 GUI 应用，绝大多数机制（终端渲染、堡垒机登录、面板生命周期、AI 面板）只有在**真的跑起来**的时候才能验证。Debug MCP 让 agent 能像人一样驱动运行中的实例：读可视树、截图、读日志、采集状态快照，以及跑一组针对性的**探针工具**。
 
-调试面在所有构建里都监听，Release 也一样，方便排查用户安装上的问题；Release 实例走裸管道 `JeekRemoteManager.Mcp.Debug`，Debug worktree 的管道带实例 id，两者不冲突（见 [MCP 架构](mcp.md)）。
+统一 MCP 服务端在所有构建里都监听，Release 也一样，方便排查用户安装上的问题；Release 实例走裸管道 `JeekRemoteManager.Mcp`，Debug worktree 的管道带实例 id，两者不冲突（见 [MCP 架构](mcp.md)）。
 
-## 三类工具
+## 三类调试工具
 
-**1. 通用对象访问**（来自 JeekTools 的 `ObjectGraph`）
+**1. 通用诊断工具**
 
-`describe`、`get_value`、`set_value`、`invoke`、`list_members`、`visual_tree`、`screenshot`、`read_logs`。根对象是 `App` / `Desktop` / `MainWindow` / `MainVm`，路径里的 `#Name` 段在可视树下按名字找控件。
-
-`invoke` 能调用进程里的任何东西——所以应用写给用户 agent 的配置只指向产品面，调试面要显式 `--surface debug` 才能到达。
+`describe`、`visual_tree`、`screenshot`、`read_logs`。在 Release 实例上排查问题时优先使用这类只读工具和各类 `*_snapshot` 工具。（原先依赖反射的 `ObjectGraph` 工具 `get_value`/`set_value`/`invoke`/`list_members` 已为 Native AOT 兼容性移除。）
 
 **2. `*_check` 探针**
 
@@ -22,7 +20,7 @@
 
 **3. 交互式 probe**
 
-自动更新可用 `auto_update_mirror_check` 对照 GitHub 和代理镜像的真实下载采样，包含超时前已收到的数据；`auto_update_stage_check` 使用实例隔离的 updater 完成下载、解压、校验并清理，不依赖被禁用的 Debug 自更新服务。低速源兜底选择与测速超时回归在 `AutoUpdaterTests` 中通过受控 HTTP 流验证。
+自动更新可用 `auto_update_mirror_check` 对照腾讯 CNB 与 GitHub 双源的真实下载采样，包含超时前已收到的数据；`auto_update_stage_check` 使用隔离暂存目录完成 manifest 检查、下载、SHA-256 校验、解压并清理，不依赖被禁用的 Debug 自更新服务。低速源兜底选择与测速超时回归在 `AutoUpdaterTests` 中通过受控 HTTP 流验证。
 
 `ssh_mfa_check` 在隔离窗口维护共享 TOTP 配置，并通过真实下拉框让两个 SSH 连接引用它。可提供仅监听回环地址的测试 SSH 端口，检查同轮和分轮的 keyboard-interactive 登录。探针只返回验证结果。
 

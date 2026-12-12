@@ -25,10 +25,15 @@ public static class MasterPasswordDialog
     /// password and returns whether it was accepted. Returns true once accepted,
     /// false if the user cancelled. <paramref name="owner"/> may be null at startup.
     /// </summary>
-    public static Task<bool> ShowAsync(Window? owner, string title, string prompt, Func<string, bool> submit)
-    {
-        var tcs = new TaskCompletionSource<bool>();
+    public static Task<bool> ShowAsync(Window? owner, string title, string prompt, Func<string, bool> submit) =>
+        ShowAsync(owner, title, prompt, pw => Task.FromResult(submit(pw)));
 
+    /// <summary>
+    /// Async overload of <see cref="ShowAsync(Window?, string, string, Func{string, bool})"/>
+    /// that disables dialog controls while <paramref name="submitAsync"/> runs.
+    /// </summary>
+    public static async Task<bool> ShowAsync(Window? owner, string title, string prompt, Func<string, Task<bool>> submitAsync)
+    {
         var newBox = new TextBox { PasswordChar = Mask };
         var confirmBox = new TextBox { PasswordChar = Mask };
         var reveal = new CheckBox { Content = Localizer.Get("MasterShowPassword") };
@@ -98,8 +103,14 @@ public static class MasterPasswordDialog
             },
         };
 
-        ok.Click += (_, _) =>
+        TaskCompletionSource<bool>? modelessTcs = owner is null ? new TaskCompletionSource<bool>() : null;
+        var submitting = false;
+
+        ok.Click += async (_, _) =>
         {
+            if (submitting)
+                return;
+
             var pw = newBox.Text ?? "";
             if (pw.Length == 0)
             {
@@ -112,29 +123,50 @@ public static class MasterPasswordDialog
                 return;
             }
 
-            if (submit(pw))
+            submitting = true;
+            ok.IsEnabled = false;
+            cancel.IsEnabled = false;
+            newBox.IsEnabled = false;
+            confirmBox.IsEnabled = false;
+            reveal.IsEnabled = false;
+            try
             {
-                tcs.TrySetResult(true);
-                dialog.Close();
+                if (await submitAsync(pw))
+                {
+                    modelessTcs?.TrySetResult(true);
+                    dialog.Close(true);
+                }
+                else
+                {
+                    Fail(error, Localizer.Get("MasterErrorWrong"));
+                    newBox.Text = "";
+                    confirmBox.Text = "";
+                    newBox.Focus();
+                }
             }
-            else
+            catch (Exception ex)
             {
-                Fail(error, Localizer.Get("MasterErrorWrong"));
-                newBox.Text = "";
-                confirmBox.Text = "";
-                newBox.Focus();
+                Fail(error, ex.Message);
+            }
+            finally
+            {
+                submitting = false;
+                ok.IsEnabled = true;
+                cancel.IsEnabled = true;
+                newBox.IsEnabled = true;
+                confirmBox.IsEnabled = true;
+                reveal.IsEnabled = true;
             }
         };
-        cancel.Click += (_, _) => { tcs.TrySetResult(false); dialog.Close(); };
-        dialog.Closed += (_, _) => tcs.TrySetResult(false);
+        cancel.Click += (_, _) => { modelessTcs?.TrySetResult(false); dialog.Close(false); };
         dialog.Opened += (_, _) => newBox.Focus();
 
-        if (owner is null)
-            dialog.Show();
-        else
-            dialog.ShowDialog(owner);
+        if (owner is not null)
+            return await dialog.ShowDialog<bool>(owner);
 
-        return tcs.Task;
+        dialog.Closed += (_, _) => modelessTcs!.TrySetResult(false);
+        dialog.Show();
+        return await modelessTcs!.Task;
     }
 
     /// <summary>
@@ -143,10 +175,8 @@ public static class MasterPasswordDialog
     /// checks the entered password and returns whether it matched. Returns true
     /// on a successful verify, false if the user cancelled.
     /// </summary>
-    public static Task<bool> ShowVerifyAsync(Window? owner, string title, string prompt, Func<string, bool> verify)
+    public static async Task<bool> ShowVerifyAsync(Window? owner, string title, string prompt, Func<string, bool> verify)
     {
-        var tcs = new TaskCompletionSource<bool>();
-
         var passwordBox = new TextBox { PasswordChar = Mask };
         var reveal = new CheckBox { Content = Localizer.Get("MasterShowPassword") };
         reveal.IsCheckedChanged += (_, _) =>
@@ -202,6 +232,8 @@ public static class MasterPasswordDialog
             },
         };
 
+        TaskCompletionSource<bool>? modelessTcs = owner is null ? new TaskCompletionSource<bool>() : null;
+
         ok.Click += (_, _) =>
         {
             var pw = passwordBox.Text ?? "";
@@ -213,8 +245,8 @@ public static class MasterPasswordDialog
 
             if (verify(pw))
             {
-                tcs.TrySetResult(true);
-                dialog.Close();
+                modelessTcs?.TrySetResult(true);
+                dialog.Close(true);
             }
             else
             {
@@ -223,16 +255,15 @@ public static class MasterPasswordDialog
                 passwordBox.Focus();
             }
         };
-        cancel.Click += (_, _) => { tcs.TrySetResult(false); dialog.Close(); };
-        dialog.Closed += (_, _) => tcs.TrySetResult(false);
+        cancel.Click += (_, _) => { modelessTcs?.TrySetResult(false); dialog.Close(false); };
         dialog.Opened += (_, _) => passwordBox.Focus();
 
-        if (owner is null)
-            dialog.Show();
-        else
-            dialog.ShowDialog(owner);
+        if (owner is not null)
+            return await dialog.ShowDialog<bool>(owner);
 
-        return tcs.Task;
+        dialog.Closed += (_, _) => modelessTcs!.TrySetResult(false);
+        dialog.Show();
+        return await modelessTcs!.Task;
     }
 
     private static void Fail(TextBlock error, string message)

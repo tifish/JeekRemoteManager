@@ -211,6 +211,14 @@ public partial class BatchScriptPanelViewModel : ViewModelBase
         StatusText = L("BatchStatusProgress", _finishedTargets, Targets.Count);
     }
 
+    /// <summary>Refreshes language-dependent header/status text when the UI language switches.</summary>
+    public void RefreshLocalization()
+    {
+        OnPropertyChanged(nameof(TargetSummary));
+        if (!IsRunning && _finishedTargets == 0)
+            StatusText = L("BatchScriptReady", Targets.Count);
+    }
+
     [RelayCommand(CanExecute = nameof(CanRunScript))]
     private Task RunScript(RemoteScriptFile? scriptFile) =>
         scriptFile is null ? Task.CompletedTask : _runRequested(scriptFile);

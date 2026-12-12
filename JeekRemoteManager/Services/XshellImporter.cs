@@ -48,44 +48,48 @@ public class XshellImporter
         using (var identity = WindowsIdentity.GetCurrent())
             sid = identity.User?.Value ?? "";
 
-        foreach (var file in Directory.EnumerateFiles(sessionsRoot, "*.xsh", SearchOption.AllDirectories))
+        _store.RunBatch(() =>
         {
-            Dictionary<string, Dictionary<string, string>> sections;
-            try
+            foreach (var file in Directory.EnumerateFiles(sessionsRoot, "*.xsh", SearchOption.AllDirectories))
             {
-                sections = ParseIniSections(ReadSessionText(file));
-            }
-            catch
-            {
-                skipped++;
-                continue;
-            }
+                Dictionary<string, Dictionary<string, string>> sections;
+                try
+                {
+                    sections = ParseIniSections(ReadSessionText(file));
+                }
+                catch
+                {
+                    skipped++;
+                    continue;
+                }
 
-            var connection = MapToConnection(sections, Path.GetFileNameWithoutExtension(file), userName, sid, out var passwordImported);
-            if (connection is null)
-            {
-                skipped++;
-                continue;
-            }
+                var connection = MapToConnection(sections, Path.GetFileNameWithoutExtension(file), userName, sid, out var passwordImported);
+                if (connection is null)
+                {
+                    skipped++;
+                    continue;
+                }
 
-            var relativeDir = Path.GetRelativePath(sessionsRoot, Path.GetDirectoryName(file)!);
-            var targetFolder = ResolveTargetFolder(relativeDir, folderCache, ref folders);
-            _store.Save(connection, targetFolder);
-            imported++;
-            if (passwordImported)
-                passwords++;
-        }
+                var relativeDir = Path.GetRelativePath(sessionsRoot, Path.GetDirectoryName(file)!);
+                var targetFolder = ResolveTargetFolder(_store, relativeDir, folderCache, ref folders);
+                _store.Save(connection, targetFolder);
+                imported++;
+                if (passwordImported)
+                    passwords++;
+            }
+        });
 
         return new ImportResult(imported, skipped, folders, passwords);
     }
 
-    private string ResolveTargetFolder(
+    internal static string ResolveTargetFolder(
+        ConnectionStore store,
         string relativeDir,
         Dictionary<string, string> folderCache,
         ref int folders)
     {
         if (string.IsNullOrEmpty(relativeDir) || relativeDir == ".")
-            return _store.RootPath;
+            return store.RootPath;
 
         if (folderCache.TryGetValue(relativeDir, out var cached))
             return cached;
@@ -94,7 +98,7 @@ public class XshellImporter
             new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar },
             StringSplitOptions.RemoveEmptyEntries);
 
-        var current = _store.RootPath;
+        var current = store.RootPath;
         var built = "";
         foreach (var part in parts)
         {
@@ -108,7 +112,7 @@ public class XshellImporter
             var candidate = Path.Combine(current, ConnectionStore.SanitizeName(part));
             if (!Directory.Exists(candidate))
             {
-                candidate = _store.CreateFolder(current, part);
+                candidate = store.CreateFolder(current, part);
                 folders++;
             }
 
@@ -272,7 +276,25 @@ public class XshellImporter
         if (version < 5.1)
         {
             var plain = Rc4Transform(key, data);
-            return Encoding.UTF8.GetString(plain);
+            string decoded;
+            try
+            {
+                decoded = StrictUtf8.GetString(plain);
+            }
+            catch (DecoderFallbackException)
+            {
+                return null;
+            }
+
+            // Legacy Xshell (< 5.1) has no integrity checksum; reject control characters
+            // so a wrong candidate key falls through instead of importing binary garbage.
+            foreach (var ch in decoded)
+            {
+                if (ch < 0x20 || ch == 0x7F)
+                    return null;
+            }
+
+            return decoded;
         }
 
         if (data.Length <= 32)
@@ -317,7 +339,7 @@ public class XshellImporter
 
     private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
-    private static string ReadSessionText(string path)
+    internal static string ReadSessionText(string path)
     {
         var bytes = File.ReadAllBytes(path);
         if (bytes.Length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE)

@@ -14,10 +14,13 @@ namespace JeekRemoteManager.Services;
 /// </summary>
 public sealed class Utf8ChunkAssembler
 {
+    private const int DefaultBufferCapacity = 4096;
+    private const int MaxRetainedBufferCapacity = 64 * 1024;
+
     // A UTF-8 sequence is at most 4 bytes, so at most 3 can be left over.
     private readonly byte[] _carry = new byte[4];
     private int _carryLength;
-    private byte[] _buffer = new byte[4096];
+    private byte[] _buffer = new byte[DefaultBufferCapacity];
 
     /// <summary>
     /// Returns the bytes that are safe to feed now. The segment points into a buffer this
@@ -31,6 +34,8 @@ public sealed class Utf8ChunkAssembler
 
         if (_buffer.Length < total)
             Array.Resize(ref _buffer, Math.Max(total, _buffer.Length * 2));
+        else if (_buffer.Length > MaxRetainedBufferCapacity && total <= MaxRetainedBufferCapacity / 4)
+            _buffer = new byte[Math.Max(DefaultBufferCapacity, total)];
 
         _carry.AsSpan(0, _carryLength).CopyTo(_buffer);
         data.CopyTo(_buffer.AsSpan(_carryLength));
@@ -42,7 +47,12 @@ public sealed class Utf8ChunkAssembler
     }
 
     /// <summary>Drops any held incomplete sequence, for a new session.</summary>
-    public void Reset() => _carryLength = 0;
+    public void Reset()
+    {
+        _carryLength = 0;
+        if (_buffer.Length > MaxRetainedBufferCapacity)
+            _buffer = new byte[DefaultBufferCapacity];
+    }
 
     /// <summary>
     /// How many leading bytes end on a complete UTF-8 sequence. Invalid bytes are passed

@@ -172,6 +172,31 @@ public sealed partial class AgentCliPanelViewModel : ViewModelBase, IAsyncDispos
     /// <summary>Re-reads options shared by all panels (another tab may have changed them).</summary>
     public void RefreshSharedOptions() => OnPropertyChanged(nameof(AutoOpenPanel));
 
+    /// <summary>Refreshes language-dependent labels and status text without restarting the agent.</summary>
+    public void RefreshLocalization()
+    {
+        var currentMode = RunMode;
+        for (var i = 0; i < RunModeOptions.Count; i++)
+        {
+            var option = RunModeOptions[i];
+            var updated = new AgentCliRunModeOption(option.Mode, RunModeLabel(option.Mode));
+            RunModeOptions[i] = updated;
+            if (option.Mode == currentMode)
+            {
+#pragma warning disable MVVMTK0034
+                _selectedRunModeOption = updated;
+#pragma warning restore MVVMTK0034
+                OnPropertyChanged(nameof(SelectedRunModeOption));
+            }
+        }
+
+        OnPropertyChanged(nameof(InstallActionText));
+        OnPropertyChanged(nameof(InstallHelpText));
+        OnPropertyChanged(nameof(ExternalHintText));
+        RefreshStatusFromProvider();
+        OnPropertyChanged(nameof(StatusToolTip));
+    }
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowInstallPrompt))]
     [NotifyPropertyChangedFor(nameof(ShowStartButton))]

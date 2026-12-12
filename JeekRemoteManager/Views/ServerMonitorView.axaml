@@ -78,7 +78,7 @@
                                     CornerRadius="4"
                                     HorizontalContentAlignment="Center"
                                     VerticalContentAlignment="Center">
-                                <TextBlock FontFamily="Segoe MDL2 Assets"
+                                <TextBlock Classes="icon"
                                            FontSize="11"
                                            Text="&#xE8C8;"
                                            Foreground="{DynamicResource TextMutedBrush}" />
@@ -276,7 +276,7 @@
                 Padding="0"
                 HorizontalContentAlignment="Center"
                 VerticalContentAlignment="Center">
-            <TextBlock FontFamily="Segoe MDL2 Assets"
+            <TextBlock Classes="icon"
                        FontSize="10"
                        Text="&#xE711;"
                        Foreground="{DynamicResource TextMutedBrush}" />

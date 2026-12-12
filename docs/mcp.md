@@ -1,21 +1,21 @@
-# MCP 架构（双面 + 命名管道）
+# MCP 架构（统一单管道）
 
-涉及 `Services/ProductMcpServer.cs`、`ProductMcpContract.cs`、`DebugMcpServer.cs`、`DebugMcpContract.cs`、`McpPipeNames.cs`、`McpAdapterRegistry.cs`、`McpAdapterRegistration.cs`、`DebugInstanceContext.cs`、`Tools/JeekRemoteManagerMcp/Program.cs`，以及 JeekTools 的 `McpHost.cs`、`McpPipeServer.cs`、`ObjectGraph.cs`。
+涉及 `Services/ProductMcpServer.cs`、`ProductMcpContract.cs`、`DebugMcpServer.cs`、`DebugMcpContract.cs`、`McpPipeNames.cs`、`McpAdapterRegistry.cs`、`McpAdapterRegistration.cs`、`DebugInstanceContext.cs`、`Tools/JeekRemoteManagerMcp/Program.cs`，以及 JeekTools 的 `McpHost.cs`、`McpPipeServer.cs`。
 
-## 两个面，永不合并
+## 单一统一管道与工具注册表
 
-| | 产品面 (`--surface product`) | 调试面 (`--surface debug`) |
+应用在所有构建中只启动一套统一 MCP 服务端，监听同一条命名管道（Release 为裸名 `JeekRemoteManager.Mcp`，Debug 附加 worktree 实例 id）：
+
+| 模块 | 内容 | 注册位置 |
 | --- | --- | --- |
-| 内容 | 连接、会话、终端工具 | 对象图、可视树、探针 |
-| 发布 | 随 Release 出货 | 随 Release 出货，所有构建都监听 |
-| 管道 | `JeekRemoteManager.Mcp` | `JeekRemoteManager.Mcp.Debug` |
-| 注册位置 | `ProductMcpServer` + `ProductMcpContract` | `DebugMcpServer` + `DebugMcpContract` |
+| 产品工具 | 连接管理、会话、终端命令、脚本、文件传输、端口转发、监控快照 | `ProductMcpServer` + `ProductMcpContract` |
+| 调试与诊断工具 | `describe`、`read_logs`、`visual_tree`、`screenshot`、快照与 `*_check` 探针 | `DebugMcpServer` + `DebugMcpContract`（经 `DebugMcpContract.BuildUnifiedToolList` 合并公告） |
 
-**为什么必须分开**：调试面的 `invoke` 工具能调用进程里的任何东西。两套工具注册表分属两个端点，不共享；应用替用户写进 agent 项目的配置只指向产品面，调试面只能通过显式的 `--surface debug` 到达。
-
-**Release 也监听调试面**，方便 agent 随时排查用户安装上的问题。这是刻意的取舍：管道 ACL 已把访问限制在运行应用的账户，而同账户的进程本来就能用 `dotnet-dump` 读内存；排查是低频需求，修复后的新版本也要重启客户端。调试面没有工具专门返回密码，但 `get_value`/`invoke` 走对象图、不按字段过滤，所以不要新增会把明文秘密挂在对象图可达处的状态。在 Release 实例上优先用只读工具（`read_logs`、`visual_tree`、`screenshot`、`get_value`、各类 snapshot）；`*_check` 探针是给测试实例写的，可能开标签页或改状态。
-
-**注册工具要改两个地方**：处理器在 Server 里，schema 在 Contract 里。**Contract 里漏掉的工具对客户端不可见。**
+- **Native AOT 兼容性**：原先依赖反射的 `ObjectGraph` 工具（`get_value`、`set_value`、`invoke`、`list_members`）已移除，不再包含任意反射调用面。
+- **访问控制**：命名管道 ACL 限制仅运行应用的同账户（及 SYSTEM）可读写。
+- **Release 诊断约定**：Release 也监听同一管道，方便随时用 `read_logs`、`visual_tree`、`screenshot` 与各类 snapshot 排查用户安装上的问题；`*_check` 探针面向测试实例（部分会在 Release 下显式拒绝执行，其余可能打开标签或修改状态）。
+- **`--surface` 参数的作用**：产品与调试共用管道与工具列表，差异在于适配器策略——`--surface product`（默认）在 `tools/call` 时允许按需拉起 GUI，而 `--surface debug` 关闭自动拉起（假定开发者已启动目标实例）。
+- **注册工具要改两个地方**：处理器在 Server 里，schema 在 Contract 里。**Contract 里漏掉的工具对客户端不可见。**
 
 ## 传输：命名管道，不是回环 HTTP
 
@@ -90,14 +90,14 @@ AI 工作区根目录也按实例隔离：Debug 构建写到 `%LOCALAPPDATA%\Jee
 
 ## 固定路径的适配器
 
-agent 启动的是 `%LocalAppData%\JeekRemoteManager\Mcp\JeekRemoteManagerMcp.exe`（产品配置），或者仓库根的 `JeekRemoteManagerDebugMcp.cmd`（不在 `bin\` 下）。排查 Release 安装时，用固定适配器加 `--surface debug`、不带 `--app`，它会连到裸管道 `JeekRemoteManager.Mcp.Debug`。
+agent 启动的是 `%LocalAppData%\JeekRemoteManager\Mcp\JeekRemoteManagerMcp.exe`（产品配置），或者仓库根的 `JeekRemoteManagerDebugMcp.cmd`（不在 `bin\` 下）。排查 Release 安装时，用固定适配器加 `--surface debug`、不带 `--app`，它会连到裸管道 `JeekRemoteManager.Mcp` 且不自动拉起应用。
 
 **`bin\` 下的那个文件只是构建产物**，应用在启动时把它安装到固定路径。**agent 绝不能直接启动它**——运行中的 agent 会锁住这个文件，导致重新构建失败。所以构建步骤里也不安装固定适配器。
 
 `McpAdapterRegistry` 管理固定位置和每实例注册表（HKCU）：
 
 - Release 用稳定的 `release` 键；每个 Debug worktree 用它路径派生的 id。
-- **Release 拥有适配器更新权**；Debug 构建只在没有 Release 安装被注册时才能更新它。但 `McpAdapterRegistration.RegisterCurrentInstance` 会在旁边发布的副本与固定副本不同时总是刷新——agent 启动的是固定路径，Debug worktree 必须能推送路由修复。
+- `McpAdapterRegistration.RegisterCurrentInstance` 会在旁边发布的副本与固定副本不同时总是刷新——agent 启动的是固定路径，无论是 Release 更新还是 Debug worktree 调试，都需要推送最新的适配器修复。
 - 目标文件被锁时保留旧文件。这是安全的：**适配器是协议无关的转发器**，旧的一样能转发。
 - 判断"已安装的适配器是否最新"**只看文件大小和 UTC 修改时间，刻意不读内容**。
 
@@ -130,10 +130,4 @@ agent 启动的是 `%LocalAppData%\JeekRemoteManager\Mcp\JeekRemoteManagerMcp.ex
 
 - `session_open` 按保存的连接路径查找已连接或正在连接的标签页，并返回该标签页的会话 ID。没有可复用的会话时，沿用连接树「连接」操作的行为打开一个。`activate` 默认选中标签页并把窗口带到前台，可设为 `false` 在后台使用。
 - `session_open_new` 每次打开一个新标签页，沿用界面「新建会话」的行为，在可用时复用已认证的 SSH 传输。原先使用 `duplicate: true` 的调用改用 `session_open_new`。RDP/VNC 由外部查看器打开。
-- Debug MCP 的 `product_mcp_check` 通过产品管道验证会话复用、激活以及显式新建标签页。
-
-## 对象图（仅调试面）
-
-JeekTools 的 `ObjectGraph` 是基于反射的对象路径引擎：`Root.Member[0]["key"].#Name` 这样的路径可以穿过属性、字段（含非公开）、列表下标、字典键，以及一个可选的"具名子元素"钩子（在 UI 元素下按 `#Name` 找控件）。支持读、写、调用，能转换 JSON 参数（包括 `{"$path": ...}` 这种活对象引用）。
-
-产品面故意把根解析器设成"永远抛异常"，并且 `ProductMcpContract` 从不宣告标准的 get/set/invoke 工具。
+- Debug MCP 的 `product_mcp_check` 通过统一管道验证会话复用、激活、显式新建标签页以及统一工具列表。

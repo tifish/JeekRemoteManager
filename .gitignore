@@ -9,13 +9,14 @@ x86/
 artifacts/
 publish/
 
-# Rider / Visual Studio / VS Code
+# Rider / Visual Studio / VS Code / Claude
 .vs/
 .idea/
 *.user
 *.suo
 *.userprefs
 .vscode/
+.claude/
 
 # .NET
 project.lock.json
@@ -27,7 +28,5 @@ Thumbs.db
 .DS_Store
 
 bin/*
-!bin/*.ps1
-!bin/*.cmd
 !bin/Data/
 !bin/Data/**

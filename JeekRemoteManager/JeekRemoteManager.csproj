@@ -86,7 +86,7 @@
   <Target
     Name="PublishJeekRemoteManagerMcpAfterBuild"
     AfterTargets="Build"
-    Condition="'$(DesignTimeBuild)' != 'true' and '$(_IsPublishing)' != 'true' and '$(PublishAot)' != 'true'">
+    Condition="'$(DesignTimeBuild)' != 'true' and '$(_IsPublishing)' != 'true' and '$(PublishAot)' != 'true' and '$(SkipMcpAdapterPublish)' != 'true'">
     <MSBuild
       Projects="$(MSBuildProjectFullPath)"
       Targets="_PublishJeekRemoteManagerMcp"

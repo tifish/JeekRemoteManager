@@ -2828,11 +2828,11 @@ try
     Check(autoUpdateAppService.Contains("LocalApplicationData")
           && autoUpdateAppService.Contains("\"Update\"")
           && autoUpdateAppService.Contains("AppUpdateClient")
-          && autoUpdateAppService.Contains("TryGetReusableStagedPackageDir"),
+          && autoUpdateAppService.Contains("TryGetReusableStagedExePath"),
           "App update service uses JeekTools.Update.AppUpdateClient and stages under %LOCALAPPDATA%\\JeekRemoteManager\\Update");
     var mainWindowVmPath = Path.Combine(FindRepoRoot(), "JeekRemoteManager", "ViewModels", "MainWindowViewModel.cs");
     var mainWindowVm = File.Exists(mainWindowVmPath) ? ReadClassSource(mainWindowVmPath) : "";
-    Check(mainWindowVm.Contains("TryGetReusableStagedPackageDir")
+    Check(mainWindowVm.Contains("TryGetReusableStagedExePath")
           && mainWindowVm.Contains("DialogUpdateReadyMessage"),
           "Update prompt reuses a staged package and only asks once before restart");
     var runtimeBbrDir = Path.Combine(FindRepoRoot(), "bin", "Data", "Scripts", "BBR");
@@ -3515,7 +3515,7 @@ try
           && interactivePayload.PrepareCommand.Contains("'__JRM_READY_' 'SMOKETOKEN__'", StringComparison.Ordinal)
           && interactivePayload.PrepareCommand.Contains("jeekremote-current-shell-SMOKETOKEN-$$.sh", StringComparison.Ordinal)
           && interactivePayload.ExecuteCommand.Contains(
-              "base64 -d <<'__JRM_PAYLOAD_SMOKETOKEN__' | gzip -dc | { export PAGER=cat GIT_PAGER=cat SYSTEMD_PAGER=cat MANPAGER=cat BAT_PAGER=cat DELTA_PAGER=cat GH_PAGER=cat LESS= LV=; printf '\\n%s%s\\n' '__JRM_BEGIN_' 'SMOKETOKEN__'; sh -s; }; ",
+              "{ base64 -d <<'__JRM_PAYLOAD_SMOKETOKEN__' || printf 'bad-base64'; } | { gzip -dc || printf '\\nexit 125\\n'; } | { export PAGER=cat GIT_PAGER=cat SYSTEMD_PAGER=cat MANPAGER=cat BAT_PAGER=cat DELTA_PAGER=cat GH_PAGER=cat LESS= LV=; printf '\\n%s%s\\n' '__JRM_BEGIN_' 'SMOKETOKEN__'; sh -s; }; ",
               StringComparison.Ordinal)
           && interactivePayload.ExecuteCommand.Contains(interactivePayload.PayloadDelimiter, StringComparison.Ordinal)
           && interactivePayload.ExecuteCommand.Contains(encodedPayloadFirstLine, StringComparison.Ordinal)

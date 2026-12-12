@@ -23,14 +23,6 @@ public sealed record LoginMenuSelectionResult(
 /// </summary>
 public static class LoginMenuSelection
 {
-    // Menus arrive through a PTY, so colors and cursor moves can be interleaved with text.
-    private static readonly Regex AnsiAndControlChars = new(
-        "\u001b\\[[0-9;?]*[ -/]*[@-~]" +
-        "|\u001b\\][\\s\\S]*?(?:\u0007|\u001b\\\\)" +
-        "|\u001b[@-_]" +
-        "|[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]",
-        RegexOptions.Compiled);
-
     // "   1: 10.11.177.209    10.11.177.209(机甲文件服务器)" — also tolerates "1." / "1)" / "1、"
     // and the full-width colon some bastions print.
     private static readonly Regex MenuLine = new(
@@ -149,7 +141,7 @@ public static class LoginMenuSelection
     public static string CleanPtyText(string text) => Clean(text);
 
     private static string Clean(string text) =>
-        AnsiAndControlChars.Replace(text, string.Empty).Replace("\r\n", "\n").Replace('\r', '\n');
+        AnsiTextStripper.StripOnce(text, loneCarriageReturnAsNewline: true);
 
     /// <summary>Column padding is layout, not content: compare on single-spaced text.</summary>
     private static string Normalize(string text) => ColumnGap.Replace(text.Trim(), " ");

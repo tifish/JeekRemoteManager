@@ -176,10 +176,7 @@ public sealed partial class ConPtySession : IDisposable
         if (copy.Length == 0 || maxChars <= 0)
             return "";
 
-        var text = Encoding.UTF8.GetString(copy);
-        text = StripAnsi(text);
-        text = text.Replace("\r\n", "\n", StringComparison.Ordinal)
-            .Replace('\r', '\n')
+        var text = AnsiTextStripper.StripOnce(Encoding.UTF8.GetString(copy), loneCarriageReturnAsNewline: true)
             .Trim();
         if (text.Length == 0)
             return "";
@@ -187,28 +184,6 @@ public sealed partial class ConPtySession : IDisposable
         // Prefer the tail — startup failures print the useful line last.
         if (text.Length > maxChars)
             text = "…" + text[^(maxChars - 1)..];
-        return text;
-    }
-
-    // Source-generated so each pattern is compiled once at build time instead of being
-    // parsed on every call; this runs over up to 64 KiB of recent output.
-    [GeneratedRegex("\u001b\\][^\\u0007\\u001b]*(?:\\u0007|\\u001b\\\\)")]
-    private static partial Regex OscSequence();
-
-    [GeneratedRegex("\u001b\\[[0-9:;<=>?]*[ -/]*[@-~]")]
-    private static partial Regex CsiSequence();
-
-    [GeneratedRegex("\u001b[()*+\\-./#%].|\u001b.")]
-    private static partial Regex SimpleEscapeSequence();
-
-    private static string StripAnsi(string text)
-    {
-        if (string.IsNullOrEmpty(text))
-            return text;
-        // CSI / OSC / simple ESC sequences emitted by CLIs and ConPTY.
-        text = OscSequence().Replace(text, "");
-        text = CsiSequence().Replace(text, "");
-        text = SimpleEscapeSequence().Replace(text, "");
         return text;
     }
 

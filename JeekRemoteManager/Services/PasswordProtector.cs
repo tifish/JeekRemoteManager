@@ -16,9 +16,11 @@ namespace JeekRemoteManager.Services;
 /// </summary>
 public static class PasswordProtector
 {
-    /// <summary>Encrypts a clear-text password with the session master password; returns a jrm1 blob.</summary>
+    /// <summary>Encrypts a clear-text password with the active session master password; returns "" when empty or locked.</summary>
     public static string Encrypt(string? clearText) =>
-        MasterKeyService.Current?.EncryptPassword(clearText) ?? "";
+        MasterKeyService.Current is { IsUnlocked: true } master
+            ? master.EncryptPassword(clearText)
+            : "";
 
     /// <summary>Decrypts a jrm1 blob produced by <see cref="Encrypt"/>. Returns "" on failure.</summary>
     public static string Decrypt(string? encryptedBase64) =>

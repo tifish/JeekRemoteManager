@@ -133,11 +133,11 @@ public static partial class T3CodeDesktop
             return new OpenResult(false, ex.Message);
         }
 
-        var stdout = process.StandardOutput.ReadToEndAsync(CancellationToken.None);
-        var stderr = process.StandardError.ReadToEndAsync(CancellationToken.None);
-
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(AttemptTimeout);
+
+        var stdout = process.StandardOutput.ReadToEndAsync(timeout.Token);
+        var stderr = process.StandardError.ReadToEndAsync(timeout.Token);
         try
         {
             await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
@@ -154,14 +154,46 @@ public static partial class T3CodeDesktop
                 // Already gone.
             }
 
+            await ObserveCancelledReadsAsync(stdout, stderr).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             return new OpenResult(false, "t3 app did not finish in time.");
         }
 
-        var output = (await stdout.ConfigureAwait(false)) + "\n" + (await stderr.ConfigureAwait(false));
+        string stdoutText;
+        string stderrText;
+        try
+        {
+            stdoutText = await stdout.ConfigureAwait(false);
+            stderrText = await stderr.ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            await ObserveCancelledReadsAsync(stdout, stderr).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            return new OpenResult(false, "t3 app did not finish in time.");
+        }
+
+        var output = stdoutText + "\n" + stderrText;
         return process.ExitCode == 0
             ? new OpenResult(true, null)
             : new OpenResult(false, SummarizeError(output) ?? $"t3 app exited with code {process.ExitCode}.");
+    }
+
+    private static async Task ObserveCancelledReadsAsync(Task<string> stdout, Task<string> stderr)
+    {
+        try
+        {
+            await Task.WhenAll(stdout, stderr).WaitAsync(TimeSpan.FromSeconds(1)).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Faults and cancellations are expected once the timeout fires or the process is killed.
+        }
+        finally
+        {
+            _ = stdout.ContinueWith(static t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+            _ = stderr.ContinueWith(static t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+        }
     }
 
     /// <summary>

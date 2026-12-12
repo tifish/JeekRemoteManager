@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using JeekRemoteManager.Models;
 using Microsoft.Win32;
 
@@ -23,7 +24,11 @@ public static class WslDistroService
 
     // ListDistros is hit from UI-thread binding getters (connection editor), so
     // cache the result briefly instead of spawning wsl.exe on every evaluation.
+    // Keep a longer TTL for empty results so a broken/missing WSL install doesn't
+    // repeatedly stall the UI thread every 5 seconds.
     private static readonly TimeSpan CacheTtl = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan EmptyCacheTtl = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan StdoutDrainTimeout = TimeSpan.FromSeconds(2);
     private static readonly object CacheLock = new();
     private static readonly string[] WslUncPrefixes = [@"\\wsl.localhost\", @"\\wsl$\"];
     private static WslDistroInfo[]? _cache;
@@ -40,8 +45,12 @@ public static class WslDistroService
     {
         lock (CacheLock)
         {
-            if (_cache is not null && DateTime.UtcNow - _cacheAtUtc < CacheTtl)
-                return _cache;
+            if (_cache is not null)
+            {
+                var ttl = _cache.Length == 0 ? EmptyCacheTtl : CacheTtl;
+                if (DateTime.UtcNow - _cacheAtUtc < ttl)
+                    return _cache;
+            }
 
             var distros = ListFromRegistry(out var lxssKeyExists);
             if (distros.Count == 0 && lxssKeyExists)
@@ -178,17 +187,30 @@ public static class WslDistroService
             // applies (a synchronous ReadToEnd would block first) and a full
             // stderr pipe can't wedge the child.
             var outputTask = process.StandardOutput.ReadToEndAsync();
-            _ = process.StandardError.ReadToEndAsync();
+            var errorTask = process.StandardError.ReadToEndAsync();
+            ObserveFaults(errorTask);
             if (!process.WaitForExit(10000))
             {
                 try { process.Kill(entireProcessTree: true); } catch { /* ignore */ }
+                ObserveFaults(outputTask);
                 return result;
             }
 
             if (process.ExitCode != 0)
+            {
+                ObserveFaults(outputTask);
                 return result;
+            }
 
-            var output = outputTask.GetAwaiter().GetResult();
+            // Guard against a grandchild process inheriting the stdout handle and keeping
+            // ReadToEndAsync open after wsl.exe itself has already exited.
+            if (!outputTask.Wait(StdoutDrainTimeout))
+            {
+                ObserveFaults(outputTask);
+                return result;
+            }
+
+            var output = outputTask.Result;
 
             foreach (var line in output.Split('\n'))
             {
@@ -203,4 +225,7 @@ public static class WslDistroService
         }
         return result;
     }
+
+    private static void ObserveFaults(Task task) =>
+        _ = task.ContinueWith(static t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
 }

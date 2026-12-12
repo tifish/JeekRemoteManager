@@ -206,7 +206,8 @@ public partial class MainWindowViewModel
             Nodes.Add(recentGroup);
         }
 
-        BuildChildren(snapshot, parent: null, Nodes, depth: 0);
+        var collapsedFolders = BuildCollapsedFolderSet();
+        BuildChildren(snapshot, parent: null, Nodes, depth: 0, collapsedFolders);
 
         // Re-apply the "cut" dimming to the source nodes so it survives reloads.
         if (_clipboardIsCut)
@@ -530,13 +531,14 @@ public partial class MainWindowViewModel
         ConnectionFolderSnapshot folder,
         TreeNodeViewModel? parent,
         ObservableCollection<TreeNodeViewModel> target,
-        int depth)
+        int depth,
+        HashSet<string> collapsedFolders)
     {
         foreach (var directory in folder.Folders)
         {
             var node = new TreeNodeViewModel(directory.Path, isFolder: true) { Parent = parent, Depth = depth };
-            BuildChildren(directory, node, node.Children, depth + 1);
-            ApplyPersistedExpansion(node);
+            BuildChildren(directory, node, node.Children, depth + 1, collapsedFolders);
+            ApplyPersistedExpansion(node, collapsedFolders);
             target.Add(node);
         }
 
@@ -549,12 +551,20 @@ public partial class MainWindowViewModel
     /// and subscribes so later toggles are written back to settings. Folders absent
     /// from <see cref="AppSettings.CollapsedFolderPaths"/> default to expanded.
     /// </summary>
-    private void ApplyPersistedExpansion(TreeNodeViewModel node)
+    private void ApplyPersistedExpansion(TreeNodeViewModel node, HashSet<string> collapsedFolders)
     {
         // Set the initial state BEFORE subscribing so this seeding doesn't get
         // mistaken for a user toggle and re-saved.
-        node.IsExpanded = !IsFolderCollapsed(node.FullPath);
+        node.IsExpanded = !collapsedFolders.Contains(NormalizePathKey(node.FullPath));
         node.PropertyChanged += OnFolderExpandedChanged;
+    }
+
+    private HashSet<string> BuildCollapsedFolderSet()
+    {
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var path in _settings.Settings.CollapsedFolderPaths)
+            set.Add(NormalizePathKey(path));
+        return set;
     }
 
     private void OnFolderExpandedChanged(object? sender, PropertyChangedEventArgs e)
@@ -566,9 +576,6 @@ public partial class MainWindowViewModel
         UpdateFolderExpansionState(node);
         SyncFolderVisibleChildren(node);
     }
-
-    private bool IsFolderCollapsed(string fullPath) =>
-        _settings.Settings.CollapsedFolderPaths.Exists(p => PathEquals(p, fullPath));
 
     /// <summary>
     /// Records a toggled folder's expand/collapse state in settings when it changed.
