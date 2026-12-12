@@ -30,7 +30,7 @@
                                        RegionColor="#EDF2F8" />
                 <ColorPaletteResources x:Key="Dark"
                                        Accent="#8DBBFF"
-                                       RegionColor="#0D0F12" />
+                                       RegionColor="#05070C" />
             </FluentTheme.Palettes>
         </FluentTheme>
         <!-- TerminalTheme is loaded lazily by TerminalAppearance.EnsureTerminalThemeLoaded()
@@ -44,5 +44,6 @@
             <Setter Property="FontSize" Value="14" />
             <Setter Property="VerticalAlignment" Value="Center" />
         </Style>
+        <StyleInclude Source="avares://JeekRemoteManager/Themes/Dark.axaml" />
     </Application.Styles>
 </Application>

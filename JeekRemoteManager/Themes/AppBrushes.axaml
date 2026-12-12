@@ -86,19 +86,19 @@
             <SolidColorBrush x:Key="CommandGroupBrush" Color="#26000000" />
             <SolidColorBrush x:Key="CommandPressedBrush" Color="#20FFFFFF" />
 
-            <SolidColorBrush x:Key="SubtleSurfaceBrush" Color="#31343B" />
-            <SolidColorBrush x:Key="PopupSurfaceBrush" Color="#202226" />
-            <SolidColorBrush x:Key="PopupBorderBrush" Color="#393B40" />
+            <SolidColorBrush x:Key="SubtleSurfaceBrush" Color="#19212C" />
+            <SolidColorBrush x:Key="PopupSurfaceBrush" Color="#10151E" />
+            <SolidColorBrush x:Key="PopupBorderBrush" Color="#29303B" />
             <SolidColorBrush x:Key="DividerBrush" Color="#12FFFFFF" />
             <SolidColorBrush x:Key="BorderBrushSoft" Color="#1AFFFFFF" />
-            <SolidColorBrush x:Key="BorderBrushStrong" Color="#51545B" />
+            <SolidColorBrush x:Key="BorderBrushStrong" Color="#4A5463" />
             <SolidColorBrush x:Key="ScrimBrush" Color="#A608090B" />
 
             <!-- Typography -->
             <SolidColorBrush x:Key="TextPrimaryBrush" Color="#E8E9EC" />
             <SolidColorBrush x:Key="TextMutedBrush" Color="#A0A4AE" />
 
-            <SolidColorBrush x:Key="HoverBrush" Color="#303238" />
+            <SolidColorBrush x:Key="HoverBrush" Color="#1B2330" />
 
             <!-- Semantic status & destructive actions -->
             <SolidColorBrush x:Key="SuccessBrush" Color="#79D5AD" />
@@ -122,7 +122,7 @@
             <SolidColorBrush x:Key="ToolbarKeyIconBrush" Color="#D4BA91" />
 
             <!-- Server monitor chart -->
-            <SolidColorBrush x:Key="ChartGridBrush" Color="#383A40" />
+            <SolidColorBrush x:Key="ChartGridBrush" Color="#273041" />
             <SolidColorBrush x:Key="NetDownloadBrush" Color="#87B7F5" />
             <SolidColorBrush x:Key="NetUploadBrush" Color="#75CFB8" />
             <SolidColorBrush x:Key="NetDownloadAreaBrush" Color="#2987B7F5" />
@@ -131,10 +131,10 @@
             <!-- Harmonize Fluent scrollbar colors with the Dark palette while keeping full track size. -->
             <SolidColorBrush x:Key="ScrollBarTrackFill" Color="#08000000" />
             <SolidColorBrush x:Key="ScrollBarTrackFillPointerOver" Color="#10000000" />
-            <SolidColorBrush x:Key="ScrollBarPanningThumbBackground" Color="#393B41" />
-            <SolidColorBrush x:Key="ScrollBarThumbFill" Color="#393B41" />
-            <SolidColorBrush x:Key="ScrollBarThumbFillPointerOver" Color="#51545A" />
-            <SolidColorBrush x:Key="ScrollBarThumbFillPressed" Color="#686B73" />
+            <SolidColorBrush x:Key="ScrollBarPanningThumbBackground" Color="#283141" />
+            <SolidColorBrush x:Key="ScrollBarThumbFill" Color="#283141" />
+            <SolidColorBrush x:Key="ScrollBarThumbFillPointerOver" Color="#3F4B5E" />
+            <SolidColorBrush x:Key="ScrollBarThumbFillPressed" Color="#536178" />
             <SolidColorBrush x:Key="ScrollBarButtonArrowForeground" Color="#777C86" />
             <SolidColorBrush x:Key="ScrollBarButtonArrowForegroundPointerOver" Color="#B9BBC1" />
             <SolidColorBrush x:Key="ScrollBarButtonArrowForegroundPressed" Color="#E8E9EC" />

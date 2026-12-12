@@ -339,17 +339,39 @@ internal static partial class DebugMcpServer
                 Record(heading?.Parent == editorScroll?.Parent && scriptLabel?.IsVisible == false,
                     $"fixedHeadingAndCompactActions={scriptLabel?.IsVisible == false}");
 
-                // Resize to wide desktop (1440x900) and verify clean expansion.
                 if (screenshots)
                     images.Add(RenderWindow(window).Image);
                 window.RequestedThemeVariant = ThemeVariant.Dark;
+                window.UpdateLayout();
+                return true;
+            });
+
+            await Dispatcher.UIThread.InvokeAsync(() => true, DispatcherPriority.Background);
+            if (screenshots)
+                await Task.Delay(220);
+
+            JsonObject? narrowDark = null;
+            await OnUiAsync(() =>
+            {
+                var window = isolatedWindow!;
+                var host = window.GetVisualDescendants().OfType<TextBox>().First(box => box.Name == "ConnectionHostBox");
+                var title = window.GetVisualDescendants().OfType<TextBlock>()
+                    .First(t => t.Classes.Contains("page-title") && t.IsEffectivelyVisible);
+                var heading = window.GetVisualDescendants().OfType<Grid>().First(g => g.Classes.Contains("editor-heading"));
+                var actions = heading.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible).ToArray();
+                Record(host.Bounds.Width >= 144 && title.Bounds.Width > 60 && actions.Length == 2
+                    && actions.All(b => b.TranslatePoint(new Point(b.Bounds.Width, 0), heading)?.X <= heading.Bounds.Width + 1),
+                    $"darkEditorAtMinWidth: host={host.Bounds.Width:F0}, title={title.Bounds.Width:F0}, actions={actions.Length}");
+                if (screenshots)
+                    narrowDark = RenderWindow(window).Image;
+
                 window.Width = 1440;
                 window.Height = 900;
                 window.UpdateLayout();
                 return true;
             });
 
-            // Let the theme brush transitions finish before capturing the dark variant.
+            // Allow the native window resize to settle before rendering.
             if (screenshots)
                 await Task.Delay(220);
 
@@ -368,10 +390,32 @@ internal static partial class DebugMcpServer
                 Record(scriptLabel?.IsEffectivelyVisible == true, $"wideScriptLabel={scriptLabel?.IsEffectivelyVisible}");
                 Record(wideNoOverlap,
                     $"commandBarNoOverlapAtWide(1440x900): brandRight={toolbarBrand?.Bounds.Right:F0}, newRight={toolbarNew?.Bounds.Right:F0}, termLeft={toolbarTerminal?.Bounds.Left:F0}");
+                var mark = window.GetVisualDescendants().OfType<Border>().First(b => b.Classes.Contains("protocol-mark"));
+                var icon = mark.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>().Single();
+                var section = window.GetVisualDescendants().OfType<StackPanel>().First(p => p.Classes.Contains("editor-sections"));
+                var titleLeft = mark.TranslatePoint(default, window)?.X;
+                var sectionLeft = section.TranslatePoint(default, window)?.X;
+                Record(mark.IsEffectivelyVisible && icon.Data is not null && titleLeft is not null && sectionLeft is not null
+                    && Math.Abs(titleLeft.Value - sectionLeft.Value) <= 1,
+                    $"darkEditorAlignment: mark={titleLeft:F1}, sections={sectionLeft:F1}, icon={icon.Tag}");
                 if (screenshots)
+                {
                     images.Add(RenderWindow(window).Image);
+                    images.Add(narrowDark!);
+                    isolatedVm!.SelectedNode = null;
+                    window.UpdateLayout();
+                }
                 return true;
             });
+            if (screenshots)
+            {
+                await Task.Delay(220);
+                await OnUiAsync(() =>
+                {
+                    images.Add(RenderWindow(isolatedWindow!).Image);
+                    return true;
+                });
+            }
         }
         finally
         {

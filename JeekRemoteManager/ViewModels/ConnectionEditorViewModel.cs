@@ -37,6 +37,7 @@ public partial class ConnectionEditorViewModel : ViewModelBase, IJumpHostDropTar
     [NotifyPropertyChangedFor(nameof(SupportsScripts))]
     [NotifyPropertyChangedFor(nameof(ShowNoWslDistrosHint))]
     [NotifyPropertyChangedFor(nameof(TypeDisplay))]
+    [NotifyPropertyChangedFor(nameof(ProtocolIcon))]
     private ConnectionType _type = ConnectionType.Ssh;
 
     [ObservableProperty]
@@ -397,6 +398,8 @@ public partial class ConnectionEditorViewModel : ViewModelBase, IJumpHostDropTar
 
     [ObservableProperty]
     private string _notes = "";
+
+    public string ProtocolIcon => Type.ToString();
 
     public bool IsSsh => Type == ConnectionType.Ssh;
 

@@ -89,6 +89,9 @@ public partial class MainWindow : Window
     {
         StartupTiming.Mark("mw_ctor_enter");
         InitializeComponent();
+        void UpdateThemeClass() => Classes.Set("dark", ActualThemeVariant == Avalonia.Styling.ThemeVariant.Dark);
+        ActualThemeVariantChanged += (_, _) => UpdateThemeClass();
+        UpdateThemeClass();
         StartupTiming.Mark("mw_xaml_loaded");
         InitializeTabPagination();
         RightTabs.Items.Remove(GlobalAgentTab);

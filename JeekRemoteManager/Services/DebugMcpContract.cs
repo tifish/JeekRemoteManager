@@ -50,7 +50,7 @@ public static class DebugMcpContract
             "Verify desktop UI design invariants: WCAG AA contrast across Light and Dark theme tokens, uniform standard/compact control heights, semantic destructive button styling, absence of unintended horizontal scrollbars in sidebars and editors, empty-state primary action, and minimum/wide window resize resilience.",
             new()
             {
-                ["screenshots"] = Prop("boolean", "Include PNGs of the isolated empty state and narrow and wide editors with sample data (default false)."),
+                ["screenshots"] = Prop("boolean", "Include PNGs with sample data in order: light empty, light narrow, dark wide, dark narrow, dark empty (default false)."),
                 ["palette"] = Prop("string", "Optional isolated window palette: Ocean, Pine, Amber or Iris. Does not change app settings."),
             }),
         Tool("read_logs", "Read the current app log tail.",

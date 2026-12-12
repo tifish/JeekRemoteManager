@@ -28,9 +28,8 @@
 
     <DockPanel Background="{DynamicResource AppBackgroundBrush}">
         <!-- Command bar -->
-        <Border DockPanel.Dock="Top"
-                Background="{DynamicResource CommandStripBrush}"
-                Padding="12,9">
+        <Border DockPanel.Dock="Top" Classes="command-strip"
+                Background="{DynamicResource CommandStripBrush}">
             <Grid x:Name="CommandBar" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
                 <StackPanel x:Name="ToolbarBrand" Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                     <ContentControl Classes="app-mark" />
@@ -244,7 +243,7 @@
         </Border>
 
         <!-- Main area: tree | editor -->
-        <Grid x:Name="MainGrid" Margin="10" ColumnSpacing="3">
+        <Grid x:Name="MainGrid" ColumnSpacing="3">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="306" />
                 <ColumnDefinition Width="Auto" />
@@ -252,10 +251,8 @@
             </Grid.ColumnDefinitions>
             <Border x:Name="TreePanel" Grid.Column="0" Classes="panel" Padding="0" ClipToBounds="True">
                 <DockPanel>
-                    <Border DockPanel.Dock="Top"
-                            Padding="14,8,8,8"
-                            BorderBrush="{DynamicResource DividerBrush}"
-                            BorderThickness="0,0,0,1">
+                    <Border DockPanel.Dock="Top" Classes="sidebar-title"
+                            BorderBrush="{DynamicResource DividerBrush}">
                         <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="4">
                             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
                                 <TextBlock Classes="toolbar-action-icon edit" Text="&#xE968;" />
@@ -389,7 +386,6 @@
 
                     <ListBox x:Name="Tree"
                              Classes="connection-tree"
-                             Margin="6,6,6,6"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                              AutoScrollToSelectedItem="False"
                              ItemsSource="{Binding VisibleNodes}"
@@ -578,7 +574,7 @@
                           Background="Transparent" />
 
             <!-- Right pane: fixed editor + optional global-agent and terminal tabs added in code-behind -->
-            <Border Grid.Column="2" Classes="panel" Padding="8,6,8,8" ClipToBounds="True">
+            <Border Grid.Column="2" Classes="panel workspace" ClipToBounds="True">
             <Grid RowDefinitions="Auto,*">
                 <Grid x:Name="TabOperationsBar" IsVisible="False" Margin="0,0,0,6">
                     <Border Background="{DynamicResource SurfaceAltBrush}"
@@ -662,12 +658,9 @@
                             </StackPanel>
                         </Border>
                     </TabItem.Header>
-                    <Border BorderBrush="{DynamicResource DividerBrush}"
-                            Background="{DynamicResource SurfaceAltBrush}"
-                            BorderThickness="0,1,0,0"
-                            CornerRadius="0,0,10,10"
-                            Margin="0,4,0,0">
+                    <Border Classes="editor-body" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,1,0,0">
                     <Grid>
+                        <Border Classes="editor-light" IsHitTestVisible="False" />
                 <ContentControl Content="{Binding Editor}"
                                 IsVisible="{Binding ShowConnectionEditor}">
                 <ContentControl.DataTemplates>
@@ -675,13 +668,20 @@
                         <Grid RowDefinitions="Auto,*">
                             <Grid Classes="editor-heading" ColumnDefinitions="*,Auto" ColumnSpacing="12"
                                   Container.Name="EditorHeading" Container.Sizing="Width">
-                                <StackPanel Spacing="4">
-                                    <TextBlock Classes="page-title" Text="{Binding Name}" ToolTip.Tip="{Binding Name}"
-                                               IsVisible="{Binding Name, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                                    <TextBlock Classes="page-title" Text="{l:Localize Edit}"
-                                               IsVisible="{Binding Name, Converter={x:Static StringConverters.IsNullOrEmpty}}" />
-                                    <TextBlock Classes="hint" Text="{l:Localize AutoSaveHint}" />
-                                </StackPanel>
+                                <DockPanel>
+                                    <Border DockPanel.Dock="Left" Classes="protocol-mark">
+                                        <Viewbox Width="24" Height="24">
+                                            <Path Classes="workspace-icon" Tag="{Binding ProtocolIcon}" />
+                                        </Viewbox>
+                                    </Border>
+                                    <StackPanel Spacing="4">
+                                        <TextBlock Classes="page-title" Text="{Binding Name}" ToolTip.Tip="{Binding Name}"
+                                                   IsVisible="{Binding Name, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                                        <TextBlock Classes="page-title" Text="{l:Localize Edit}"
+                                                   IsVisible="{Binding Name, Converter={x:Static StringConverters.IsNullOrEmpty}}" />
+                                        <TextBlock Classes="hint" Text="{l:Localize AutoSaveHint}" />
+                                    </StackPanel>
+                                </DockPanel>
                                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                                     <Button Command="{Binding #Root.((vm:MainWindowViewModel)DataContext).ConnectCommand}"
                                             Classes="accent"
@@ -704,7 +704,7 @@
 
                             <ScrollViewer x:Name="EditorScrollViewer" Grid.Row="1"
                                           HorizontalScrollBarVisibility="Disabled">
-                                <StackPanel Spacing="12" Margin="16,0,16,20" MaxWidth="920">
+                                <StackPanel Classes="editor-sections">
                                     <Border Classes="form-card">
                                         <StackPanel Spacing="12">
                                             <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
@@ -1123,7 +1123,8 @@
                         MaxWidth="380">
                     <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="12">
                         <!-- A small terminal and two linked hosts, drawn entirely with theme brushes. -->
-                        <Panel Width="180" Height="92" HorizontalAlignment="Center" IsHitTestVisible="False">
+                        <ContentControl Classes="empty-illustration" HorizontalAlignment="Center" IsHitTestVisible="False" />
+                        <Panel Classes="empty-symbol" Width="180" Height="92" HorizontalAlignment="Center" IsHitTestVisible="False">
                             <Ellipse Width="92" Height="92" Fill="{DynamicResource AccentSoftBrush}" />
                             <Path Data="M13 45 H167 M34 35 V45 M146 45 V56"
                                   Stroke="{DynamicResource SelectedBorderBrush}" StrokeThickness="2" />

@@ -1,0 +1,161 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Use the window's effective theme so system changes and preview windows work independently. -->
+    <Style Selector=":is(Window).dark">
+        <!-- One continuous frame. Leave the splitter hit area intact. -->
+        <Style Selector="^ Border.command-strip">
+            <Setter Property="Padding" Value="16,10" />
+            <Setter Property="BorderBrush" Value="{DynamicResource DividerBrush}" />
+            <Setter Property="BorderThickness" Value="0,0,0,1" />
+        </Style>
+        <Style Selector="^ Grid#MainGrid">
+            <Setter Property="Margin" Value="0" />
+            <Setter Property="Background" Value="{DynamicResource ChromeSurfaceBrush}" />
+        </Style>
+        <Style Selector="^ Border#TreePanel">
+            <Setter Property="CornerRadius" Value="0" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Background" Value="Transparent" />
+        </Style>
+        <Style Selector="^ Border.sidebar-title">
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="16,8,4,8" />
+        </Style>
+        <Style Selector="^ ListBox#Tree">
+            <Setter Property="Margin" Value="10,10,0,8" />
+        </Style>
+        <Style Selector="^ ListBox#Tree ListBoxItem:selected TextBlock.node-name">
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+        </Style>
+        <Style Selector="^ Border.workspace">
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="CornerRadius" Value="0" />
+            <Setter Property="BorderThickness" Value="1,0,0,0" />
+            <Setter Property="Background" Value="{DynamicResource ChromeSurfaceBrush}" />
+        </Style>
+        <Style Selector="^ Border.editor-body">
+            <Setter Property="Margin" Value="0" />
+            <Setter Property="CornerRadius" Value="0" />
+            <Setter Property="Background" Value="{DynamicResource SurfaceBrush}" />
+        </Style>
+        <Style Selector="^ Border.editor-light">
+            <Setter Property="Height" Value="320" />
+            <Setter Property="VerticalAlignment" Value="Top" />
+            <Setter Property="Background" Value="{DynamicResource EditorLightBrush}" />
+        </Style>
+        <Style Selector="^ TabControl#RightTabs TabItem">
+            <Setter Property="Padding" Value="0" />
+        </Style>
+        <Style Selector="^ TabControl#RightTabs Border.tab-pill">
+            <Setter Property="MinHeight" Value="41" />
+            <Setter Property="CornerRadius" Value="0" />
+            <Setter Property="Padding" Value="18,4,18,6" />
+            <Setter Property="BorderThickness" Value="0,2,0,0" />
+        </Style>
+        <Style Selector="^ TabControl#RightTabs TabItem:selected Border.tab-pill">
+            <Setter Property="Background" Value="{DynamicResource SurfaceBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+        </Style>
+        <Style Selector="^ TabControl#RightTabs TabItem:selected TextBlock.tab-label">
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+        </Style>
+        <Style Selector="^ TabControl#RightTabs TabItem:focus-visible Border.tab-pill">
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+            <Setter Property="BorderThickness" Value="1,2,1,1" />
+            <Setter Property="Padding" Value="17,4,17,5" />
+        </Style>
+
+        <!-- Align the title and actions with the form, allowing for its reserved scrollbar track. -->
+        <Style Selector="^ Grid.editor-heading">
+            <Setter Property="Margin" Value="24,22,40,20" />
+            <Setter Property="MaxWidth" Value="864" />
+        </Style>
+        <Style Selector="^ Grid.editor-heading TextBlock.page-title">
+            <Setter Property="FontSize" Value="20" />
+        </Style>
+        <Style Selector="^ Border.protocol-mark">
+            <Setter Property="IsVisible" Value="True" />
+            <Setter Property="Width" Value="44" />
+            <Setter Property="Height" Value="44" />
+            <Setter Property="Margin" Value="0,0,14,0" />
+            <Setter Property="CornerRadius" Value="12" />
+            <Setter Property="Background" Value="{DynamicResource ProtocolBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource SelectedBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+        </Style>
+        <Style Selector="^ Border.protocol-mark Path.workspace-icon">
+            <Setter Property="Stroke" Value="{DynamicResource AccentBrush}" />
+        </Style>
+        <Style Selector="^ StackPanel.editor-sections">
+            <Setter Property="Margin" Value="24,0,24,24" />
+            <Setter Property="MaxWidth" Value="864" />
+            <Setter Property="Spacing" Value="0" />
+        </Style>
+        <Style Selector="^ StackPanel.editor-sections > Border.form-card">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0,1,0,0" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrushSoft}" />
+            <Setter Property="CornerRadius" Value="0" />
+            <Setter Property="Padding" Value="0,20,0,22" />
+        </Style>
+        <Style Selector="^ StackPanel.editor-sections TextBlock.section-title">
+            <Setter Property="FontSize" Value="15" />
+        </Style>
+        <Style Selector="^ StackPanel.editor-sections TextBlock.label">
+            <Setter Property="FontSize" Value="13" />
+        </Style>
+        <Style Selector="^ Panel.empty-symbol">
+            <Setter Property="IsVisible" Value="False" />
+        </Style>
+        <Style Selector="^ ContentControl.empty-illustration">
+            <Setter Property="IsVisible" Value="True" />
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <!-- Two linked servers, with a terminal floating over their connection. -->
+                    <Viewbox MaxWidth="280" MaxHeight="152" StretchDirection="DownOnly">
+                        <Panel Width="280" Height="152">
+                            <Path Data="M10 82 L140 17 270 82 140 147 Z M40 97 L170 32 M72 113 L202 48 M104 129 L234 64 M46 64 L176 129 M78 48 L208 113 M110 32 L240 97"
+                                  Stroke="{DynamicResource SelectedBorderBrush}" Opacity="0.26" StrokeThickness="1" />
+                            <Path Data="M57 88 L118 118 Q124 121 130 118 L220 73"
+                                  Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.5" StrokeLineCap="Round" />
+                            <Path Data="M31 64 L57 51 83 64 V87 L57 100 31 87 Z M197 46 L223 33 249 46 V69 L223 82 197 69 Z"
+                                  Fill="{DynamicResource ProtocolBrush}" Stroke="{DynamicResource SelectedBorderBrush}" StrokeThickness="1.4" StrokeJoin="Round" />
+                            <Path Data="M31 64 L57 77 83 64 M57 77 V100 M31 75 L57 88 83 75 M197 46 L223 59 249 46 M223 59 V82 M197 57 L223 70 249 57"
+                                  Stroke="{DynamicResource SelectedBorderBrush}" StrokeThickness="1.4" StrokeJoin="Round" />
+                            <Path Data="M37 73 L41 75 M37 84 L41 86 M237 58 L242 55.5 M237 69 L242 66.5"
+                                  Stroke="{DynamicResource SuccessBrush}" StrokeThickness="2" StrokeLineCap="Round" />
+                            <Border Width="88" Height="62" Margin="0,0,0,40" CornerRadius="9"
+                                    Background="{DynamicResource ProtocolBrush}" BorderBrush="{DynamicResource AccentBrush}"
+                                    BorderThickness="1.5" BoxShadow="0 8 16 0 #55000000" />
+                            <Path Data="M97 40 H183" Stroke="{DynamicResource SelectedBorderBrush}" StrokeThickness="1" />
+                            <Path Data="M106 33 H107 M112 33 H113 M118 33 H119 M117 51 L127 60 117 69 M135 69 H152"
+                                  Stroke="{DynamicResource AccentBrush}" StrokeThickness="2.5"
+                                  StrokeLineCap="Round" StrokeJoin="Round" />
+                            <Path Data="M140 87 V113 M92 99 L98 102 M182 92 L188 89"
+                                  Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.5" />
+                            <Ellipse Width="7" Height="7" Margin="0,74,0,0" Fill="{DynamicResource AccentBrush}" />
+                        </Panel>
+                    </Viewbox>
+                </ControlTemplate>
+            </Setter>
+        </Style>
+        <Style Selector="^ ScrollBar /template/ Thumb /template/ Border">
+            <Setter Property="Margin" Value="4" />
+            <Setter Property="CornerRadius" Value="5" />
+        </Style>
+        <Style Selector="^ Button.accent:not(:focus-visible):not(:pressed) /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="BorderBrush">
+                <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+                    <GradientStop Offset="0" Color="#4DFFFFFF" />
+                    <GradientStop Offset="1" Color="#0AFFFFFF" />
+                </LinearGradientBrush>
+            </Setter>
+        </Style>
+        <Style Selector="^ Grid.editor-heading Button">
+            <Setter Property="MinHeight" Value="34" />
+        </Style>
+        <Style Selector="^ Grid.editor-heading TextBlock.toolbar-action-icon.script">
+            <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
+        </Style>
+    </Style>
+</Styles>

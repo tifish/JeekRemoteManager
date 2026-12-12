@@ -36,7 +36,7 @@
         <ScrollViewer x:Name="MultiEditorScrollViewer"
                       Grid.Row="1"
                       HorizontalScrollBarVisibility="Disabled">
-            <StackPanel Spacing="12" Margin="16,0,16,20" MaxWidth="920">
+            <StackPanel Classes="editor-sections">
                 <!-- Connection -->
                 <Border Classes="form-card">
                     <StackPanel Spacing="12">
