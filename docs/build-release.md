@@ -34,12 +34,12 @@ CI 和 `Publish.cmd` 用 `git rev-list --count HEAD` 算出提交数，作为程
 
 ## 发布流程（CI）
 
-`.github/workflows/BuildAndRelease.yml` 在 push 到 `main` 时执行：
+`.github/workflows/BuildAndRelease.yml` 的执行流程如下。
 
-1. 用 `git rev-list --count HEAD` 算提交数作为版本号。
-2. 以 `-c Release -p:PublishAot=false` 跑**单元测试**、**SmokeTest**，以及基于 `install.cmd` 的 **`Tests\InstallCopyTest.ps1`**。
-3. 执行 **Native AOT 发布**（`dotnet publish -c Release -r win-x64 -p:PublishAot=true -o publish`），校验 `publish\JeekRemoteManagerMcp.exe` 存在，复制 `bin\Data`，剔除 `*.pdb` / `*.lib`，打包 `JeekRemoteManager-win-x64.zip`。
-4. 仅在 push 到 `main` 时：由 `JeekTools.NET/Update/scripts/write-update-manifest.py` 生成含 SHA-256 与变更日志的 `latest.json`，发布到 GitHub 固定标签 `latest`（资产为 `JeekRemoteManager-win-x64.zip`、`latest.json`、`install.cmd`），并同步到腾讯 CNB 镜像（`sync-cnb-release.py`）。`.github/workflows/installer.yml` 单独校验 `install.cmd` 编码规范并在变动时同步。
+1. 两个 Windows 作业从同一提交的完整历史计算版本号，优先使用预装的稳定版 .NET 10 SDK，缺失时安装。测试和 AOT 分开缓存 NuGet 包。
+2. 测试作业以 `-c Release -p:PublishAot=false` 跑**单元测试**、**SmokeTest**，以及基于 `install.cmd` 的 **`Tests\InstallCopyTest.ps1`**。
+3. 并行的打包作业执行 **Native AOT 发布**（`dotnet publish -c Release -r win-x64 -p:PublishAot=true -o publish`），校验 `publish\JeekRemoteManagerMcp.exe` 存在，复制 `bin\Data`，剔除 `*.pdb` / `*.lib`，打包 `JeekRemoteManager-win-x64.zip`。
+4. PR 只测试和打包。推送到 `main` 或手动运行 `main` 时，两个作业都成功后，发布作业下载打包作业生成的原始 ZIP，由 `JeekTools.NET/Update/scripts/write-update-manifest.py` 生成含 SHA-256 与变更日志的 `latest.json`，发布到 GitHub 固定标签 `latest`（资产为 `JeekRemoteManager-win-x64.zip`、`latest.json`、`install.cmd`），并同步到腾讯 CNB 镜像（`sync-cnb-release.py`）。`.github/workflows/installer.yml` 单独校验 `install.cmd` 编码规范并在变动时同步。
 
 用固定标签 `latest` 而不是版本号标签，是为了让下载地址永远稳定，安装脚本和自动更新都能写死。
 

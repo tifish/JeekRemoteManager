@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   PROJECT_NAME: "JeekRemoteManager"
@@ -19,7 +19,11 @@ env:
   DOTNET_SKIP_FIRST_TIME_EXPERIENCE: 1
 
 jobs:
-  build_and_release:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [tests, aot]
     runs-on: windows-latest
 
     steps:
@@ -29,12 +33,29 @@ jobs:
           fetch-depth: 0
           submodules: recursive
 
-      - name: Setup .NET
+      - name: Select installed .NET 10 SDK
+        id: sdk
+        shell: pwsh
+        run: |
+          '{"sdk":{"version":"10.0.100","rollForward":"latestFeature","allowPrerelease":false}}' |
+            Set-Content global.json -Encoding utf8NoBOM
+          if ((Get-Command dotnet -ErrorAction SilentlyContinue) -and
+              (dotnet --list-sdks | Where-Object { $_ -match '^10\.0\.\d+ ' })) {
+            'installed=true' >> $env:GITHUB_OUTPUT
+          }
+
+      - name: Install missing .NET 10 SDK
+        if: steps.sdk.outputs.installed != 'true'
         uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 10.0.x
-          cache: true
-          cache-dependency-path: "**/packages.lock.json"
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v5
+        with:
+          path: ~/.nuget/packages
+          # Tests and Native AOT restore different packages. Avoid competing cache writes.
+          key: nuget-${{ runner.os }}-${{ matrix.target }}-${{ hashFiles('**/packages.lock.json', 'Tests/*/*.csproj') }}
 
       - name: Compute version
         shell: bash
@@ -44,19 +65,24 @@ jobs:
           echo "DISPLAY_VERSION=v$count" >> "$GITHUB_ENV"
 
       - name: Unit tests
+        if: matrix.target == 'tests'
         run: dotnet test Tests\JeekRemoteManager.Tests\JeekRemoteManager.Tests.csproj -c Release -p:PublishAot=false -p:Version=${{ env.VERSION }}.0.0
 
       - name: Smoke test
+        if: matrix.target == 'tests'
         run: dotnet run --project Tests\SmokeTest\SmokeTest.csproj -c Release -p:PublishAot=false -p:SkipMcpAdapterPublish=true -p:Version=${{ env.VERSION }}.0.0
 
       - name: Install copy test
+        if: matrix.target == 'tests'
         shell: pwsh
         run: '& Tests\InstallCopyTest.ps1'
 
       - name: Publish Native AOT
+        if: matrix.target == 'aot'
         run: dotnet publish JeekRemoteManager\JeekRemoteManager.csproj -c Release -r win-x64 -p:PublishAot=true -p:Version=${{ env.VERSION }}.0.0 -o publish
 
       - name: Package
+        if: matrix.target == 'aot'
         shell: pwsh
         run: |
           if (-not (Test-Path -LiteralPath publish\JeekRemoteManagerMcp.exe)) {
@@ -66,11 +92,44 @@ jobs:
           Get-ChildItem -Path publish -Include *.pdb,*.lib -Recurse -ErrorAction SilentlyContinue | Remove-Item -Force
           Compress-Archive -Path publish\* -DestinationPath $env:PACKAGE_FILE -Force
 
-      - name: Write manifest
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+      - name: Transfer release ZIP
+        if: matrix.target == 'aot' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-package
+          path: ${{ env.PACKAGE_FILE }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+          overwrite: true
+
+  release:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          submodules: true
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows-package
+
+      - name: Compute version
         shell: bash
         run: |
-          last=$(python JeekTools.NET/Update/scripts/write-update-manifest.py read-commit \
+          count=$(git rev-list --count HEAD)
+          echo "VERSION=$count" >> "$GITHUB_ENV"
+          echo "DISPLAY_VERSION=v$count" >> "$GITHUB_ENV"
+
+      - name: Write manifest
+        shell: bash
+        run: |
+          last=$(python3 JeekTools.NET/Update/scripts/write-update-manifest.py read-commit \
             --url "https://github.com/tifish/JeekRemoteManager/releases/download/latest/latest.json" \
             --url "https://cnb.cool/tifish-dev/JeekRemoteManager/-/releases/download/latest/latest.json" || true)
           if [ -n "$last" ] && git cat-file -e "${last}^{commit}" 2>/dev/null && [ "$last" != "${{ github.sha }}" ]; then
@@ -79,7 +138,7 @@ jobs:
             range="-20"
           fi
           git log --no-merges --pretty='- %s' $range > release-notes.md
-          python JeekTools.NET/Update/scripts/write-update-manifest.py write \
+          python3 JeekTools.NET/Update/scripts/write-update-manifest.py write \
             --version "$VERSION" \
             --display-version "$DISPLAY_VERSION" \
             --tag latest \
@@ -89,7 +148,6 @@ jobs:
             --output "$MANIFEST_FILE"
 
       - name: Publish GitHub release
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v3
         with:
           tag_name: latest
@@ -108,14 +166,13 @@ jobs:
           make_latest: true
 
       - name: Sync release to CNB
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         continue-on-error: true
         shell: bash
         env:
           CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
           CNB_REPO: tifish-dev/JeekRemoteManager
         run: |
-          python JeekTools.NET/Update/scripts/sync-cnb-release.py \
+          python3 JeekTools.NET/Update/scripts/sync-cnb-release.py \
             --skip-if-no-token \
             --skip-metadata-if-exists \
             --tag latest \
