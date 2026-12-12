@@ -722,7 +722,11 @@ public partial class MainWindow
             ColumnSpacing = 7,
             VerticalAlignment = VerticalAlignment.Center,
         };
-        var icon = CreateConnectionTypeIcon(connection.Type);
+        var icon = new Avalonia.Controls.Shapes.Path
+        {
+            Classes = { "workspace-icon" },
+            Tag = connection.Type.ToString(),
+        };
         Grid.SetColumn(icon, 0);
         Grid.SetColumn(title, 1);
         content.Children.Add(icon);
@@ -929,32 +933,6 @@ public partial class MainWindow
         Connection.FormatDisplayName(
             connection.ShortName,
             string.IsNullOrWhiteSpace(connection.Name) ? connection.Host : connection.Name);
-
-    private static Control CreateConnectionTypeIcon(ConnectionType type)
-    {
-        var text = new TextBlock
-        {
-            Text = type.ToGlyph(),
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        text.Classes.Add("connection-icon");
-
-        var badge = new Border { Child = text };
-        badge.Classes.Add("connection-icon-badge");
-
-        if (type == ConnectionType.Ssh)
-        {
-            text.Classes.Add("ssh-connection-icon");
-            badge.Classes.Add("ssh-connection-icon");
-        }
-        else
-        {
-            text.Classes.Add("emoji");
-        }
-
-        return badge;
-    }
 
     private static TextBlock CreateMenuIcon(string text, string? modifierClass = null)
     {

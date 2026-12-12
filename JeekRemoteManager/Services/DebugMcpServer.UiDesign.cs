@@ -28,12 +28,13 @@ internal static partial class DebugMcpServer
     /// unintended horizontal scrollbars in sidebars and editors, empty-state action visibility,
     /// and minimum/wide window resize resilience.
     /// </summary>
-    private static async Task<JsonObject> UiDesignAuditCheckAsync()
+    private static async Task<JsonObject> UiDesignAuditCheckAsync(bool screenshots, string? paletteCode)
     {
         if (!DebugInstanceContext.IsDebugBuild)
             return ToolText("Run this probe in a Debug instance.", true);
 
         var lines = new List<string>();
+        var images = new List<JsonObject>();
         var passed = true;
 
         void Record(bool ok, string message)
@@ -59,6 +60,16 @@ internal static partial class DebugMcpServer
                 ("TextPrimaryBrush", "SurfaceBrush", 4.5),
                 ("TextPrimaryBrush", "SurfaceAltBrush", 4.5),
                 ("TextPrimaryBrush", "PopupSurfaceBrush", 4.5),
+                ("TextPrimaryBrush", "InputBackgroundBrush", 4.5),
+                ("TextMutedBrush", "InputBackgroundBrush", 4.5),
+                ("AccentBrush", "SelectedBrush", 4.5),
+                ("AccentBrush", "AccentSoftBrush", 4.5),
+                ("AccentForegroundBrush", "AccentHoverBrush", 4.5),
+                ("AccentForegroundBrush", "AccentPressedBrush", 4.5),
+                ("CommandTextBrush", "CommandActiveBrush", 4.5),
+                ("CommandIconBrush", "CommandActiveBrush", 3.0),
+                ("DangerBrush", "DangerHoverBrush", 4.5),
+                ("DangerBrush", "DangerPressedBrush", 4.5),
                 ("TextMutedBrush", "AppBackgroundBrush", 4.5),
                 ("TextMutedBrush", "ChromeSurfaceBrush", 4.5),
                 ("TextMutedBrush", "SurfaceBrush", 4.5),
@@ -77,13 +88,18 @@ internal static partial class DebugMcpServer
                 ("ToolbarKeyIconBrush", "ChromeSurfaceBrush", 3.0),
             };
 
+            foreach (var palette in WorkspacePalette.All)
             foreach (var variant in new[] { ThemeVariant.Light, ThemeVariant.Dark })
             {
+                var resources = palette.CreateResources();
+                bool Resolve(string key, out object? value) =>
+                    resources.TryGetResource(key, variant, out value) || app.TryFindResource(key, variant, out value);
+
                 var failures = new List<string>();
                 foreach (var (fgKey, bgKey, minRatio) in textPairs)
                 {
-                    if (!app.TryFindResource(fgKey, variant, out var fgObj) || fgObj is not ISolidColorBrush fgBrush
-                        || !app.TryFindResource(bgKey, variant, out var bgObj) || bgObj is not ISolidColorBrush bgBrush)
+                    if (!Resolve(fgKey, out var fgObj) || fgObj is not ISolidColorBrush fgBrush
+                        || !Resolve(bgKey, out var bgObj) || bgObj is not ISolidColorBrush bgBrush)
                     {
                         failures.Add($"{fgKey}/{bgKey}=missing");
                         continue;
@@ -95,7 +111,7 @@ internal static partial class DebugMcpServer
                 }
 
                 Record(failures.Count == 0,
-                    $"contrast[{variant.Key}]: {(failures.Count == 0 ? $"all {textPairs.Length} pairs >= WCAG AA" : string.Join("; ", failures))}");
+                    $"contrast[{palette.Code}/{variant.Key}]: {(failures.Count == 0 ? $"all {textPairs.Length} pairs >= WCAG AA" : string.Join("; ", failures))}");
             }
 
             return true;
@@ -112,7 +128,7 @@ internal static partial class DebugMcpServer
 
             var stdButton = new Button { Content = "Standard" };
             var dangerButton = new Button { Content = "Delete", Classes = { "danger" } };
-            var stdText = new TextBox { Text = "Sample" };
+            var stdText = new TextBox { PlaceholderText = "Sample" };
             var stdCombo = new ComboBox { ItemsSource = new[] { "Option A", "Option B" }, SelectedIndex = 0 };
             var compactText = new TextBox { Text = "Search", Classes = { "compact-input" } };
             var compactCombo = new ComboBox { ItemsSource = new[] { "CLI" }, SelectedIndex = 0, Classes = { "compact-combo" } };
@@ -159,6 +175,10 @@ internal static partial class DebugMcpServer
                 Record(stdHeightsMatch,
                     $"standardHeights: Button={stdButton.Bounds.Height:F1}, TextBox={stdText.Bounds.Height:F1}, ComboBox={stdCombo.Bounds.Height:F1}");
 
+                var placeholder = stdText.GetVisualDescendants().OfType<TextBlock>()
+                    .FirstOrDefault(block => block.IsEffectivelyVisible && block.Text == "Sample");
+                Record(placeholder?.Opacity == 1, $"placeholder={placeholder?.Name}, opacity={placeholder?.Opacity}");
+
                 var compactHeightsMatch = Math.Abs(compactText.Bounds.Height - 28) <= 0.5
                                           && Math.Abs(compactCombo.Bounds.Height - 28) <= 0.5
                                           && Math.Abs(compactIcon.Bounds.Height - 28) <= 0.5;
@@ -170,6 +190,25 @@ internal static partial class DebugMcpServer
                                    && dangerButton.Foreground is ISolidColorBrush actualDanger
                                    && actualDanger.Color == expectedDanger.Color;
                 Record(dangerStyled, $"dangerButtonForeground={dangerButton.Foreground}");
+
+                using var fileVm = new FileBrowserViewModel(() => new LifecycleProbeFileSystemSession(() => { }),
+                    _ => { }, "deploy@development.example.internal");
+                fileVm.Items.Add(new RemoteFileEntry("example.txt", "/example.txt", false, false, 120, DateTime.Today, "-rw-r--r--"));
+                var browser = new FileBrowserView { DataContext = fileVm };
+                probe.Content = browser;
+                foreach (var width in new[] { 420, 760 })
+                {
+                    probe.Width = width;
+                    probe.UpdateLayout();
+                    var fields = browser.GetVisualDescendants().OfType<TextBlock>()
+                        .Where(t => t.DataContext is RemoteFileEntry).ToArray();
+                    var fileName = fields.FirstOrDefault(t => t.Text == "example.txt");
+                    var modified = fields.FirstOrDefault(t => t.Classes.Contains("file-modified"));
+                    var permissions = fields.FirstOrDefault(t => t.Classes.Contains("file-permissions"));
+                    Record(fileName?.Bounds.Width > 120 && modified?.IsVisible == (width > 460)
+                        && (permissions?.Bounds.Width > 0) == (width > 560),
+                        $"fileBrowser[{width}]: nameWidth={fileName?.Bounds.Width}, modified={modified?.IsVisible}, permissionsWidth={permissions?.Bounds.Width}");
+                }
 
                 // Live MainWindow sidebar horizontal scrollbar hygiene.
                 var mainTree = main.FindControl<ListBox>("Tree");
@@ -215,11 +254,14 @@ internal static partial class DebugMcpServer
                 isolatedVm = new MainWindowViewModel(store, new ConnectionLauncher(), settings);
                 isolatedWindow = new MainWindow
                 {
+                    RequestedThemeVariant = ThemeVariant.Light,
                     DataContext = isolatedVm,
                     ShowInTaskbar = false,
                     Width = 760,
                     Height = 500,
                 };
+                if (paletteCode is not null)
+                    isolatedWindow.Resources.MergedDictionaries.Add(WorkspacePalette.FromCode(paletteCode).CreateResources());
                 isolatedWindow.Show();
                 isolatedVm.SelectedNode = null;
                 isolatedWindow.UpdateLayout();
@@ -237,6 +279,14 @@ internal static partial class DebugMcpServer
                 var emptyBtn = window.FindControl<Button>("EmptyStateNewSshButton");
                 Record(emptyBtn?.IsEffectivelyVisible == true,
                     $"emptyStateActionVisible={emptyBtn?.IsEffectivelyVisible}");
+                if (screenshots)
+                    images.Add(RenderWindow(window).Image);
+
+                var shortcuts = window.FindControl<Border>("EmptyStateCard")?.GetVisualDescendants()
+                    .OfType<Button>().Where(button => button.IsEffectivelyVisible).Select(button => button.Command).ToArray();
+                Record(shortcuts is not null && shortcuts.SequenceEqual(new System.Windows.Input.ICommand[]
+                    { vm.NewSshCommand, vm.NewWslCommand, vm.NewRdpCommand, vm.NewVncCommand }),
+                    $"emptyStateProtocolShortcuts={shortcuts?.Length}");
 
                 // Tree horizontal scrollbar stays disabled & hidden even with an 80-char connection name.
                 var tree = window.FindControl<ListBox>("Tree");
@@ -276,12 +326,28 @@ internal static partial class DebugMcpServer
                 Record(noToolbarOverlap,
                     $"commandBarNoOverlapAtMinWidth: compact={commandBar?.Classes.Contains("compact")}, brandRight={toolbarBrand?.Bounds.Right:F0}, new={toolbarNew?.Bounds.Left:F0}..{toolbarNew?.Bounds.Right:F0}, termLeft={toolbarTerminal?.Bounds.Left:F0}");
 
+                var host = editorScroll?.GetVisualDescendants().OfType<TextBox>()
+                    .FirstOrDefault(box => box.Name == "ConnectionHostBox");
+                Record(host?.Bounds.Width >= 144, $"hostWidthAtMinSize={host?.Bounds.Width:F0}");
+
+                var heading = window.GetVisualDescendants().OfType<Grid>().FirstOrDefault(g => g.Classes.Contains("editor-heading"));
+                var scriptLabel = heading?.GetVisualDescendants().OfType<TextBlock>().FirstOrDefault(t => t.Classes.Contains("script-label"));
+                Record(heading?.Parent == editorScroll?.Parent && scriptLabel?.IsVisible == false,
+                    $"fixedHeadingAndCompactActions={scriptLabel?.IsVisible == false}");
+
                 // Resize to wide desktop (1440x900) and verify clean expansion.
+                if (screenshots)
+                    images.Add(RenderWindow(window).Image);
+                window.RequestedThemeVariant = ThemeVariant.Dark;
                 window.Width = 1440;
                 window.Height = 900;
                 window.UpdateLayout();
                 return true;
             });
+
+            // Let the theme brush transitions finish before capturing the dark variant.
+            if (screenshots)
+                await Task.Delay(220);
 
             await Dispatcher.UIThread.InvokeAsync(() => true, DispatcherPriority.Background);
 
@@ -294,8 +360,12 @@ internal static partial class DebugMcpServer
                 var wideNoOverlap = toolbarBrand is not null && toolbarNew is not null && toolbarTerminal is not null
                                     && toolbarBrand.Bounds.Right <= toolbarNew.Bounds.Left + 1
                                     && toolbarNew.Bounds.Right <= toolbarTerminal.Bounds.Left + 1;
+                var scriptLabel = window.GetVisualDescendants().OfType<TextBlock>().FirstOrDefault(t => t.Classes.Contains("script-label"));
+                Record(scriptLabel?.IsEffectivelyVisible == true, $"wideScriptLabel={scriptLabel?.IsEffectivelyVisible}");
                 Record(wideNoOverlap,
                     $"commandBarNoOverlapAtWide(1440x900): brandRight={toolbarBrand?.Bounds.Right:F0}, newRight={toolbarNew?.Bounds.Right:F0}, termLeft={toolbarTerminal?.Bounds.Left:F0}");
+                if (screenshots)
+                    images.Add(RenderWindow(window).Image);
                 return true;
             });
         }
@@ -316,9 +386,12 @@ internal static partial class DebugMcpServer
             }
         }
 
-        return ToolText(
+        var result = ToolText(
             $"{(passed ? "PASS" : "FAIL")}: UI design audit\n" + string.Join("\n", lines),
             isError: !passed);
+        foreach (var image in images)
+            result["content"]!.AsArray().Add(image);
+        return result;
     }
 
     private static double ContrastRatio(Color foreground, Color background)

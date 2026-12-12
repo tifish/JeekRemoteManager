@@ -12,7 +12,7 @@
         </Style>
         <Style Selector="TextBlock.monitor-num">
             <Setter Property="FontSize" Value="11.5" />
-            <Setter Property="FontFamily" Value="Cascadia Mono, Consolas, monospace" />
+            <Setter Property="FontFamily" Value="{StaticResource MonoFontFamily}" />
             <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
             <Setter Property="VerticalAlignment" Value="Center" />
         </Style>
@@ -52,7 +52,7 @@
             <StackPanel Spacing="8" Margin="8">
 
                 <!-- Host -->
-                <Border Classes="panel" Padding="12,10">
+                <Border Classes="form-card" Padding="12,10">
                     <StackPanel Spacing="6">
                         <TextBlock Classes="section-title"
                                    Text="{Binding HostLabel}"
@@ -97,7 +97,7 @@
                 </Border>
 
                 <!-- CPU / memory / swap gauges -->
-                <Border Classes="panel" Padding="12,10">
+                <Border Classes="form-card" Padding="12,10">
                     <StackPanel Spacing="8">
                         <Grid ColumnDefinitions="44,*,Auto" ColumnSpacing="8">
                             <TextBlock Classes="label" Text="{l:Localize MonitorCpu}" />
@@ -108,20 +108,20 @@
                         <Grid ColumnDefinitions="44,*,Auto" ColumnSpacing="8">
                             <TextBlock Classes="label" Text="{l:Localize MonitorMemory}" />
                             <ProgressBar Grid.Column="1" Classes="monitor-gauge"
-                                         Value="{Binding MemPercent}" />
+                                         Foreground="{DynamicResource NetUploadBrush}" Value="{Binding MemPercent}" />
                             <TextBlock Grid.Column="2" Classes="monitor-num" Text="{Binding MemText}" />
                         </Grid>
                         <Grid ColumnDefinitions="44,*,Auto" ColumnSpacing="8">
                             <TextBlock Classes="label" Text="{l:Localize MonitorSwap}" />
                             <ProgressBar Grid.Column="1" Classes="monitor-gauge"
-                                         Value="{Binding SwapPercent}" />
+                                         Foreground="{DynamicResource ToolbarFileBrowserIconBrush}" Value="{Binding SwapPercent}" />
                             <TextBlock Grid.Column="2" Classes="monitor-num" Text="{Binding SwapText}" />
                         </Grid>
                     </StackPanel>
                 </Border>
 
                 <!-- Network -->
-                <Border Classes="panel" Padding="12,10">
+                <Border Classes="form-card" Padding="12,10">
                     <StackPanel Spacing="8">
                         <StackPanel Orientation="Horizontal" Spacing="16">
                             <TextBlock x:Name="UploadRateValue"
@@ -162,9 +162,9 @@
                 </Border>
 
                 <!-- Top processes -->
-                <Border Classes="panel" Padding="12,10">
+                <Border Classes="form-card" Padding="12,10">
                     <StackPanel Spacing="6">
-                        <TextBlock Classes="label" FontWeight="SemiBold" Text="{l:Localize MonitorProcesses}" />
+                        <TextBlock Classes="section-title" FontSize="13" Text="{l:Localize MonitorProcesses}" />
                         <Grid ColumnDefinitions="62,54,*" ColumnSpacing="6">
                             <Button x:Name="ProcessMemorySortButton"
                                     Classes="process-sort"
@@ -216,9 +216,9 @@
                 </Border>
 
                 <!-- Disks -->
-                <Border Classes="panel" Padding="12,10">
+                <Border Classes="form-card" Padding="12,10">
                     <StackPanel Spacing="6">
-                        <TextBlock Classes="label" FontWeight="SemiBold" Text="{l:Localize MonitorDisks}" />
+                        <TextBlock Classes="section-title" FontSize="13" Text="{l:Localize MonitorDisks}" />
                         <ItemsControl ItemsSource="{Binding Disks}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate x:DataType="vm:ServerMonitorDiskRow">
@@ -258,7 +258,7 @@
             <TextBlock Classes="hint"
                        Text="{l:Localize MonitorUnavailable}"
                        TextAlignment="Center" />
-            <Button Content="{l:Localize MonitorRetry}"
+            <Button Classes="accent" Content="{l:Localize MonitorRetry}"
                     Command="{Binding RetryCommand}"
                     HorizontalAlignment="Center" />
         </StackPanel>

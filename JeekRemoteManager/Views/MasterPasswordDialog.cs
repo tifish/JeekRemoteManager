@@ -65,7 +65,7 @@ public static class MasterPasswordDialog
                 Spacing = 12,
                 Children =
                 {
-                    new TextBlock { Text = prompt, TextWrapping = TextWrapping.Wrap },
+                    DialogHeading.Create("\uE72E", prompt),
                     new StackPanel
                     {
                         Spacing = 4,
@@ -178,7 +178,7 @@ public static class MasterPasswordDialog
                 Spacing = 12,
                 Children =
                 {
-                    new TextBlock { Text = prompt, TextWrapping = TextWrapping.Wrap },
+                    DialogHeading.Create("\uE72E", prompt),
                     new StackPanel
                     {
                         Spacing = 4,

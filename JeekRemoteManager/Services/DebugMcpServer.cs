@@ -70,7 +70,8 @@ internal static partial class DebugMcpServer
         host.AddTool("settings_terminal_preview_check", _ => SettingsTerminalPreviewCheckAsync());
         host.AddTool("button_content_alignment_check", _ => ButtonContentAlignmentCheckAsync());
         host.AddTool("scrollbar_policy_check", _ => ScrollBarPolicyCheckAsync());
-        host.AddTool("ui_design_audit_check", _ => UiDesignAuditCheckAsync());
+        host.AddTool("ui_design_audit_check", args => UiDesignAuditCheckAsync(
+            args["screenshots"]?.GetValue<bool>() == true, args["palette"]?.GetValue<string>()));
         host.AddTool("ai_runtime_snapshot", _ => AiRuntimeSnapshotAsync());
         host.AddTool("password_ime_check", _ => PasswordImeCheckAsync());
         host.AddTool("terminal_tab_pagination_check", _ => TerminalTabPaginationCheckAsync());
@@ -756,33 +757,33 @@ internal static partial class DebugMcpServer
 
     private static async Task<JsonObject> ScreenshotAsync()
     {
-        var (bytes, pixelSize) = await OnUiAsync(() =>
+        return await OnUiAsync(() =>
         {
             var window = Desktop?.MainWindow
                          ?? throw new InvalidOperationException("MainWindow is not created yet.");
-            var scaling = window.RenderScaling;
-            var size = new PixelSize(
-                Math.Max(1, (int)Math.Ceiling(window.ClientSize.Width * scaling)),
-                Math.Max(1, (int)Math.Ceiling(window.ClientSize.Height * scaling)));
-
-            using var bitmap = new RenderTargetBitmap(size, new Vector(96 * scaling, 96 * scaling));
-            bitmap.Render(window);
-            using var stream = new MemoryStream();
-            bitmap.Save(stream, PngBitmapEncoderOptions.Default);
-            return (stream.ToArray(), size);
+            var (image, size) = RenderWindow(window);
+            var result = ToolText($"Main window screenshot, {size.Width}x{size.Height}px.");
+            result["content"]!.AsArray().Add(image);
+            return result;
         });
+    }
 
-        return new JsonObject
+    private static (JsonObject Image, PixelSize Size) RenderWindow(Window window)
+    {
+        var scaling = window.RenderScaling;
+        var size = new PixelSize(
+            Math.Max(1, (int)Math.Ceiling(window.ClientSize.Width * scaling)),
+            Math.Max(1, (int)Math.Ceiling(window.ClientSize.Height * scaling)));
+        using var bitmap = new RenderTargetBitmap(size, new Vector(96 * scaling, 96 * scaling));
+        bitmap.Render(window);
+        using var stream = new MemoryStream();
+        bitmap.Save(stream, PngBitmapEncoderOptions.Default);
+        return (new JsonObject
         {
-            ["content"] = new JsonArray(
-                new JsonObject { ["type"] = "text", ["text"] = $"Main window screenshot, {pixelSize.Width}x{pixelSize.Height}px." },
-                new JsonObject
-                {
-                    ["type"] = "image",
-                    ["data"] = Convert.ToBase64String(bytes),
-                    ["mimeType"] = "image/png",
-                }),
-        };
+            ["type"] = "image",
+            ["data"] = Convert.ToBase64String(stream.GetBuffer(), 0, (int)stream.Length),
+            ["mimeType"] = "image/png",
+        }, size);
     }
 
     private static async Task<JsonObject> AboutDialogProbeAsync()
@@ -926,10 +927,33 @@ internal static partial class DebugMcpServer
                     .ToArray();
                 var terminalOk = terminalBoxes.All(box => box?.SelectedItem is not null);
                 var ok = dialog.IsVisible && structureOk && cardsOk && actionsOk && sizingOk && terminalOk;
+                var visible = dialog.IsVisible;
+                var paletteOk = true;
+                if (DebugInstanceContext.IsDebugBuild && Application.Current is App app)
+                {
+                    var original = app.ActivePalette;
+                    var originalTheme = app.RequestedThemeVariant;
+                    var themeBox = descendants.OfType<ComboBox>().Single(c => c.Name == "SettingsThemeBox");
+                    themeBox.SelectedIndex = 1;
+                    foreach (var palette in WorkspacePalette.All)
+                    {
+                        var button = descendants.OfType<RadioButton>().Single(c => c.Name == "Palette" + palette.Code);
+                        button.IsChecked = true;
+                        dialog.UpdateLayout();
+                        paletteOk &= app.ActivePalette == palette && button.IsEffectivelyVisible
+                            && dialog.Background is ISolidColorBrush brush && brush.Color == Color.Parse(palette.Light.Canvas);
+                    }
+                    themeBox.SelectedIndex = 2;
+                    paletteOk &= dialog.Background is ISolidColorBrush dark
+                        && dark.Color == Color.Parse(WorkspacePalette.All[^1].Dark.Canvas);
+                    dialog.Close();
+                    paletteOk &= app.ActivePalette == original && app.RequestedThemeVariant == originalTheme;
+                    ok &= paletteOk;
+                }
 
                 return (ok,
                     $"{(ok ? "PASS" : "FAIL")}: Settings dialog layout\n"
-                    + $"visible={dialog.IsVisible}, size={dialog.Width}x{dialog.Height}, min={dialog.MinWidth}x{dialog.MinHeight}, resizable={dialog.CanResize}\n"
+                    + $"visible={visible}, palettePreviewAndCancel={paletteOk}, size={dialog.Width}x{dialog.Height}, min={dialog.MinWidth}x{dialog.MinHeight}, resizable={dialog.CanResize}\n"
                     + $"rows={(root is null ? 0 : root.RowDefinitions.Count)}, structure={structureOk}\n"
                     + $"scrollbars={scroller?.HorizontalScrollBarVisibility}/{scroller?.VerticalScrollBarVisibility}\n"
                     + $"cards={string.Join(",", cards.Select(card => card?.Name ?? "missing"))}\n"
@@ -938,7 +962,8 @@ internal static partial class DebugMcpServer
             }
             finally
             {
-                dialog.Close();
+                if (dialog.IsVisible)
+                    dialog.Close();
             }
         });
 

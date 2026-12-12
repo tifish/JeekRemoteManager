@@ -15,6 +15,7 @@ using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Jeek.Avalonia.Localization;
@@ -166,6 +167,52 @@ internal static class SettingsDialog
         themeBox.SelectedIndex =
             System.Array.FindIndex(themes, c => c.Code == currentTheme) is var ti && ti >= 0 ? ti : 0;
 
+        var app = (App)Application.Current!;
+        var originalPalette = app.ActivePalette;
+        var originalTheme = app.RequestedThemeVariant;
+        var selectedPalette = originalPalette;
+        var paletteChoices = new UniformGrid { Columns = WorkspacePalette.All.Length, Rows = 1 };
+        foreach (var palette in WorkspacePalette.All)
+        {
+            var choice = new RadioButton
+            {
+                Name = "Palette" + palette.Code,
+                GroupName = "workspace-colors",
+                IsChecked = palette == originalPalette,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                Content = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 7,
+                    Children =
+                    {
+                        new Border
+                        {
+                            Background = palette.CommandStrip(),
+                            Width = 26, Height = 18, CornerRadius = new CornerRadius(5),
+                            BorderBrush = new SolidColorBrush(Color.Parse(palette.Dark.Accent)),
+                            BorderThickness = new Thickness(0, 0, 6, 0),
+                        },
+                        new TextBlock { Text = Localizer.Get("Palette" + palette.Code), VerticalAlignment = VerticalAlignment.Center },
+                    },
+                },
+            };
+            choice.IsCheckedChanged += (_, _) =>
+            {
+                if (choice.IsChecked != true)
+                    return;
+                selectedPalette = palette;
+                app.ApplyPalette(palette);
+            };
+            paletteChoices.Children.Add(choice);
+        }
+        ThemeVariant? previewTheme = null;
+        themeBox.SelectionChanged += (_, _) =>
+        {
+            previewTheme = App.ThemeVariantFor((themeBox.SelectedItem as ThemeChoice)?.Code);
+            app.RequestedThemeVariant = previewTheme;
+        };
+
         var changePassword = new Button
         {
             Name = "SettingsChangePasswordButton",
@@ -260,9 +307,13 @@ internal static class SettingsDialog
         appearanceFields.Children.Add(themeField);
 
         var appearanceCard = BuildSettingsCard(
-            "SettingsAppearanceCard",
+            "SettingsAppearanceCard", "\uE790",
             Localizer.Get("SettingsAppearanceSection"),
-            appearanceFields);
+            new StackPanel
+            {
+                Spacing = 12,
+                Children = { appearanceFields, BuildSettingsField(Localizer.Get("WorkspacePalette"), paletteChoices) },
+            });
 
         // Terminal font: "default" first, then every installed monospace family (the saved one
         // is kept even if it is no longer listed, so opening the dialog never changes it).
@@ -346,7 +397,7 @@ internal static class SettingsDialog
         terminalFields.Children.Add(terminalScrollbackField);
         terminalFields.Children.Add(terminalScrollbackHint);
         var terminalCard = BuildSettingsCard(
-            "SettingsTerminalCard",
+            "SettingsTerminalCard", "\uE756",
             Localizer.Get("SettingsTerminalSection"),
             terminalFields);
 
@@ -365,7 +416,7 @@ internal static class SettingsDialog
             },
         };
         var filesCard = BuildSettingsCard(
-            "SettingsFilesCard",
+            "SettingsFilesCard", "\uE8B7",
             Localizer.Get("SettingsFilesSection"),
             filesCardContent);
 
@@ -386,7 +437,7 @@ internal static class SettingsDialog
         Grid.SetColumn(changePassword, 1);
         securityRow.Children.Add(changePassword);
         var securityCard = BuildSettingsCard(
-            "SettingsSecurityCard",
+            "SettingsSecurityCard", "\uE72E",
             Localizer.Get("SettingsSecuritySection"),
             securityRow);
 
@@ -401,7 +452,7 @@ internal static class SettingsDialog
         updatesGrid.Children.Add(checkOnStartupBox);
         updatesGrid.Children.Add(intervalField);
         var updatesCard = BuildSettingsCard(
-            "SettingsUpdatesCard",
+            "SettingsUpdatesCard", "\uE895",
             Localizer.Get("SettingsUpdatesSection"),
             updatesGrid);
 
@@ -530,12 +581,20 @@ internal static class SettingsDialog
                 new TerminalAppearanceSettings(
                     (terminalFontBox.SelectedItem as FontChoice)?.Family,
                     terminalSchemeBox.SelectedItem as string ?? TerminalAppearance.DefaultSchemeName,
-                    terminalScrollbackBox.SelectedItem is int lines ? lines : currentTerminal.ScrollbackLines)));
+                    terminalScrollbackBox.SelectedItem is int lines ? lines : currentTerminal.ScrollbackLines),
+                selectedPalette.Code));
             dialog.Close();
         };
         cancel.Click += (_, _) => { tcs.TrySetResult(null); dialog.Close(); };
         dialog.Closed += (_, _) =>
         {
+            if (!committed)
+            {
+                if (selectedPalette != originalPalette && app.ActivePalette == selectedPalette)
+                    app.ApplyPalette(originalPalette);
+                if (previewTheme is not null && app.RequestedThemeVariant == previewTheme)
+                    app.RequestedThemeVariant = originalTheme;
+            }
             if (previewed && !committed)
                 previewTerminal(currentTerminal);
             tcs.TrySetResult(null);
@@ -579,7 +638,7 @@ internal static class SettingsDialog
         },
     };
 
-    private static Border BuildSettingsCard(string name, string title, Control content) => new()
+    private static Border BuildSettingsCard(string name, string glyph, string title, Control content) => new()
     {
         Name = name,
         Classes = { "form-card" },
@@ -589,7 +648,7 @@ internal static class SettingsDialog
             Spacing = 12,
             Children =
             {
-                new TextBlock { Text = title, Classes = { "section-title" } },
+                DialogHeading.Create(glyph, title),
                 content,
             },
         },

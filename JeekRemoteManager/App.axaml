@@ -26,11 +26,11 @@
         <FluentTheme>
             <FluentTheme.Palettes>
                 <ColorPaletteResources x:Key="Light"
-                                       Accent="#0F766E"
-                                       RegionColor="#EDF1F6" />
+                                       Accent="#0065BE"
+                                       RegionColor="#EDF2F8" />
                 <ColorPaletteResources x:Key="Dark"
-                                       Accent="#14B8A6"
-                                       RegionColor="#0E1217" />
+                                       Accent="#74C5FF"
+                                       RegionColor="#0C141F" />
             </FluentTheme.Palettes>
         </FluentTheme>
         <!-- TerminalTheme is loaded lazily by TerminalAppearance.EnsureTerminalThemeLoaded()
@@ -38,12 +38,7 @@
              out of the cold startup path. -->
         <!-- Shared chrome styles (buttons, inputs, window background, etc.). -->
         <StyleInclude Source="avares://JeekRemoteManager/Themes/AppControls.axaml" />
-        <!-- Color emoji icons: Inter (the default font) is monochrome-only,
-             so route any TextBlock tagged with the "emoji" class through
-             Segoe UI Emoji to get the color glyphs back. -->
-        <Style Selector="TextBlock.emoji">
-            <Setter Property="FontFamily" Value="Segoe UI Emoji" />
-        </Style>
+        <StyleInclude Source="avares://JeekRemoteManager/Themes/Workspace.axaml" />
         <Style Selector="TextBlock.icon">
             <Setter Property="FontFamily" Value="Segoe MDL2 Assets" />
             <Setter Property="FontSize" Value="14" />

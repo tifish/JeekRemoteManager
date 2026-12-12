@@ -477,21 +477,12 @@ public partial class MainWindow : Window
             IsCancel = true,
             Classes = { "accent" },
         };
-        var iconTile = new Border
+        var iconTile = new ContentControl
         {
             Width = 48,
             Height = 48,
             HorizontalAlignment = HorizontalAlignment.Center,
-            Classes = { "brand-tile" },
-            Child = new Image
-            {
-                Source = new Avalonia.Media.Imaging.Bitmap(
-                    Avalonia.Platform.AssetLoader.Open(new Uri("avares://JeekRemoteManager/Assets/Icon.png"))),
-                Width = 32,
-                Height = 32,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-            },
+            Classes = { "app-mark" },
         };
         var dialog = new Window
         {

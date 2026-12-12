@@ -53,9 +53,10 @@ public sealed partial class RemoteFileEntry : ObservableObject
 
     public string SizeText => IsDirectory ? "" : FileBrowserViewModel.FormatSize(Length);
     public string ModifiedText => Modified.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
-    /// <summary>Color emoji, like the connection tree's folder icons — the colored
-    /// folder reads far better than same-color monochrome glyphs.</summary>
-    public string IconGlyph => IsSymlink ? "🔗" : IsDirectory ? "📁" : "📄";
+    public string DetailsTip => string.IsNullOrEmpty(Permissions)
+        ? $"{Name}\n{ModifiedText}"
+        : $"{Name}\n{ModifiedText}   {Permissions}";
+    public string IconKind => IsSymlink ? "Link" : IsDirectory ? "Folder" : "File";
 }
 
 /// <summary>One queued/running/finished SFTP transfer shown in the transfer strip.</summary>

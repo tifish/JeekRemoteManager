@@ -55,7 +55,7 @@
                             Command="{Binding StartCommand}"
                             IsVisible="{Binding ShowStartButton}"
                             ToolTip.Tip="{l:Localize AiCliStart}">
-                        <TextBlock Classes="icon" FontSize="12" Text="&#xE768;" />
+                        <TextBlock Classes="icon" FontSize="12" Text="&#xE768;" Foreground="{DynamicResource AccentBrush}" />
                     </Button>
                     <Button Classes="toolbar compact-icon-button"
                             Command="{Binding RestartCommand}"
@@ -67,7 +67,7 @@
                             Command="{Binding StopCommand}"
                             IsVisible="{Binding IsRunning}"
                             ToolTip.Tip="{l:Localize AiCliStop}">
-                        <TextBlock Classes="icon" FontSize="12" Text="&#xE71A;" />
+                        <TextBlock Classes="icon" FontSize="12" Text="&#xE71A;" Foreground="{DynamicResource DangerBrush}" />
                     </Button>
                     <Button Command="{Binding InstallCommand}"
                             Content="{Binding InstallActionText}"
@@ -126,7 +126,7 @@
         </Border>
 
         <!-- Single fill child: install prompt or terminal host. Absent in the compact bar. -->
-        <Grid x:Name="TerminalHost"
+        <Grid x:Name="TerminalHost" Background="{DynamicResource SurfaceAltBrush}"
               MinHeight="120"
               MinWidth="160"
               IsVisible="{Binding ShowPanelBody}">
@@ -139,6 +139,9 @@
                     VerticalAlignment="Center"
                     HorizontalAlignment="Center">
                 <StackPanel Spacing="12" HorizontalAlignment="Center">
+                    <Border Classes="icon-tile" Width="40" Height="40" HorizontalAlignment="Center">
+                        <TextBlock Classes="toolbar-action-icon edit" Text="&#xE99A;" />
+                    </Border>
                     <TextBlock Text="{Binding StatusText}"
                                TextWrapping="Wrap"
                                TextAlignment="Center"

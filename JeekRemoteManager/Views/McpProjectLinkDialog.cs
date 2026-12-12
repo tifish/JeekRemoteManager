@@ -193,7 +193,7 @@ public sealed class McpProjectLinkDialog : Window
                 new TextBlock
                 {
                     Text = Localizer.Get("McpLinkTargetDirectory"),
-                    Classes = { "label" },
+                    Classes = { "section-title" },
                 },
                 directoryRow,
             },
@@ -208,7 +208,7 @@ public sealed class McpProjectLinkDialog : Window
         {
             Text = Localizer.Get("McpLinkAgents"),
             VerticalAlignment = VerticalAlignment.Center,
-            Classes = { "label" },
+            Classes = { "section-title" },
         };
         Grid.SetColumn(agentLabel, 0);
         Grid.SetColumn(_lastUsedButton, 1);
@@ -284,7 +284,7 @@ public sealed class McpProjectLinkDialog : Window
                     new TextBlock
                     {
                         Text = Localizer.Get("McpLinkScope"),
-                        Classes = { "label" },
+                        Classes = { "section-title" },
                     },
                     new StackPanel
                     {

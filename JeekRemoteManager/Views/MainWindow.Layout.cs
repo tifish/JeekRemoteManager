@@ -62,8 +62,8 @@ public partial class MainWindow
         TreeSplitter.IsVisible = !collapsed;
         TreeColumn.Width = new GridLength(collapsed ? 0 : _treePanelWidth, GridUnitType.Pixel);
         // Zero the spacing too, or the two inter-column gaps would leave a
-        // 16px dead strip at the left edge while the panel is hidden.
-        MainGrid.ColumnSpacing = collapsed ? 0 : 8;
+        // dead strip at the left edge while the panel is hidden.
+        MainGrid.ColumnSpacing = collapsed ? 0 : 3;
         ToggleTreePanelIcon.Text = collapsed ? "\uE8A0" : "\uE89F"; // OpenPane / ClosePane
         ToggleTreePanelButton.Classes.Set("panel-on", !collapsed);
 

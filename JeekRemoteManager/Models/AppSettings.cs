@@ -43,6 +43,9 @@ public class AppSettings
     /// <summary>UI theme ("Light", "Dark"). Null = follow system theme.</summary>
     public string? Theme { get; set; }
 
+    /// <summary>Workspace color palette, independent of UI brightness and terminal colors.</summary>
+    public string? Palette { get; set; }
+
     /// <summary>Main window width in device-independent pixels. Null = default size.</summary>
     public double? MainWindowWidth { get; set; }
 
@@ -271,6 +274,9 @@ public class RoamingAppSettings
     /// <summary>UI theme ("Light", "Dark"). Null = follow system theme.</summary>
     public string? Theme { get; set; }
 
+    /// <summary>Workspace color palette, independent of UI brightness and terminal colors.</summary>
+    public string? Palette { get; set; }
+
     /// <summary>Whether to silently check for updates a few seconds after launch.</summary>
     public bool CheckUpdateOnStartup { get; set; } = true;
 
@@ -307,4 +313,5 @@ public record SettingsDialogResult(
     bool CheckUpdateOnStartup,
     int UpdateCheckIntervalHours,
     string? FileBrowserEditorPath,
-    Services.TerminalAppearanceSettings Terminal);
+    Services.TerminalAppearanceSettings Terminal,
+    string? Palette = null);

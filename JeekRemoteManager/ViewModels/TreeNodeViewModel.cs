@@ -91,19 +91,10 @@ public partial class TreeNodeViewModel : ViewModelBase
 
     public ObservableCollection<TreeNodeViewModel> Children { get; } = new();
 
-    public bool IsSshConnection => Connection?.Type == ConnectionType.Ssh;
+    public string IconKind => IsFolder
+        ? (IsRecent ? "Recent" : "Folder")
+        : (Connection?.Type ?? ConnectionType.Ssh).ToString();
 
     /// <summary>Notifies bindings when the underlying connection's type changed in place.</summary>
-    public void NotifyConnectionTypeChanged()
-    {
-        OnPropertyChanged(nameof(Glyph));
-        OnPropertyChanged(nameof(IsSshConnection));
-    }
-
-    /// <summary>Icon glyph shown in the tree for this node.</summary>
-    public string Glyph => IsRecent && IsFolder
-        ? "\U0001F551"                                   // clock face (recent group)
-        : IsFolder
-            ? "\U0001F4C1"                               // folder
-            : (Connection?.Type ?? ConnectionType.Ssh).ToGlyph();
+    public void NotifyConnectionTypeChanged() => OnPropertyChanged(nameof(IconKind));
 }

@@ -6,6 +6,11 @@ FollowSystem	Follow system	跟随系统
 Theme	Theme	主题
 ThemeLight	Light	浅色
 ThemeDark	Dark	深色
+WorkspacePalette	Workspace colors	界面配色
+PaletteOcean	Ocean	海蓝
+PalettePine	Pine	松绿
+PaletteAmber	Amber	琥珀
+PaletteIris	Iris	鸢尾紫
 WindowTitle	Jeek Remote Manager	Jeek 远程管理器
 RecentGroup	Recent	最近使用
 NewFolder	New folder	新建文件夹
@@ -210,7 +215,7 @@ VncTunnelTip	Reach the VNC server through this saved SSH connection. The host ab
 VncCredentialsHint	Opens in the TigerVNC viewer. Classic VNC authentication uses only the first 8 characters of the password; the username is only for servers that ask for one.	在 TigerVNC 查看器中打开。经典 VNC 认证只使用密码的前 8 个字符；用户名仅用于要求用户名的服务器。
 Notes	Notes	备注
 AutoSaveHint	Changes are saved automatically.	更改将自动保存。
-SelectConnectionHint	Select a connection to edit, or create one from the toolbar.	选择一个连接进行编辑，或在工具栏新建一个。
+SelectConnectionHint	Choose a connection from the list or create one below.	从列表选择连接，或在下方新建。
 MultiSelectionHint	{0} items selected. Use the context menu for batch operations.	已选中 {0} 项。可使用右键菜单进行批量操作。
 StatusReady	Ready.	就绪。
 StatusBuild	Version {0}	版本 {0}

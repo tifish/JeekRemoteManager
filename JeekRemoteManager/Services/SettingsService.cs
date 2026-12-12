@@ -232,6 +232,7 @@ public class SettingsService
             LastMcpGlobalWrittenTargetIds = machineSettings.LastMcpGlobalWrittenTargetIds ?? new List<string>(),
             Language = roamingSettings.Language,
             Theme = roamingSettings.Theme,
+            Palette = roamingSettings.Palette,
             CheckUpdateOnStartup = roamingSettings.CheckUpdateOnStartup,
             UpdateCheckIntervalHours = roamingSettings.UpdateCheckIntervalHours,
             TerminalFontSize = roamingSettings.TerminalFontSize,
@@ -282,6 +283,7 @@ public class SettingsService
         {
             Language = settings.Language,
             Theme = settings.Theme,
+            Palette = settings.Palette,
             CheckUpdateOnStartup = settings.CheckUpdateOnStartup,
             UpdateCheckIntervalHours = settings.UpdateCheckIntervalHours,
             TerminalFontSize = settings.TerminalFontSize,
@@ -328,6 +330,7 @@ public class SettingsService
         settings.LastMcpGlobalWrittenTargetIds = normalized.LastMcpGlobalWrittenTargetIds;
         settings.Language = normalized.Language;
         settings.Theme = normalized.Theme;
+        settings.Palette = normalized.Palette;
         settings.CheckUpdateOnStartup = normalized.CheckUpdateOnStartup;
         settings.UpdateCheckIntervalHours = normalized.UpdateCheckIntervalHours;
         settings.TerminalFontSize = normalized.TerminalFontSize;

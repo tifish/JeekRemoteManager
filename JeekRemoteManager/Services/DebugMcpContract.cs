@@ -35,7 +35,7 @@ public static class DebugMcpContract
             "Open the real About dialog, verify its localized title, version text, and project homepage, then close it.",
             new()),
         Tool("settings_dialog_layout_check",
-            "Open the real Settings dialog and verify its responsive three-part layout, section cards, scroll region, and Windows-standard OK/Cancel action order, then close it.",
+            "Open the real Settings dialog and verify its responsive three-part layout, section cards, scroll region, Windows-standard OK/Cancel action order and (in Debug) workspace color previews and cancellation, then close it.",
             new()),
         Tool("settings_terminal_preview_check",
             "Open the real Settings dialog, verify the terminal font list holds only monospace families, that changing the font and color scheme applies to open terminals immediately, and that Cancel restores the saved appearance.",
@@ -48,7 +48,11 @@ public static class DebugMcpContract
             new()),
         Tool("ui_design_audit_check",
             "Verify desktop UI design invariants: WCAG AA contrast across Light and Dark theme tokens, uniform standard/compact control heights, semantic destructive button styling, absence of unintended horizontal scrollbars in sidebars and editors, empty-state primary action, and minimum/wide window resize resilience.",
-            new()),
+            new()
+            {
+                ["screenshots"] = Prop("boolean", "Include PNGs of the isolated empty state and narrow and wide editors with sample data (default false)."),
+                ["palette"] = Prop("string", "Optional isolated window palette: Ocean, Pine, Amber or Iris. Does not change app settings."),
+            }),
         Tool("read_logs", "Read the current app log tail.",
             new() { ["lines"] = Prop("integer", "Lines, 1-2000 (default 200)."), ["filter"] = Prop("string", "Case-insensitive filter.") }),
         Tool("ai_runtime_snapshot",

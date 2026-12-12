@@ -6,40 +6,44 @@
              x:Class="JeekRemoteManager.Views.MultiConnectionEditorView"
              x:DataType="vm:MultiConnectionEditorViewModel">
 
-    <Grid RowDefinitions="*,Auto">
-        <ScrollViewer x:Name="MultiEditorScrollViewer"
-                      Grid.Row="0"
-                      HorizontalScrollBarVisibility="Disabled">
-            <StackPanel Spacing="16" Margin="20,16,20,24" MaxWidth="920">
-                <!-- Header -->
-                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-                    <StackPanel Spacing="4">
-                        <TextBlock x:Name="MultiEditTitleText" Classes="page-title" Text="{Binding Title}" />
-                        <TextBlock Classes="hint" Text="{Binding Subtitle}" />
+    <Grid RowDefinitions="Auto,*,Auto">
+        <Grid Classes="editor-heading" ColumnDefinitions="*,Auto" ColumnSpacing="12"
+              Container.Name="EditorHeading" Container.Sizing="Width">
+            <StackPanel Spacing="4">
+                <TextBlock x:Name="MultiEditTitleText" Classes="page-title" Text="{Binding Title}" />
+                <TextBlock Classes="hint" Text="{Binding Subtitle}" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <Button Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ConnectCommand}"
+                        Classes="accent"
+                        Padding="16,4">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <TextBlock Classes="toolbar-action-icon connect" Text="&#xE768;" />
+                        <TextBlock Text="{l:Localize Connect}" VerticalAlignment="Center" />
                     </StackPanel>
-                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                        <Button Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ConnectCommand}"
-                                Classes="accent"
-                                Padding="16,4">
-                            <StackPanel Orientation="Horizontal" Spacing="6">
-                                <TextBlock Classes="toolbar-action-icon connect" Text="&#xE768;" />
-                                <TextBlock Text="{l:Localize Connect}" VerticalAlignment="Center" />
-                            </StackPanel>
-                        </Button>
-                        <Button Click="OnRunScriptClick"
-                                IsVisible="{Binding SupportsScripts}">
-                            <StackPanel Orientation="Horizontal" Spacing="6">
-                                <TextBlock Classes="toolbar-action-icon script" Text="&#xE756;" />
-                                <TextBlock Text="{l:Localize RunScript}" VerticalAlignment="Center" />
-                            </StackPanel>
-                        </Button>
+                </Button>
+                <Button Click="OnRunScriptClick"
+                        ToolTip.Tip="{l:Localize RunScript}" AutomationProperties.Name="{l:Localize RunScript}"
+                        IsVisible="{Binding SupportsScripts}">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <TextBlock Classes="toolbar-action-icon script" Text="&#xE756;" />
+                        <TextBlock Classes="script-label" Text="{l:Localize RunScript}" VerticalAlignment="Center" />
                     </StackPanel>
-                </Grid>
+                </Button>
+            </StackPanel>
+        </Grid>
 
+        <ScrollViewer x:Name="MultiEditorScrollViewer"
+                      Grid.Row="1"
+                      HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Spacing="12" Margin="16,0,16,20" MaxWidth="920">
                 <!-- Connection -->
                 <Border Classes="form-card">
                     <StackPanel Spacing="12">
-                        <TextBlock Classes="section-title" Text="{l:Localize Connection}" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock Classes="toolbar-action-icon edit" Text="&#xE968;" />
+                            <TextBlock Classes="section-title" Text="{l:Localize Connection}" />
+                        </StackPanel>
 
                         <Grid ColumnDefinitions="120,*" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="12" ColumnSpacing="8">
                             <TextBlock Grid.Row="0" Grid.Column="0" Classes="label"
@@ -66,13 +70,12 @@
                                 </TextBox.InnerRightContent>
                             </TextBox>
 
-                            <TextBlock Grid.Row="1" Grid.Column="0" Classes="label"
-                                       Classes.modified="{Binding IsHostModified}"
-                                       Text="{l:Localize Host}"
-                                       IsVisible="{Binding HasHostPort}" />
-                            <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="*,84,110" ColumnSpacing="8"
-                                  IsVisible="{Binding HasHostPort}">
-                                <TextBox x:Name="MultiHostBox" Grid.Column="0"
+                            <Grid Grid.Row="1" Grid.ColumnSpan="2" ColumnDefinitions="*,116" RowDefinitions="Auto,Auto"
+                                  ColumnSpacing="12" RowSpacing="5" IsVisible="{Binding HasHostPort}">
+                                <TextBlock Classes="label"
+                                           Classes.modified="{Binding IsHostModified}"
+                                           Text="{l:Localize Host}" />
+                                <TextBox x:Name="MultiHostBox" Grid.Row="1"
                                          Text="{Binding Host, Mode=TwoWay}"
                                          PlaceholderText="{Binding HostPlaceholder}">
                                     <TextBox.InnerRightContent>
@@ -94,9 +97,8 @@
                                 </TextBox>
                                 <TextBlock Grid.Column="1" Classes="label"
                                            Classes.modified="{Binding IsPortModified}"
-                                           Text="{l:Localize Port}"
-                                           HorizontalAlignment="Right" />
-                                <TextBox x:Name="MultiPortBox" Grid.Column="2" Classes="mono"
+                                           Text="{l:Localize Port}" />
+                                <TextBox x:Name="MultiPortBox" Grid.Row="1" Grid.Column="1" Classes="mono"
                                          Text="{Binding PortText, Mode=TwoWay}"
                                          PlaceholderText="{Binding PortPlaceholder}">
                                     <TextBox.InnerRightContent>
@@ -152,7 +154,10 @@
                 <!-- Credentials -->
                 <Border Classes="form-card">
                     <StackPanel Spacing="12">
-                        <TextBlock Classes="section-title" Text="{l:Localize Credentials}" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock Classes="toolbar-action-icon edit" Text="&#xE72E;" />
+                            <TextBlock Classes="section-title" Text="{l:Localize Credentials}" />
+                        </StackPanel>
 
                         <Grid ColumnDefinitions="120,*" RowDefinitions="Auto,Auto" RowSpacing="12" ColumnSpacing="8">
                             <TextBlock Grid.Row="0" Grid.Column="0" Classes="label"
@@ -220,7 +225,10 @@
                 <!-- SSH-specific -->
                 <Border Classes="form-card" IsVisible="{Binding IsAllSsh}">
                     <StackPanel Spacing="12">
-                        <TextBlock Classes="section-title" Text="{l:Localize SshOptions}" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock Classes="toolbar-action-icon edit" Text="&#xE756;" />
+                            <TextBlock Classes="section-title" Text="{l:Localize SshOptions}" />
+                        </StackPanel>
                         <Grid ColumnDefinitions="120,*,Auto,Auto" ColumnSpacing="8">
                             <TextBlock Classes="label"
                                        Classes.modified="{Binding IsSshMfaModified}"
@@ -488,7 +496,10 @@
                 <!-- WSL-specific -->
                 <Border Classes="form-card" IsVisible="{Binding IsAllWsl}">
                     <StackPanel Spacing="12">
-                        <TextBlock Classes="section-title" Text="{l:Localize WslOptions}" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock Classes="toolbar-action-icon edit" Text="&#xE756;" />
+                            <TextBlock Classes="section-title" Text="{l:Localize WslOptions}" />
+                        </StackPanel>
                         <Grid ColumnDefinitions="120,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="12" ColumnSpacing="8">
                             <TextBlock Grid.Row="0" Grid.Column="0" Classes="label"
                                        Classes.modified="{Binding IsWslStartDirectoryModified}"
@@ -555,7 +566,10 @@
                 <!-- RDP-specific -->
                 <Border Classes="form-card" IsVisible="{Binding IsAllRdp}">
                     <StackPanel Spacing="12">
-                        <TextBlock Classes="section-title" Text="{l:Localize RdpOptions}" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock Classes="toolbar-action-icon edit" Text="&#xE7F4;" />
+                            <TextBlock Classes="section-title" Text="{l:Localize RdpOptions}" />
+                        </StackPanel>
                         <WrapPanel Orientation="Horizontal" ItemSpacing="16" LineSpacing="8">
                             <CheckBox Content="{l:Localize FullScreen}"
                                       IsThreeState="{Binding RdpFullScreenThreeState}"
@@ -567,7 +581,7 @@
                         </WrapPanel>
 
                         <StackPanel Spacing="6" IsVisible="{Binding ShowRdpDimensions}">
-                            <Grid ColumnDefinitions="120,*,84,*" ColumnSpacing="8">
+                            <Grid ColumnDefinitions="Auto,*,Auto,*" ColumnSpacing="8">
                                 <TextBlock Grid.Column="0" Classes="label"
                                            Classes.modified="{Binding IsRdpWidthModified}"
                                            Text="{l:Localize Width}" />
@@ -609,7 +623,10 @@
                                        IsVisible="{Binding HasRdpDimensionsValidationMessage}" />
                         </StackPanel>
 
-                        <TextBlock Classes="section-title" Text="{l:Localize LocalResources}" Margin="0,4,0,0" />
+                        <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,4,0,0">
+                            <TextBlock Classes="toolbar-action-icon edit" Text="&#xE8B7;" />
+                            <TextBlock Classes="section-title" Text="{l:Localize LocalResources}" />
+                        </StackPanel>
                         <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" RowSpacing="8" ColumnSpacing="16">
                             <CheckBox Grid.Row="0" Grid.Column="0" Content="{l:Localize ShareClipboard}"
                                       IsThreeState="{Binding RdpRedirectClipboardThreeState}"
@@ -630,7 +647,10 @@
                 <!-- VNC-specific -->
                 <Border Classes="form-card" IsVisible="{Binding IsAllVnc}">
                     <StackPanel Spacing="12">
-                        <TextBlock Classes="section-title" Text="{l:Localize VncOptions}" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock Classes="toolbar-action-icon edit" Text="&#xE7F4;" />
+                            <TextBlock Classes="section-title" Text="{l:Localize VncOptions}" />
+                        </StackPanel>
                         <WrapPanel Orientation="Horizontal" ItemSpacing="16" LineSpacing="8">
                             <CheckBox Content="{l:Localize FullScreen}"
                                       IsThreeState="{Binding VncFullScreenThreeState}"
@@ -714,8 +734,8 @@
         </ScrollViewer>
 
         <!-- Fixed bottom action bar -->
-        <Border Grid.Row="1"
-                Padding="20,10"
+        <Border Grid.Row="2"
+                Padding="16,10"
                 Background="{DynamicResource SurfaceBrush}"
                 BorderBrush="{DynamicResource DividerBrush}"
                 BorderThickness="0,1,0,0">

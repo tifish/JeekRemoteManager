@@ -110,11 +110,8 @@ public static class HostKeyDialog
 
         var children = new List<Control>
         {
-            new TextBlock
-            {
-                Text = string.Format(Localizer.Get("HostKeyChangedPrompt"), $"{host}:{port}", keyType),
-                TextWrapping = TextWrapping.Wrap,
-            },
+            DialogHeading.Create("\uE7BA",
+                string.Format(Localizer.Get("HostKeyChangedPrompt"), $"{host}:{port}", keyType), warning: true),
             fingerprintsCard,
             hint,
             actions,

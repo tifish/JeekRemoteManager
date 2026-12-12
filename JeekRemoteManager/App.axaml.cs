@@ -494,6 +494,30 @@ public partial class App : Application
     private void ApplyStoredTheme(SettingsService settings)
     {
         RequestedThemeVariant = ThemeVariantFor(settings.Settings.Theme);
+        ApplyPalette(WorkspacePalette.FromCode(settings.Settings.Palette));
+    }
+
+    internal WorkspacePalette ActivePalette { get; private set; } = WorkspacePalette.All[0];
+    private ResourceDictionary? _paletteResources;
+
+    internal void ApplyPalette(WorkspacePalette palette)
+    {
+        if (_paletteResources is not null && palette == ActivePalette)
+            return;
+
+        var resources = palette.CreateResources();
+        var merged = Resources.MergedDictionaries;
+        if (_paletteResources is null)
+            merged.Add(resources);
+        else
+            merged[merged.IndexOf(_paletteResources)] = resources;
+        _paletteResources = resources;
+        ActivePalette = palette;
+
+        // Fluent owns the native check marks, radio buttons and text selection.
+        var fluent = Styles.OfType<Avalonia.Themes.Fluent.FluentTheme>().Single();
+        fluent.Palettes[ThemeVariant.Light].Accent = Avalonia.Media.Color.Parse(palette.Light.Accent);
+        fluent.Palettes[ThemeVariant.Dark].Accent = Avalonia.Media.Color.Parse(palette.Dark.Accent);
     }
 
     /// <summary>Temporarily switches the application theme variant without saving settings, exposed for Debug MCP visual verification.</summary>

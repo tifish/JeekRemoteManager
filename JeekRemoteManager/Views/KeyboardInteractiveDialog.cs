@@ -94,14 +94,10 @@ public static class KeyboardInteractiveDialog
             Margin = new Thickness(20),
             Spacing = 12,
         };
-        body.Children.Add(new TextBlock
-        {
-            Text = string.Format(
-                Localizer.Get("SshAuthPrompt"),
-                $"{challenge.Host}:{challenge.Port}",
-                challenge.Username),
-            TextWrapping = Avalonia.Media.TextWrapping.Wrap,
-        });
+        body.Children.Add(DialogHeading.Create("\uE8D7", string.Format(
+            Localizer.Get("SshAuthPrompt"),
+            $"{challenge.Host}:{challenge.Port}",
+            challenge.Username)));
         if (!string.IsNullOrWhiteSpace(challenge.Instruction))
         {
             body.Children.Add(new TextBlock

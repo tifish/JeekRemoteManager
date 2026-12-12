@@ -29,19 +29,11 @@
     <DockPanel Background="{DynamicResource AppBackgroundBrush}">
         <!-- Command bar -->
         <Border DockPanel.Dock="Top"
-                Background="{DynamicResource ChromeSurfaceBrush}"
-                BorderBrush="{DynamicResource BorderBrushSoft}"
-                BorderThickness="0,0,0,1"
-                Padding="12,6">
+                Background="{DynamicResource CommandStripBrush}"
+                Padding="12,9">
             <Grid x:Name="CommandBar" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
                 <StackPanel x:Name="ToolbarBrand" Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                    <Border Width="32" Height="32" Classes="brand-tile">
-                        <Image Source="/Assets/Icon.png"
-                               Width="22"
-                               Height="22"
-                               HorizontalAlignment="Center"
-                               VerticalAlignment="Center" />
-                    </Border>
+                    <ContentControl Classes="app-mark" />
                     <Button x:Name="ToggleTreePanelButton"
                             Click="OnToggleConnectionPanelClick"
                             ToolTip.Tip="{l:Localize ToggleConnectionPanel}"
@@ -57,34 +49,19 @@
                 <StackPanel x:Name="ToolbarNew" Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                     <Button Command="{Binding NewFolderCommand}" ToolTip.Tip="{l:Localize NewFolder}" Classes="toolbar">
                         <StackPanel Orientation="Horizontal" Spacing="6">
-                            <Border Classes="connection-icon-badge">
-                                <TextBlock Classes="connection-icon emoji"
-                                           Text="&#x1F4C1;"
-                                           HorizontalAlignment="Center"
-                                           VerticalAlignment="Center" />
-                            </Border>
+                            <Path Classes="workspace-icon" Tag="Folder" />
                             <TextBlock Classes="toolbar-label" Text="{l:Localize Folder}" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
                     <Button Command="{Binding NewSshCommand}" ToolTip.Tip="{l:Localize NewSsh}" Classes="toolbar">
                         <StackPanel Orientation="Horizontal" Spacing="6">
-                            <Border Classes="connection-icon-badge ssh-connection-icon">
-                                <TextBlock Classes="connection-icon ssh-connection-icon"
-                                           Text=">_"
-                                           HorizontalAlignment="Center"
-                                           VerticalAlignment="Center" />
-                            </Border>
+                            <Path Classes="workspace-icon" Tag="Ssh" />
                             <TextBlock Classes="toolbar-label" Text="{l:Localize SSH}" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
                     <Button Command="{Binding NewWslCommand}" ToolTip.Tip="{l:Localize NewWsl}" Classes="toolbar">
                         <StackPanel Orientation="Horizontal" Spacing="6">
-                            <Border Classes="connection-icon-badge">
-                                <TextBlock Classes="connection-icon emoji"
-                                           Text="&#x1F427;"
-                                           HorizontalAlignment="Center"
-                                           VerticalAlignment="Center" />
-                            </Border>
+                            <Path Classes="workspace-icon" Tag="Wsl" />
                             <TextBlock Classes="toolbar-label" Text="{l:Localize WSL}" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
@@ -93,12 +70,7 @@
                             ToolTip.Tip="{l:Localize NewRdp}"
                             Classes="toolbar">
                         <StackPanel Orientation="Horizontal" Spacing="6">
-                            <Border Classes="connection-icon-badge">
-                                <TextBlock Classes="connection-icon emoji"
-                                           Text="&#x1F5A5;"
-                                           HorizontalAlignment="Center"
-                                           VerticalAlignment="Center" />
-                            </Border>
+                            <Path Classes="workspace-icon" Tag="Rdp" />
                             <TextBlock Classes="toolbar-label" Text="{l:Localize RDP}" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
@@ -107,12 +79,7 @@
                             ToolTip.Tip="{l:Localize NewVnc}"
                             Classes="toolbar">
                         <StackPanel Orientation="Horizontal" Spacing="6">
-                            <Border Classes="connection-icon-badge">
-                                <TextBlock Classes="connection-icon emoji"
-                                           Text="&#x1F4FA;"
-                                           HorizontalAlignment="Center"
-                                           VerticalAlignment="Center" />
-                            </Border>
+                            <Path Classes="workspace-icon" Tag="Vnc" />
                             <TextBlock Classes="toolbar-label" Text="{l:Localize VNC}" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
@@ -258,15 +225,16 @@
                 Background="{DynamicResource ChromeSurfaceBrush}"
                 BorderBrush="{DynamicResource BorderBrushSoft}"
                 BorderThickness="0,1,0,0">
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
-                <TextBlock Grid.Column="0"
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                <TextBlock Classes="icon" Text="&#xE946;" Foreground="{DynamicResource AccentBrush}" FontSize="12" />
+                <TextBlock Grid.Column="1"
                            Text="{Binding StatusMessage}"
                            FontSize="12"
                            Foreground="{DynamicResource TextMutedBrush}"
                            TextTrimming="CharacterEllipsis"
                            ToolTip.Tip="{Binding StatusMessage}"
                            VerticalAlignment="Center" />
-                <TextBlock Grid.Column="1"
+                <TextBlock Grid.Column="2"
                            Classes="mono"
                            Text="{Binding VersionDisplay}"
                            FontSize="11"
@@ -276,7 +244,7 @@
         </Border>
 
         <!-- Main area: tree | editor -->
-        <Grid x:Name="MainGrid" Margin="8" ColumnSpacing="8">
+        <Grid x:Name="MainGrid" Margin="10" ColumnSpacing="3">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="306" />
                 <ColumnDefinition Width="Auto" />
@@ -285,12 +253,15 @@
             <Border x:Name="TreePanel" Grid.Column="0" Classes="panel" Padding="0" ClipToBounds="True">
                 <DockPanel>
                     <Border DockPanel.Dock="Top"
-                            Padding="12,8,8,8"
+                            Padding="14,8,8,8"
                             BorderBrush="{DynamicResource DividerBrush}"
                             BorderThickness="0,0,0,1">
                         <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="4">
-                            <TextBlock Grid.Column="0" Classes="section-title" Text="{l:Localize Connection}"
-                                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                                <TextBlock Classes="toolbar-action-icon edit" Text="&#xE968;" />
+                                <TextBlock Grid.Column="1" Classes="section-title" Text="{l:Localize Connection}"
+                                           TextTrimming="CharacterEllipsis" />
+                            </Grid>
                             <Button x:Name="ConnectionPanelMfaButton" Grid.Column="1"
                                     VerticalAlignment="Center"
                                     Classes="toolbar compact-icon-button"
@@ -360,52 +331,27 @@
                                     <Separator />
                                     <MenuItem Header="{l:Localize NewFolder}" Command="{Binding NewFolderCommand}">
                                         <MenuItem.Icon>
-                                            <Border Classes="connection-icon-badge">
-                                                <TextBlock Classes="connection-icon emoji"
-                                                           Text="&#x1F4C1;"
-                                                           HorizontalAlignment="Center"
-                                                           VerticalAlignment="Center" />
-                                            </Border>
+                                            <Path Classes="workspace-icon" Tag="Folder" />
                                         </MenuItem.Icon>
                                     </MenuItem>
                                     <MenuItem Header="{l:Localize NewSsh}" Command="{Binding NewSshCommand}">
                                         <MenuItem.Icon>
-                                            <Border Classes="connection-icon-badge ssh-connection-icon">
-                                                <TextBlock Classes="connection-icon ssh-connection-icon"
-                                                           Text=">_"
-                                                           HorizontalAlignment="Center"
-                                                           VerticalAlignment="Center" />
-                                            </Border>
+                                            <Path Classes="workspace-icon" Tag="Ssh" />
                                         </MenuItem.Icon>
                                     </MenuItem>
                                     <MenuItem Header="{l:Localize NewWsl}" Command="{Binding NewWslCommand}">
                                         <MenuItem.Icon>
-                                            <Border Classes="connection-icon-badge">
-                                                <TextBlock Classes="connection-icon emoji"
-                                                           Text="&#x1F427;"
-                                                           HorizontalAlignment="Center"
-                                                           VerticalAlignment="Center" />
-                                            </Border>
+                                            <Path Classes="workspace-icon" Tag="Wsl" />
                                         </MenuItem.Icon>
                                     </MenuItem>
                                     <MenuItem Header="{l:Localize NewRdp}" Command="{Binding NewRdpCommand}">
                                         <MenuItem.Icon>
-                                            <Border Classes="connection-icon-badge">
-                                                <TextBlock Classes="connection-icon emoji"
-                                                           Text="&#x1F5A5;"
-                                                           HorizontalAlignment="Center"
-                                                           VerticalAlignment="Center" />
-                                            </Border>
+                                            <Path Classes="workspace-icon" Tag="Rdp" />
                                         </MenuItem.Icon>
                                     </MenuItem>
                                     <MenuItem Header="{l:Localize NewVnc}" Command="{Binding NewVncCommand}">
                                         <MenuItem.Icon>
-                                            <Border Classes="connection-icon-badge">
-                                                <TextBlock Classes="connection-icon emoji"
-                                                           Text="&#x1F4FA;"
-                                                           HorizontalAlignment="Center"
-                                                           VerticalAlignment="Center" />
-                                            </Border>
+                                            <Path Classes="workspace-icon" Tag="Vnc" />
                                         </MenuItem.Icon>
                                     </MenuItem>
                                     <Separator />
@@ -518,56 +464,31 @@
                                 <MenuItem Header="{l:Localize NewFolder}" Command="{Binding NewFolderCommand}"
                                           IsVisible="{Binding IsRegularContext}">
                                     <MenuItem.Icon>
-                                        <Border Classes="connection-icon-badge">
-                                            <TextBlock Classes="connection-icon emoji"
-                                                       Text="&#x1F4C1;"
-                                                       HorizontalAlignment="Center"
-                                                       VerticalAlignment="Center" />
-                                        </Border>
+                                        <Path Classes="workspace-icon" Tag="Folder" />
                                     </MenuItem.Icon>
                                 </MenuItem>
                                 <MenuItem Header="{l:Localize NewSsh}" Command="{Binding NewSshCommand}"
                                           IsVisible="{Binding IsRegularContext}">
                                     <MenuItem.Icon>
-                                        <Border Classes="connection-icon-badge ssh-connection-icon">
-                                            <TextBlock Classes="connection-icon ssh-connection-icon"
-                                                       Text=">_"
-                                                       HorizontalAlignment="Center"
-                                                       VerticalAlignment="Center" />
-                                        </Border>
+                                        <Path Classes="workspace-icon" Tag="Ssh" />
                                     </MenuItem.Icon>
                                 </MenuItem>
                                 <MenuItem Header="{l:Localize NewWsl}" Command="{Binding NewWslCommand}"
                                           IsVisible="{Binding IsRegularContext}">
                                     <MenuItem.Icon>
-                                        <Border Classes="connection-icon-badge">
-                                            <TextBlock Classes="connection-icon emoji"
-                                                       Text="&#x1F427;"
-                                                       HorizontalAlignment="Center"
-                                                       VerticalAlignment="Center" />
-                                        </Border>
+                                        <Path Classes="workspace-icon" Tag="Wsl" />
                                     </MenuItem.Icon>
                                 </MenuItem>
                                 <MenuItem Header="{l:Localize NewRdp}" Command="{Binding NewRdpCommand}"
                                           IsVisible="{Binding IsRegularContext}">
                                     <MenuItem.Icon>
-                                        <Border Classes="connection-icon-badge">
-                                            <TextBlock Classes="connection-icon emoji"
-                                                       Text="&#x1F5A5;"
-                                                       HorizontalAlignment="Center"
-                                                       VerticalAlignment="Center" />
-                                        </Border>
+                                        <Path Classes="workspace-icon" Tag="Rdp" />
                                     </MenuItem.Icon>
                                 </MenuItem>
                                 <MenuItem Header="{l:Localize NewVnc}" Command="{Binding NewVncCommand}"
                                           IsVisible="{Binding IsRegularContext}">
                                     <MenuItem.Icon>
-                                        <Border Classes="connection-icon-badge">
-                                            <TextBlock Classes="connection-icon emoji"
-                                                       Text="&#x1F4FA;"
-                                                       HorizontalAlignment="Center"
-                                                       VerticalAlignment="Center" />
-                                        </Border>
+                                        <Path Classes="workspace-icon" Tag="Vnc" />
                                     </MenuItem.Icon>
                                 </MenuItem>
                                 <Separator IsVisible="{Binding IsRegularContext}" />
@@ -609,47 +530,43 @@
                                 <Border Classes="tree-row" Opacity="{Binding NodeOpacity}"
                                         Classes.drag-over="{Binding IsDragOver}"
                                         ToolTip.Tip="{Binding DisplayName}">
-                                    <Grid Margin="{Binding IndentMargin}" ColumnDefinitions="18,24,*" ColumnSpacing="6">
-                                        <ToggleButton Grid.Column="0"
-                                                      Classes="tree-expander"
-                                                      IsChecked="{Binding IsExpanded, Mode=OneWay}"
-                                                      IsVisible="{Binding ShowExpander}"
-                                                      IsTabStop="False"
-                                                      Focusable="False"
-                                                      VerticalAlignment="Center"
-                                                      HorizontalAlignment="Center">
-                                            <Path Classes="tree-expander-chevron"
-                                                  Data="M 0 0 L 4 4 L 0 8"
-                                                  Width="4"
-                                                  Height="8"
-                                                  Stroke="{DynamicResource TextMutedBrush}"
-                                                  StrokeThickness="1.5"
-                                                  StrokeLineCap="Round"
-                                                  StrokeJoin="Round"
-                                                  HorizontalAlignment="Center"
-                                                  VerticalAlignment="Center" />
-                                        </ToggleButton>
-                                        <Border Grid.Column="1"
-                                                Classes="connection-icon-badge"
-                                                Classes.ssh-connection-icon="{Binding IsSshConnection}">
-                                            <TextBlock Classes="connection-icon emoji"
-                                                       Classes.ssh-connection-icon="{Binding IsSshConnection}"
-                                                       Text="{Binding Glyph}"
-                                                       HorizontalAlignment="Center"
-                                                       VerticalAlignment="Center" />
-                                        </Border>
-                                        <TextBlock Grid.Column="2"
-                                                   Text="{Binding DisplayName}"
-                                                   TextTrimming="CharacterEllipsis"
-                                                   VerticalAlignment="Center"
-                                                   IsVisible="{Binding !IsNameEditing}" />
-                                        <TextBox Grid.Column="2"
-                                                 Classes="tree-name-editor"
-                                                 Text="{Binding EditName, Mode=TwoWay}"
-                                                 IsVisible="{Binding IsNameEditing}"
-                                                 KeyDown="OnTreeNameEditorKeyDown"
-                                                 LostFocus="OnTreeNameEditorLostFocus" />
-                                    </Grid>
+                                    <Panel>
+                                        <Border Classes="selection-marker" Width="3" Height="18" CornerRadius="2"
+                                                HorizontalAlignment="Left" Margin="-3,0,0,0" />
+                                        <Grid Margin="{Binding IndentMargin}" ColumnDefinitions="18,20,*" ColumnSpacing="6">
+                                            <ToggleButton Grid.Column="0"
+                                                          Classes="tree-expander"
+                                                          IsChecked="{Binding IsExpanded, Mode=OneWay}"
+                                                          IsVisible="{Binding ShowExpander}"
+                                                          IsTabStop="False"
+                                                          Focusable="False"
+                                                          VerticalAlignment="Center"
+                                                          HorizontalAlignment="Center">
+                                                <Path Classes="tree-expander-chevron"
+                                                      Data="M 0 0 L 4 4 L 0 8"
+                                                      Width="4"
+                                                      Height="8"
+                                                      Stroke="{DynamicResource TextMutedBrush}"
+                                                      StrokeThickness="1.5"
+                                                      StrokeLineCap="Round"
+                                                      StrokeJoin="Round"
+                                                      HorizontalAlignment="Center"
+                                                      VerticalAlignment="Center" />
+                                            </ToggleButton>
+                                            <Path Grid.Column="1" Classes="workspace-icon" Tag="{Binding IconKind}" />
+                                            <TextBlock Grid.Column="2" Classes="node-name"
+                                                       Text="{Binding DisplayName}"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       VerticalAlignment="Center"
+                                                       IsVisible="{Binding !IsNameEditing}" />
+                                            <TextBox Grid.Column="2"
+                                                     Classes="tree-name-editor"
+                                                     Text="{Binding EditName, Mode=TwoWay}"
+                                                     IsVisible="{Binding IsNameEditing}"
+                                                     KeyDown="OnTreeNameEditorKeyDown"
+                                                     LostFocus="OnTreeNameEditorLostFocus" />
+                                        </Grid>
+                                    </Panel>
                                 </Border>
                             </DataTemplate>
                         </ListBox.ItemTemplate>
@@ -746,89 +663,95 @@
                         </Border>
                     </TabItem.Header>
                     <Border BorderBrush="{DynamicResource DividerBrush}"
+                            Background="{DynamicResource SurfaceAltBrush}"
                             BorderThickness="0,1,0,0"
+                            CornerRadius="0,0,10,10"
                             Margin="0,4,0,0">
                     <Grid>
                 <ContentControl Content="{Binding Editor}"
                                 IsVisible="{Binding ShowConnectionEditor}">
                 <ContentControl.DataTemplates>
                     <DataTemplate DataType="vm:ConnectionEditorViewModel">
-                        <Grid>
-                            <ScrollViewer x:Name="EditorScrollViewer"
-                                          HorizontalScrollBarVisibility="Disabled">
-                                <StackPanel Spacing="16" Margin="20,16,20,24" MaxWidth="920">
-                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-                                        <StackPanel Spacing="4">
-                                            <TextBlock Classes="page-title" Text="{l:Localize Edit}" />
-                                            <TextBlock Classes="hint" Text="{l:Localize AutoSaveHint}" />
+                        <Grid RowDefinitions="Auto,*">
+                            <Grid Classes="editor-heading" ColumnDefinitions="*,Auto" ColumnSpacing="12"
+                                  Container.Name="EditorHeading" Container.Sizing="Width">
+                                <StackPanel Spacing="4">
+                                    <TextBlock Classes="page-title" Text="{Binding Name}" ToolTip.Tip="{Binding Name}"
+                                               IsVisible="{Binding Name, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                                    <TextBlock Classes="page-title" Text="{l:Localize Edit}"
+                                               IsVisible="{Binding Name, Converter={x:Static StringConverters.IsNullOrEmpty}}" />
+                                    <TextBlock Classes="hint" Text="{l:Localize AutoSaveHint}" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                    <Button Command="{Binding #Root.((vm:MainWindowViewModel)DataContext).ConnectCommand}"
+                                            Classes="accent"
+                                            Padding="16,4">
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <TextBlock Classes="toolbar-action-icon connect" Text="&#xE768;" />
+                                            <TextBlock Text="{l:Localize Connect}" VerticalAlignment="Center" />
                                         </StackPanel>
-                                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                            <Button Command="{Binding #Root.((vm:MainWindowViewModel)DataContext).ConnectCommand}"
-                                                    Classes="accent"
-                                                    Padding="16,4">
-                                                <StackPanel Orientation="Horizontal" Spacing="6">
-                                                    <TextBlock Classes="toolbar-action-icon connect" Text="&#xE768;" />
-                                                    <TextBlock Text="{l:Localize Connect}" VerticalAlignment="Center" />
-                                                </StackPanel>
-                                            </Button>
-                                            <Button Click="OnRunScriptMenuClick"
-                                                    IsVisible="{Binding SupportsScripts}">
-                                                <StackPanel Orientation="Horizontal" Spacing="6">
-                                                    <TextBlock Classes="toolbar-action-icon script" Text="&#xE756;" />
-                                                    <TextBlock Text="{l:Localize RunScript}" VerticalAlignment="Center" />
-                                                </StackPanel>
-                                            </Button>
+                                    </Button>
+                                    <Button Click="OnRunScriptMenuClick"
+                                            ToolTip.Tip="{l:Localize RunScript}" AutomationProperties.Name="{l:Localize RunScript}"
+                                            IsVisible="{Binding SupportsScripts}">
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <TextBlock Classes="toolbar-action-icon script" Text="&#xE756;" />
+                                            <TextBlock Classes="script-label" Text="{l:Localize RunScript}" VerticalAlignment="Center" />
                                         </StackPanel>
-                                    </Grid>
+                                    </Button>
+                                </StackPanel>
+                            </Grid>
 
+                            <ScrollViewer x:Name="EditorScrollViewer" Grid.Row="1"
+                                          HorizontalScrollBarVisibility="Disabled">
+                                <StackPanel Spacing="12" Margin="16,0,16,20" MaxWidth="920">
                                     <Border Classes="form-card">
                                         <StackPanel Spacing="12">
-                                            <TextBlock Classes="section-title" Text="{l:Localize Connection}" />
-
-                                            <Grid ColumnDefinitions="120,*" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="12" ColumnSpacing="8">
-                                                <TextBlock Grid.Row="0" Grid.Column="0" Classes="label" Text="{l:Localize Type}" />
-                                                <ComboBox Grid.Row="0" Grid.Column="1" HorizontalAlignment="Stretch"
+                                            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                                                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                                                    <TextBlock Classes="toolbar-action-icon edit" Text="&#xE968;" />
+                                                    <TextBlock Grid.Column="1" Classes="section-title" Text="{l:Localize Connection}"
+                                                               TextTrimming="CharacterEllipsis" />
+                                                </Grid>
+                                                <TextBlock Grid.Column="1" Classes="label" Text="{l:Localize Type}" />
+                                                <ComboBox Grid.Column="2" MinWidth="116"
                                                           ItemsSource="{Binding AvailableTypeDisplays}"
                                                           SelectedItem="{Binding TypeDisplay, Mode=TwoWay}" />
-
-                                                <TextBlock Grid.Row="1" Grid.Column="0" Classes="label" Text="{l:Localize Name}" />
-                                                <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="*,84,96" ColumnSpacing="8">
-                                                    <TextBox Grid.Column="0" Text="{Binding Name, Mode=TwoWay}" />
-                                                    <TextBlock Grid.Column="1" Classes="label" Text="{l:Localize ShortName}"
-                                                               HorizontalAlignment="Right" />
-                                                    <TextBox Grid.Column="2" Text="{Binding ShortName, Mode=TwoWay}"
-                                                             PlaceholderText="{l:Localize ShortNameWatermark}" />
-                                                </Grid>
-
-                                                <TextBlock Grid.Row="2" Grid.Column="0" Classes="label" Text="{l:Localize Host}"
-                                                           IsVisible="{Binding HasHostPort}" />
-                                                <Grid Grid.Row="2" Grid.Column="1" ColumnDefinitions="*,84,96" ColumnSpacing="8"
-                                                      IsVisible="{Binding HasHostPort}">
-                                                    <TextBox Grid.Column="0" Text="{Binding Host, Mode=TwoWay}"
-                                                             PlaceholderText="{l:Localize HostWatermark}" />
-                                                    <TextBlock Grid.Column="1" Classes="label" Text="{l:Localize Port}"
-                                                               HorizontalAlignment="Right" />
-                                                    <TextBox Grid.Column="2" Classes="mono" Text="{Binding Port, Mode=TwoWay}" />
-                                                </Grid>
-
-                                                <TextBlock Grid.Row="3" Grid.Column="0" Classes="label" Text="{l:Localize WslDistro}"
-                                                           IsVisible="{Binding IsWsl}" />
-                                                <StackPanel Grid.Row="3" Grid.Column="1" Spacing="8"
-                                                            IsVisible="{Binding IsWsl}">
-                                                    <ComboBox HorizontalAlignment="Stretch"
-                                                              ItemsSource="{Binding AvailableWslDistros}"
-                                                              SelectedItem="{Binding WslDistro, Mode=TwoWay}" />
-                                                    <TextBlock Classes="hint" Text="{l:Localize WslNoDistros}"
-                                                               Foreground="{DynamicResource DangerBrush}"
-                                                               IsVisible="{Binding ShowNoWslDistrosHint}" />
-                                                </StackPanel>
                                             </Grid>
+
+                                            <Grid ColumnDefinitions="*,116" RowDefinitions="Auto,Auto" RowSpacing="5" ColumnSpacing="12">
+                                                <TextBlock Classes="label" Text="{l:Localize Name}" />
+                                                <TextBox Grid.Row="1" Text="{Binding Name, Mode=TwoWay}" />
+                                                <TextBlock Grid.Column="1" Classes="label" Text="{l:Localize ShortName}" />
+                                                <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding ShortName, Mode=TwoWay}"
+                                                         PlaceholderText="{l:Localize ShortNameWatermark}" />
+                                            </Grid>
+                                            <Grid ColumnDefinitions="*,116" RowDefinitions="Auto,Auto" RowSpacing="5" ColumnSpacing="12"
+                                                  IsVisible="{Binding HasHostPort}">
+                                                <TextBlock Classes="label" Text="{l:Localize Host}" />
+                                                <TextBox Grid.Row="1" x:Name="ConnectionHostBox" Text="{Binding Host, Mode=TwoWay}"
+                                                         PlaceholderText="{l:Localize HostWatermark}" />
+                                                <TextBlock Grid.Column="1" Classes="label" Text="{l:Localize Port}" />
+                                                <TextBox Grid.Row="1" Grid.Column="1" Classes="mono" Text="{Binding Port, Mode=TwoWay}" />
+                                            </Grid>
+                                            <StackPanel Spacing="5" IsVisible="{Binding IsWsl}">
+                                                <TextBlock Classes="label" Text="{l:Localize WslDistro}" />
+                                                <ComboBox HorizontalAlignment="Stretch"
+                                                          ItemsSource="{Binding AvailableWslDistros}"
+                                                          SelectedItem="{Binding WslDistro, Mode=TwoWay}" />
+                                                <TextBlock Classes="hint" Text="{l:Localize WslNoDistros}"
+                                                           Foreground="{DynamicResource DangerBrush}"
+                                                           IsVisible="{Binding ShowNoWslDistrosHint}" />
+                                            </StackPanel>
                                         </StackPanel>
                                     </Border>
 
                                     <Border Classes="form-card">
                                         <StackPanel Spacing="12">
-                                            <TextBlock Classes="section-title" Text="{l:Localize Credentials}" />
+                                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                                <TextBlock Classes="toolbar-action-icon edit" Text="&#xE72E;" />
+                                                <TextBlock Classes="section-title" Text="{l:Localize Credentials}" />
+                                            </StackPanel>
 
                                             <Grid ColumnDefinitions="120,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="12" ColumnSpacing="8">
                                                 <TextBlock Grid.Row="0" Grid.Column="0" Classes="label" Text="{l:Localize Username}" />
@@ -862,7 +785,10 @@
                                     <Border Classes="form-card"
                                             IsVisible="{Binding IsSsh}">
                                         <StackPanel Spacing="12">
-                                            <TextBlock Classes="section-title" Text="{l:Localize SshOptions}" />
+                                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                                <TextBlock Classes="toolbar-action-icon edit" Text="&#xE756;" />
+                                                <TextBlock Classes="section-title" Text="{l:Localize SshOptions}" />
+                                            </StackPanel>
                                             <Grid ColumnDefinitions="120,*,Auto" ColumnSpacing="8">
                                                 <TextBlock Classes="label" Text="{l:Localize SshMfaTitle}" />
                                                 <ComboBox x:Name="SshMfaProfileCombo" Grid.Column="1"
@@ -1035,7 +961,10 @@
                                     <Border Classes="form-card"
                                             IsVisible="{Binding IsWsl}">
                                         <StackPanel Spacing="12">
-                                            <TextBlock Classes="section-title" Text="{l:Localize WslOptions}" />
+                                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                                <TextBlock Classes="toolbar-action-icon edit" Text="&#xE756;" />
+                                                <TextBlock Classes="section-title" Text="{l:Localize WslOptions}" />
+                                            </StackPanel>
                                             <Grid ColumnDefinitions="120,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="12" ColumnSpacing="8">
                                                 <TextBlock Grid.Row="0" Grid.Column="0" Classes="label" Text="{l:Localize WslStartDirectory}" />
                                                 <TextBox Grid.Row="0" Grid.Column="1"
@@ -1067,7 +996,10 @@
                                     <Border Classes="form-card"
                                             IsVisible="{Binding IsRdp}">
                                         <StackPanel Spacing="12">
-                                            <TextBlock Classes="section-title" Text="{l:Localize RdpOptions}" />
+                                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                                <TextBlock Classes="toolbar-action-icon edit" Text="&#xE7F4;" />
+                                                <TextBlock Classes="section-title" Text="{l:Localize RdpOptions}" />
+                                            </StackPanel>
                                             <WrapPanel Orientation="Horizontal" ItemSpacing="16" LineSpacing="8">
                                                 <CheckBox Content="{l:Localize FullScreen}"
                                                           IsChecked="{Binding RdpFullScreen, Mode=TwoWay}" />
@@ -1076,7 +1008,7 @@
                                                           IsVisible="{Binding RdpFullScreen}" />
                                             </WrapPanel>
 
-                                            <Grid ColumnDefinitions="120,*,84,*" ColumnSpacing="8"
+                                            <Grid ColumnDefinitions="Auto,*,Auto,*" ColumnSpacing="8"
                                                   IsVisible="{Binding !RdpFullScreen}">
                                                 <TextBlock Grid.Column="0" Classes="label" Text="{l:Localize Width}" />
                                                 <TextBox Grid.Column="1" Classes="mono" Text="{Binding RdpWidth, Mode=TwoWay}" />
@@ -1085,7 +1017,10 @@
                                                 <TextBox Grid.Column="3" Classes="mono" Text="{Binding RdpHeight, Mode=TwoWay}" />
                                             </Grid>
 
-                                            <TextBlock Classes="section-title" Text="{l:Localize LocalResources}" Margin="0,4,0,0" />
+                                            <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,4,0,0">
+                                                <TextBlock Classes="toolbar-action-icon edit" Text="&#xE8B7;" />
+                                                <TextBlock Classes="section-title" Text="{l:Localize LocalResources}" />
+                                            </StackPanel>
                                             <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" RowSpacing="8" ColumnSpacing="16">
                                                 <CheckBox Grid.Row="0" Grid.Column="0" Content="{l:Localize ShareClipboard}"
                                                           IsChecked="{Binding RdpRedirectClipboard, Mode=TwoWay}" />
@@ -1103,7 +1038,10 @@
                                     <Border Classes="form-card"
                                             IsVisible="{Binding IsVnc}">
                                         <StackPanel Spacing="12">
-                                            <TextBlock Classes="section-title" Text="{l:Localize VncOptions}" />
+                                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                                <TextBlock Classes="toolbar-action-icon edit" Text="&#xE7F4;" />
+                                                <TextBlock Classes="section-title" Text="{l:Localize VncOptions}" />
+                                            </StackPanel>
                                             <WrapPanel Orientation="Horizontal" ItemSpacing="16" LineSpacing="8">
                                                 <CheckBox Content="{l:Localize FullScreen}"
                                                           IsChecked="{Binding VncFullScreen, Mode=TwoWay}" />
@@ -1177,23 +1115,31 @@
             </ContentControl>
 
             <!-- Placeholder when nothing is selected -->
-            <Grid IsVisible="{Binding ShowPlaceholder}">
+            <ScrollViewer IsVisible="{Binding ShowPlaceholder}" HorizontalScrollBarVisibility="Disabled">
                 <Border x:Name="EmptyStateCard"
-                        Classes="form-card"
-                        Padding="24,20"
+                        Padding="12"
                         HorizontalAlignment="Center"
                         VerticalAlignment="Center"
                         MaxWidth="380">
                     <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="12">
-                        <Border Width="44" Height="44" Classes="brand-tile" HorizontalAlignment="Center">
-                            <Image Source="/Assets/Icon.png"
-                                   Width="28"
-                                   Height="28"
-                                   HorizontalAlignment="Center"
-                                   VerticalAlignment="Center" />
-                        </Border>
-                        <TextBlock Classes="section-title" Text="{l:Localize Connection}"
-                                   HorizontalAlignment="Center" />
+                        <!-- A small terminal and two linked hosts, drawn entirely with theme brushes. -->
+                        <Panel Width="180" Height="92" HorizontalAlignment="Center" IsHitTestVisible="False">
+                            <Ellipse Width="92" Height="92" Fill="{DynamicResource AccentSoftBrush}" />
+                            <Path Data="M13 45 H167 M34 35 V45 M146 45 V56"
+                                  Stroke="{DynamicResource SelectedBorderBrush}" StrokeThickness="2" />
+                            <Path Data="M25 25 H43 V36 H25 Z M137 55 H155 V66 H137 Z"
+                                  Fill="{DynamicResource SurfaceBrush}" Stroke="{DynamicResource ToolbarFileBrowserIconBrush}"
+                                  StrokeThickness="2" StrokeJoin="Round" />
+                            <Path Data="M53 28 Q53 21 60 21 H120 Q127 21 127 28 V63 Q127 70 120 70 H60 Q53 70 53 63 Z"
+                                  Fill="{DynamicResource SurfaceBrush}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="2" />
+                            <Path Data="M54 33 H126 M68 43 L76 50 68 57 M84 57 H99"
+                                  Stroke="{DynamicResource AccentBrush}" StrokeThickness="2.5" StrokeLineCap="Round" StrokeJoin="Round" />
+                            <Path Data="M61 27 H62 M68 27 H69 M75 27 H76" Stroke="{DynamicResource AccentBrush}"
+                                  StrokeThickness="3" StrokeLineCap="Round" />
+                            <Path Data="M133 16 H143 M138 11 V21 M32 65 H40 M36 61 V69"
+                                  Stroke="{DynamicResource NetUploadBrush}" StrokeThickness="2" StrokeLineCap="Round" />
+                        </Panel>
+                        <TextBlock Classes="page-title" Text="{l:Localize Connection}" HorizontalAlignment="Center" />
                         <TextBlock Classes="hint"
                                    Text="{Binding PlaceholderHint}"
                                    TextAlignment="Center"
@@ -1211,9 +1157,33 @@
                                 <TextBlock Text="{l:Localize NewSsh}" VerticalAlignment="Center" />
                             </StackPanel>
                         </Button>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="6"
+                                    IsVisible="{Binding !HasMultiSelection}">
+                            <Button Command="{Binding NewWslCommand}" Classes="toolbar"
+                                    ToolTip.Tip="{l:Localize NewWsl}" AutomationProperties.Name="{l:Localize NewWsl}">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <Path Classes="workspace-icon" Tag="Wsl" />
+                                    <TextBlock Text="{l:Localize WSL}" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+                            <Button Command="{Binding NewRdpCommand}" Classes="toolbar"
+                                    ToolTip.Tip="{l:Localize NewRdp}" AutomationProperties.Name="{l:Localize NewRdp}">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <Path Classes="workspace-icon" Tag="Rdp" />
+                                    <TextBlock Text="{l:Localize RDP}" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+                            <Button Command="{Binding NewVncCommand}" Classes="toolbar"
+                                    ToolTip.Tip="{l:Localize NewVnc}" AutomationProperties.Name="{l:Localize NewVnc}">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <Path Classes="workspace-icon" Tag="Vnc" />
+                                    <TextBlock Text="{l:Localize VNC}" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
                     </StackPanel>
                 </Border>
-            </Grid>
+            </ScrollViewer>
                     </Grid>
                     </Border>
                 </TabItem>

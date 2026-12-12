@@ -64,7 +64,7 @@ public partial class MainWindow
                 Spacing = 16,
                 Children =
                 {
-                    new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap },
+                    DialogHeading.Create("\uE946", message),
                     new StackPanel
                     {
                         Orientation = Orientation.Horizontal,

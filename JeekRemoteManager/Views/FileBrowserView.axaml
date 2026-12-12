@@ -9,9 +9,37 @@
             <Setter Property="Padding" Value="8,3" />
             <Setter Property="MinHeight" Value="0" />
         </Style>
+        <Style Selector="TextBlock.file-modified">
+            <Setter Property="Width" Value="128" />
+            <Setter Property="Margin" Value="12,0,0,0" />
+        </Style>
+        <Style Selector="TextBlock.file-permissions">
+            <Setter Property="Width" Value="88" />
+            <Setter Property="Margin" Value="12,0,0,0" />
+        </Style>
+        <Style Selector="TextBlock.file-target">
+            <Setter Property="MaxWidth" Value="240" />
+            <Setter Property="TextWrapping" Value="NoWrap" />
+            <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+        </Style>
+        <ContainerQuery Name="Browser" Query="max-width:560">
+            <Style Selector="TextBlock.file-target">
+                <Setter Property="MaxWidth" Value="96" />
+            </Style>
+            <Style Selector="TextBlock.file-permissions">
+                <Setter Property="Width" Value="0" />
+                <Setter Property="Margin" Value="0" />
+            </Style>
+        </ContainerQuery>
+        <ContainerQuery Name="Browser" Query="max-width:460">
+            <Style Selector="TextBlock.file-modified">
+                <Setter Property="IsVisible" Value="False" />
+            </Style>
+        </ContainerQuery>
     </UserControl.Styles>
 
-    <Grid RowDefinitions="Auto,Auto,Auto,*,Auto,Auto" Background="{DynamicResource SurfaceBrush}">
+    <Grid RowDefinitions="Auto,Auto,Auto,*,Auto,Auto" Container.Name="Browser" Container.Sizing="Width"
+          Background="{DynamicResource SurfaceBrush}">
 
         <!-- Path bar -->
         <Border Grid.Row="0"
@@ -26,10 +54,9 @@
                         ToolTip.Tip="{l:Localize FileBrowserTargetTip}"
                         VerticalAlignment="Center"
                         Margin="0,0,4,0">
-                    <TextBlock Classes="hint mono"
+                    <TextBlock Classes="hint mono file-target"
                                FontSize="11"
                                Text="{Binding ConnectionLabel}"
-                               MaxWidth="240"
                                TextTrimming="CharacterEllipsis" />
                 </Border>
                 <Button Grid.Column="1" Classes="toolbar compact-icon-button"
@@ -81,14 +108,12 @@
                 BorderBrush="{DynamicResource DividerBrush}"
                 BorderThickness="0,0,0,1"
                 Padding="12,5,28,5">
-            <Grid ColumnDefinitions="26,*,90,140,100">
+            <Grid ColumnDefinitions="26,*,90,Auto,Auto">
                 <TextBlock Grid.Column="1" Classes="label" FontSize="11.5" FontWeight="SemiBold" Text="{l:Localize Name}" />
                 <TextBlock Grid.Column="2" Classes="label" FontSize="11.5" FontWeight="SemiBold" Text="{l:Localize FileBrowserSize}"
                            HorizontalAlignment="Right" />
-                <TextBlock Grid.Column="3" Classes="label" FontSize="11.5" FontWeight="SemiBold" Text="{l:Localize FileBrowserModified}"
-                           Margin="12,0,0,0" />
-                <TextBlock Grid.Column="4" Classes="label" FontSize="11.5" FontWeight="SemiBold" Text="{l:Localize FileBrowserPermissionsColumn}"
-                           Margin="12,0,0,0"
+                <TextBlock Grid.Column="3" Classes="label file-modified" FontSize="11.5" FontWeight="SemiBold" Text="{l:Localize FileBrowserModified}" />
+                <TextBlock Grid.Column="4" Classes="label file-permissions" FontSize="11.5" FontWeight="SemiBold" Text="{l:Localize FileBrowserPermissionsColumn}"
                            IsVisible="{Binding SupportsPermissions}" />
             </Grid>
         </Border>
@@ -133,7 +158,7 @@
                     <MenuItem Header="{l:Localize NewFolder}"
                               Command="{Binding NewFolderCommand}">
                         <MenuItem.Icon>
-                            <TextBlock Classes="menu-icon emoji" Text="&#x1F4C1;" />
+                            <Path Classes="workspace-icon" Tag="Folder" />
                         </MenuItem.Icon>
                     </MenuItem>
                     <MenuItem Header="{l:Localize Rename}"
@@ -178,16 +203,13 @@
             </ListBox.ContextMenu>
             <ListBox.ItemTemplate>
                 <DataTemplate DataType="vm:RemoteFileEntry">
-                    <Grid ColumnDefinitions="26,*,90,140,100">
-                        <TextBlock Grid.Column="0" Classes="emoji"
-                                   Text="{Binding IconGlyph}"
-                                   FontSize="13"
-                                   VerticalAlignment="Center" />
+                    <Grid ColumnDefinitions="26,*,90,Auto,Auto">
+                        <Path Grid.Column="0" Classes="workspace-icon" Tag="{Binding IconKind}" HorizontalAlignment="Left" />
                         <Grid Grid.Column="1">
                             <TextBlock Text="{Binding Name}"
                                        TextTrimming="CharacterEllipsis"
-                                       ToolTip.Tip="{Binding Name}"
                                        VerticalAlignment="Center"
+                                       ToolTip.Tip="{Binding DetailsTip}"
                                        IsVisible="{Binding !IsNameEditing}" />
                             <TextBox Text="{Binding EditName, Mode=TwoWay}"
                                      IsVisible="{Binding IsNameEditing}"
@@ -204,14 +226,13 @@
                                    HorizontalAlignment="Right"
                                    VerticalAlignment="Center" />
                         <TextBlock Grid.Column="3" Text="{Binding ModifiedText}"
-                                   Classes="mono"
+                                   Classes="mono file-modified"
                                    FontSize="12"
                                    Foreground="{DynamicResource TextMutedBrush}"
-                                   Margin="12,0,0,0"
                                    VerticalAlignment="Center" />
                         <TextBlock Grid.Column="4" Text="{Binding Permissions}"
-                                   Margin="12,0,0,0"
-                                   Classes="mono"
+                                   Classes="mono file-permissions"
+                                   IsVisible="{Binding $parent[UserControl].((vm:FileBrowserViewModel)DataContext).SupportsPermissions}"
                                    FontSize="12"
                                    Foreground="{DynamicResource TextMutedBrush}"
                                    VerticalAlignment="Center" />

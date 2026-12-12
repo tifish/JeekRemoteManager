@@ -163,7 +163,11 @@ public partial class MainWindowViewModel
         _settings.Settings.Theme = string.IsNullOrEmpty(theme) ? null : theme;
 
         if (Avalonia.Application.Current is { } app)
+        {
             app.RequestedThemeVariant = App.ThemeVariantFor(_settings.Settings.Theme);
+            if (app is App workspace)
+                workspace.ApplyPalette(WorkspacePalette.FromCode(_settings.Settings.Palette));
+        }
     }
 
     private async Task PromptUpdateAsync(bool silentIfUpToDate, UpdateCheckOutcome? known = null)
@@ -448,8 +452,11 @@ public partial class MainWindowViewModel
             ApplyLanguage(result.Language);
 
         // Apply the theme choice (no-op if unchanged); takes effect immediately.
-        if (result.Theme != _settings.Settings.Theme)
+        if (result.Theme != _settings.Settings.Theme || result.Palette != _settings.Settings.Palette)
+        {
+            _settings.Settings.Palette = result.Palette;
             ApplyTheme(result.Theme);
+        }
 
         // Apply auto-update preferences. A changed interval wakes the periodic
         // loop so the new cadence kicks in without a restart.
