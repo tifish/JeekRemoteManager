@@ -10,6 +10,7 @@
         mc:Ignorable="d" d:DesignWidth="1040" d:DesignHeight="680"
         x:Class="JeekRemoteManager.Views.MainWindow"
         x:Name="Root"
+        Classes="workspace-shell"
         x:DataType="vm:MainWindowViewModel"
         Width="1040" Height="680"
         MinWidth="760" MinHeight="500"
@@ -1124,22 +1125,6 @@
                     <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="12">
                         <!-- A small terminal and two linked hosts, drawn entirely with theme brushes. -->
                         <ContentControl Classes="empty-illustration" HorizontalAlignment="Center" IsHitTestVisible="False" />
-                        <Panel Classes="empty-symbol" Width="180" Height="92" HorizontalAlignment="Center" IsHitTestVisible="False">
-                            <Ellipse Width="92" Height="92" Fill="{DynamicResource AccentSoftBrush}" />
-                            <Path Data="M13 45 H167 M34 35 V45 M146 45 V56"
-                                  Stroke="{DynamicResource SelectedBorderBrush}" StrokeThickness="2" />
-                            <Path Data="M25 25 H43 V36 H25 Z M137 55 H155 V66 H137 Z"
-                                  Fill="{DynamicResource SurfaceBrush}" Stroke="{DynamicResource ToolbarFileBrowserIconBrush}"
-                                  StrokeThickness="2" StrokeJoin="Round" />
-                            <Path Data="M53 28 Q53 21 60 21 H120 Q127 21 127 28 V63 Q127 70 120 70 H60 Q53 70 53 63 Z"
-                                  Fill="{DynamicResource SurfaceBrush}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="2" />
-                            <Path Data="M54 33 H126 M68 43 L76 50 68 57 M84 57 H99"
-                                  Stroke="{DynamicResource AccentBrush}" StrokeThickness="2.5" StrokeLineCap="Round" StrokeJoin="Round" />
-                            <Path Data="M61 27 H62 M68 27 H69 M75 27 H76" Stroke="{DynamicResource AccentBrush}"
-                                  StrokeThickness="3" StrokeLineCap="Round" />
-                            <Path Data="M133 16 H143 M138 11 V21 M32 65 H40 M36 61 V69"
-                                  Stroke="{DynamicResource NetUploadBrush}" StrokeThickness="2" StrokeLineCap="Round" />
-                        </Panel>
                         <TextBlock Classes="page-title" Text="{l:Localize Connection}" HorizontalAlignment="Center" />
                         <TextBlock Classes="hint"
                                    Text="{Binding PlaceholderHint}"

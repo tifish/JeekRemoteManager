@@ -22,6 +22,16 @@ namespace JeekRemoteManager.Services;
 
 internal static partial class DebugMcpServer
 {
+    // Compare window-relative geometry and keyboard/command availability without reading field values.
+    private static (Control Control, Point? Origin, Size Size, bool Enabled, bool Focusable, int TabIndex, object? Command)[]
+        CaptureThemeLayout(Window window) => window.GetVisualDescendants().OfType<Control>()
+            .Where(c => c.IsEffectivelyVisible && (c is Button or TextBox or ComboBox or TabItem or ListBox or ScrollBar
+                || c.Classes.Contains("editor-heading") || c.Classes.Contains("form-card")
+                || c.Classes.Contains("empty-illustration") || c.Classes.Contains("script-label")))
+            .Select(c => (c, c.TranslatePoint(default, window), c.Bounds.Size, c.IsEffectivelyEnabled,
+                c.Focusable, c.TabIndex, (object?)(c as Button)?.Command))
+            .ToArray();
+
     /// <summary>
     /// Verifies desktop UI design invariants: WCAG AA contrast across Light and Dark themes,
     /// uniform standard/compact control heights, destructive button styling, absence of
@@ -233,6 +243,24 @@ internal static partial class DebugMcpServer
             return true;
         });
 
+        async Task SettleLayoutAsync()
+        {
+            await Dispatcher.UIThread.InvokeAsync(() => true, DispatcherPriority.Background);
+            // Wait for brush transitions only when capturing pixels.
+            if (screenshots)
+                await Task.Delay(350);
+        }
+
+        void SwitchTheme(MainWindow window, ThemeVariant theme, string screen)
+        {
+            var before = CaptureThemeLayout(window);
+            window.RequestedThemeVariant = theme;
+            window.UpdateLayout();
+            var after = CaptureThemeLayout(window);
+            Record(window.ActualThemeVariant == theme && before.Length > 0 && before.SequenceEqual(after),
+                $"themeLayout[{screen}]: controls={before.Length}/{after.Length}, theme={theme.Key}");
+        }
+
         // 3. Isolated MainWindow resize, empty-state, and long-name resilience test.
         var root = Path.Combine(Path.GetTempPath(), "jrm-ui-audit-" + Guid.NewGuid().ToString("N"));
         MainWindow? isolatedWindow = null;
@@ -283,6 +311,10 @@ internal static partial class DebugMcpServer
                 var emptyBtn = window.FindControl<Button>("EmptyStateNewSshButton");
                 Record(emptyBtn?.IsEffectivelyVisible == true,
                     $"emptyStateActionVisible={emptyBtn?.IsEffectivelyVisible}");
+                var illustration = window.GetVisualDescendants().OfType<ContentControl>()
+                    .Single(c => c.Classes.Contains("empty-illustration"));
+                Record(illustration.IsEffectivelyVisible && illustration.Bounds.Height > 0,
+                    $"emptyIllustrationHeight={illustration.Bounds.Height:F0}");
                 if (screenshots)
                     images.Add(RenderWindow(window).Image);
 
@@ -341,14 +373,11 @@ internal static partial class DebugMcpServer
 
                 if (screenshots)
                     images.Add(RenderWindow(window).Image);
-                window.RequestedThemeVariant = ThemeVariant.Dark;
-                window.UpdateLayout();
+                SwitchTheme(window, ThemeVariant.Dark, "narrow");
                 return true;
             });
 
-            await Dispatcher.UIThread.InvokeAsync(() => true, DispatcherPriority.Background);
-            if (screenshots)
-                await Task.Delay(220);
+            await SettleLayoutAsync();
 
             JsonObject? narrowDark = null;
             await OnUiAsync(() =>
@@ -371,11 +400,7 @@ internal static partial class DebugMcpServer
                 return true;
             });
 
-            // Allow the native window resize to settle before rendering.
-            if (screenshots)
-                await Task.Delay(220);
-
-            await Dispatcher.UIThread.InvokeAsync(() => true, DispatcherPriority.Background);
+            await SettleLayoutAsync();
 
             await OnUiAsync(() =>
             {
@@ -395,26 +420,47 @@ internal static partial class DebugMcpServer
                 var section = window.GetVisualDescendants().OfType<StackPanel>().First(p => p.Classes.Contains("editor-sections"));
                 var titleLeft = mark.TranslatePoint(default, window)?.X;
                 var sectionLeft = section.TranslatePoint(default, window)?.X;
-                Record(mark.IsEffectivelyVisible && icon.Data is not null && titleLeft is not null && sectionLeft is not null
+                var groups = section.Children.OfType<Border>().Where(b => b.IsEffectivelyVisible).ToArray();
+                Record(groups.Length > 0 && groups.All(b => b.BorderThickness == new Thickness(0, 1, 0, 0)),
+                    $"editorSectionDividers={groups.Length}");
+                Record(mark.IsEffectivelyVisible && Math.Abs(mark.Bounds.Width - 44) <= 1 && Math.Abs(mark.Bounds.Height - 44) <= 1
+                    && icon.Data is not null && titleLeft is not null && sectionLeft is not null
                     && Math.Abs(titleLeft.Value - sectionLeft.Value) <= 1,
                     $"darkEditorAlignment: mark={titleLeft:F1}, sections={sectionLeft:F1}, icon={icon.Tag}");
                 if (screenshots)
                 {
                     images.Add(RenderWindow(window).Image);
                     images.Add(narrowDark!);
-                    isolatedVm!.SelectedNode = null;
-                    window.UpdateLayout();
                 }
+                SwitchTheme(window, ThemeVariant.Light, "wide");
                 return true;
+            });
+
+            // Preserve the original five image positions and append matching wide light views.
+            await SettleLayoutAsync();
+            var lightWide = await OnUiAsync(() =>
+            {
+                var window = isolatedWindow!;
+                var image = screenshots ? RenderWindow(window).Image : null;
+                isolatedVm!.SelectedNode = null;
+                window.UpdateLayout();
+                return image;
+            });
+
+            await SettleLayoutAsync();
+            var lightEmpty = await OnUiAsync(() =>
+            {
+                var window = isolatedWindow!;
+                var image = screenshots ? RenderWindow(window).Image : null;
+                SwitchTheme(window, ThemeVariant.Dark, "empty");
+                return image;
             });
             if (screenshots)
             {
-                await Task.Delay(220);
-                await OnUiAsync(() =>
-                {
-                    images.Add(RenderWindow(isolatedWindow!).Image);
-                    return true;
-                });
+                await SettleLayoutAsync();
+                images.Add(await OnUiAsync(() => RenderWindow(isolatedWindow!).Image));
+                images.Add(lightWide!);
+                images.Add(lightEmpty!);
             }
         }
         finally

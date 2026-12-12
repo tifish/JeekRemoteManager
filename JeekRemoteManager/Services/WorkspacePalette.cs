@@ -20,6 +20,7 @@ internal sealed record WorkspacePalette(string Code, string StripStart, string S
             ["AccentHoverBrush"] = Brush(Hover),
             ["AccentPressedBrush"] = Brush(Pressed),
             ["AccentSoftBrush"] = Brush(Tint),
+            ["ProtocolBrush"] = Strip(Selection, Tint),
             ["AccentFillBrush"] = Brush(Fill ?? Accent),
             ["AccentForegroundBrush"] = Brush("#FFFFFF"),
             ["SelectedBrush"] = Brush(Selection),
@@ -63,20 +64,10 @@ internal sealed record WorkspacePalette(string Code, string StripStart, string S
         GradientStops = { new GradientStop(Color.Parse(start), 0), new GradientStop(Color.Parse(end), 1) },
     };
 
-    public ResourceDictionary CreateResources()
+    private static RadialGradientBrush EditorLight(Tones tones, byte opacity)
     {
-        var light = Light.Brushes();
-        light["CommandStripBrush"] = Strip(StripStart, StripEnd);
-        light["CommandActiveBrush"] = Brush(Active);
-        light["ButtonSurfaceBrush"] = Brush(Light.Surface);
-
-        var dark = Dark.Brushes();
-        dark["CommandStripBrush"] = Strip(Dark.Tint, Dark.Inset);
-        dark["CommandActiveBrush"] = Brush(Dark.Selection);
-        dark["ProtocolBrush"] = Strip(Dark.Selection, Dark.Tint);
-        dark["ButtonSurfaceBrush"] = Brush(Dark.Tint);
-        var accent = Color.Parse(Dark.Accent);
-        dark["EditorLightBrush"] = new RadialGradientBrush
+        var accent = Color.Parse(tones.Accent);
+        return new RadialGradientBrush
         {
             Center = new RelativePoint(0.78, 0, RelativeUnit.Relative),
             GradientOrigin = new RelativePoint(0.78, 0, RelativeUnit.Relative),
@@ -84,10 +75,25 @@ internal sealed record WorkspacePalette(string Code, string StripStart, string S
             RadiusY = new RelativeScalar(1, RelativeUnit.Relative),
             GradientStops =
             {
-                new GradientStop(Color.FromArgb(17, accent.R, accent.G, accent.B), 0),
+                new GradientStop(Color.FromArgb(opacity, accent.R, accent.G, accent.B), 0),
                 new GradientStop(Color.FromArgb(0, accent.R, accent.G, accent.B), 1),
             },
         };
+    }
+
+    public ResourceDictionary CreateResources()
+    {
+        var light = Light.Brushes();
+        light["EditorLightBrush"] = EditorLight(Light, 10);
+        light["CommandStripBrush"] = Strip(StripStart, StripEnd);
+        light["CommandActiveBrush"] = Brush(Active);
+        light["ButtonSurfaceBrush"] = Brush(Light.Surface);
+
+        var dark = Dark.Brushes();
+        dark["EditorLightBrush"] = EditorLight(Dark, 17);
+        dark["CommandStripBrush"] = Strip(Dark.Tint, Dark.Inset);
+        dark["CommandActiveBrush"] = Brush(Dark.Selection);
+        dark["ButtonSurfaceBrush"] = Brush(Dark.Tint);
         return new ResourceDictionary
         {
             ThemeDictionaries =

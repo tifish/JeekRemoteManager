@@ -44,6 +44,6 @@
             <Setter Property="FontSize" Value="14" />
             <Setter Property="VerticalAlignment" Value="Center" />
         </Style>
-        <StyleInclude Source="avares://JeekRemoteManager/Themes/Dark.axaml" />
+        <StyleInclude Source="avares://JeekRemoteManager/Themes/WorkspaceLayout.axaml" />
     </Application.Styles>
 </Application>

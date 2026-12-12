@@ -934,6 +934,7 @@ internal static partial class DebugMcpServer
                     var original = app.ActivePalette;
                     var originalTheme = app.RequestedThemeVariant;
                     var themeBox = descendants.OfType<ComboBox>().Single(c => c.Name == "SettingsThemeBox");
+                    var layout = CaptureThemeLayout(dialog);
                     foreach (var dark in new[] { false, true })
                     {
                         themeBox.SelectedIndex = dark ? 2 : 1;
@@ -946,7 +947,8 @@ internal static partial class DebugMcpServer
                                 && strip.GradientStops[0].Color == Color.Parse(dark ? tones.Tint : palette.StripStart);
                             button.IsChecked = true;
                             dialog.UpdateLayout();
-                            paletteOk &= app.ActivePalette == palette && button.IsEffectivelyVisible
+                            paletteOk &= layout.SequenceEqual(CaptureThemeLayout(dialog))
+                                && app.ActivePalette == palette && button.IsEffectivelyVisible
                                 && dialog.Background is ISolidColorBrush brush && brush.Color == Color.Parse(tones.Canvas);
                         }
                     }

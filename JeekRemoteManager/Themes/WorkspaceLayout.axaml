@@ -1,7 +1,7 @@
 <Styles xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <!-- Use the window's effective theme so system changes and preview windows work independently. -->
-    <Style Selector=":is(Window).dark">
+    <!-- Keep layout and interaction states shared. Only brushes change with the theme. -->
+    <Style Selector=":is(Window).workspace-shell">
         <!-- One continuous frame. Leave the splitter hit area intact. -->
         <Style Selector="^ Border.command-strip">
             <Setter Property="Padding" Value="16,10" />
@@ -23,9 +23,6 @@
         </Style>
         <Style Selector="^ ListBox#Tree">
             <Setter Property="Margin" Value="10,10,0,8" />
-        </Style>
-        <Style Selector="^ ListBox#Tree ListBoxItem:selected TextBlock.node-name">
-            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
         </Style>
         <Style Selector="^ Border.workspace">
             <Setter Property="Padding" Value="0" />
@@ -74,7 +71,6 @@
             <Setter Property="FontSize" Value="20" />
         </Style>
         <Style Selector="^ Border.protocol-mark">
-            <Setter Property="IsVisible" Value="True" />
             <Setter Property="Width" Value="44" />
             <Setter Property="Height" Value="44" />
             <Setter Property="Margin" Value="0,0,14,0" />
@@ -104,11 +100,7 @@
         <Style Selector="^ StackPanel.editor-sections TextBlock.label">
             <Setter Property="FontSize" Value="13" />
         </Style>
-        <Style Selector="^ Panel.empty-symbol">
-            <Setter Property="IsVisible" Value="False" />
-        </Style>
         <Style Selector="^ ContentControl.empty-illustration">
-            <Setter Property="IsVisible" Value="True" />
             <Setter Property="Template">
                 <ControlTemplate>
                     <!-- Two linked servers, with a terminal floating over their connection. -->
