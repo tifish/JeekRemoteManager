@@ -1,7 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
-using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading;
@@ -55,7 +53,7 @@ public partial class AgentCliPanelView : UserControl
     // Present one completed terminal frame instead of every ConPTY packet in a TUI redraw.
     private readonly TerminalSessionOutputBuffer _sessionOutputBuffer = new();
 
-    private ConPtySession? _liveSession;
+    private IAgentTerminalSession? _liveSession;
     private Action<byte[]>? _liveSessionDataHandler;
     private AgentCliPanelViewModel? _vm;
     private string? _pendingCliKeyboardCopyText;
@@ -298,8 +296,7 @@ public partial class AgentCliPanelView : UserControl
 
         try
         {
-            Directory.CreateDirectory(_vm.WorkingDirectory);
-            using var _ = Process.Start(new ProcessStartInfo(_vm.WorkingDirectory) { UseShellExecute = true });
+            WindowsAgentLauncher.OpenFolder(_vm.WorkingDirectory);
         }
         catch (Exception ex)
         {
@@ -318,7 +315,7 @@ public partial class AgentCliPanelView : UserControl
 
         try
         {
-            var workspace = Path.GetFullPath(_vm.WorkingDirectory);
+            var workspace = WindowsAgentLauncher.WorkspacePath(_vm.WorkingDirectory);
             if (clipboardWriter is not null)
             {
                 await clipboardWriter(workspace);
@@ -548,7 +545,7 @@ public partial class AgentCliPanelView : UserControl
         _lastFedAbsoluteCursorRow = buffer.YBase + buffer.Y;
     }
 
-    private void OnSessionStarted(ConPtySession session) =>
+    private void OnSessionStarted(IAgentTerminalSession session) =>
         Dispatcher.UIThread.Post(() =>
         {
             if (_vm is null || !_vm.IsCurrentSession(session))
@@ -616,7 +613,7 @@ public partial class AgentCliPanelView : UserControl
         AttachLiveSession(session, clearDisplay: false);
     }
 
-    private void AttachLiveSession(ConPtySession session, bool clearDisplay)
+    private void AttachLiveSession(IAgentTerminalSession session, bool clearDisplay)
     {
         UnhookSession();
 
@@ -662,7 +659,7 @@ public partial class AgentCliPanelView : UserControl
             FocusCliTerminal();
     }
 
-    private void OnSessionData(byte[] data, ConPtySession session, int feedGeneration)
+    private void OnSessionData(byte[] data, IAgentTerminalSession session, int feedGeneration)
     {
         if (data.Length == 0)
             return;
@@ -698,7 +695,7 @@ public partial class AgentCliPanelView : UserControl
         DrainSessionOutput(session, _sessionFeedGeneration);
     }
 
-    private void DrainSessionOutput(ConPtySession session, int feedGeneration)
+    private void DrainSessionOutput(IAgentTerminalSession session, int feedGeneration)
     {
         var data = _sessionOutputBuffer.Drain(feedGeneration);
         if (data.Length == 0

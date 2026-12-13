@@ -1,6 +1,13 @@
 # AI Agent 集成
 
-涉及 `Services/AgentRemoteTools.cs`（含 `AgentCliCatalog`）、`AgentCliLocator.cs`、`T3CodeDesktop.cs`、`AgentCliInstaller.cs`、`AgentCliWorkspace.cs`、`AgentProjectLink.cs`、`AgentMcpConfigCatalog.cs`、`ViewModels/AgentCliPanelViewModel.cs`、`Views/AgentCliPanelView.axaml.cs`。
+涉及 `JeekTools.NET/Agents/`、`JeekTools.NET/Agents.Windows/`、`Services/AgentCliCatalog.cs`、`AgentRemoteTools.cs`、`AgentCliWorkspace.cs`、`AgentProjectLink.cs`、`AgentMcpConfigCatalog.cs`、`ViewModels/AgentCliPanelViewModel.cs`、`Views/AgentCliPanelView.axaml.cs`。
+
+## 公共接口与宿主边界
+
+- `JeekTools.Agents`（net10.0）定义工作区、MCP 配置、显式注册的 `AgentCatalog`、`AgentRuntime` 和无 UI 的 `AgentSessionController`。宿主通过 `DiscoverAsync(forceRefresh)`、`GetInstallPlanAsync`、`PlanAsync` 和 `OpenAsync` 分开探测、预览和启动。
+- `JeekTools.Agents.Windows`（net10.0-windows）只依赖 Agents。`WindowsAgents.Create` 注册八家 Provider，可注入 `AgentProbeEnvironment`。每个目录独立缓存 5 秒。每个 surface 分别返回 Installed、ProtocolRegistered、WebLauncher、InstallerAvailable（Codex CLI 可打开桌面安装器）或 Missing。缺失时仍可查询命令或下载页。
+- `WindowsAgentLauncher` 支持嵌入终端、外部终端、桌面和 IDE。T3 Code 使用 Desktop 模式。资源管理器和复制路径分别使用 `OpenFolder` 和 `WorkspacePath`，剪贴板由 UI 写入。
+- JRM 的 `AgentCliCatalog` 映射持久化模式和工具许可，`IAgentRemoteTools` 保留远程业务接口。面板负责本地化、工作区刷新、诊断录制和终端绑定。WSL、本地终端与嵌入式 CLI 共用 `JeekTools.Agents.Windows.Terminal.ConPtySession`。
 
 ## 两种 agent
 
@@ -27,11 +34,11 @@ AI 面板的选项菜单既能在资源管理器中打开工作区，也能复�
 
 ## MCP 配置目录
 
-`AgentMcpConfigCatalog` 是"哪些项目级配置文件要写"和"每个文件怎么拼同一条 stdio 条目"的唯一真相来源。
+`JeekTools.Agents.McpConfigCatalog` 统一定义客户端路径和 stdio 格式。`McpConfigManager` 负责写入与撤销，默认沿用客户端授权策略。JRM 适配层提供连接上下文、实例参数、可移植脚本和工作树保护规则，并显式选择 `AllowServer`。
 
 **有两个写入方，语义完全不同**，这正是把清单集中在这里的原因：
 
-- `AgentCliWorkspace` 拥有它生成的工作区，**整文件重写**。
+- `AgentCliWorkspace` 拥有生成的工作区。连接工作区**整文件重写**，应用级工作区保留原有的标记块合并方式。只有生成工作区允许清理旧客户端和写入 Claude、Grok Desktop 的本地授权文件。
 - `AgentProjectLink` 写进用户自己的项目，**必须合并**——TOML 用标记块，JSON 逐键合并。
 
 一些各家 agent 的具体差异必须记在这里，否则很容易踩：
@@ -42,13 +49,15 @@ AI 面板的选项菜单既能在资源管理器中打开工作区，也能复�
 - **Claude** 把项目级 `.mcp.json` 的服务器视为未受信任，直到用户批准。工作区是 JRM 自己生成的且适配器已钉在当前连接上，所以在项目局部设置里**只批准我们这一个服务器**。不这么做的话，新连接会静默地在没有任何 `jrm-remote` 工具的情况下启动 Claude，即使 `--allowedTools` 里写了这些工具名。
 - **Grok Build 桌面版（Agents Window）**源于 Cursor 合并重塑，项目级和全局 MCP 配置仍分别读 `.cursor/mcp.json` 和 `~/.cursor/mcp.json`（不读 `.grok/config.toml`）。生成的工作区同步写 `.cursor/permissions.json` 的 `mcpAllowlist` 仅放行本连接 MCP 服务器工具，不放大本地终端权限。
 - **Antigravity** 的 `.agents/mcp_config.json` 没有文档化的按服务器自动批准；它的一揽子自动批准会连本地 shell 和文件写入一起覆盖，比其它 agent 在这里被授予的远程工具宽太多。**所以对 Antigravity 不加授权参数**，由用户在 agent 里自己确认。
-- **Pi** 上游刻意没有内置 MCP 客户端。JRM 附带一个小的第一方扩展，读取工作区的 `.mcp.json` 并只暴露那一个服务器的工具。扩展放在 `bin/Data` 下，使它成为运行时的一部分。
+- **Pi** 上游刻意没有内置 MCP 客户端。JRM 附带一个小的第一方扩展，读取工作区的 `.mcp.json` 并只暴露那一个服务器的工具。扩展直接维护在 `bin/Data/AgentSupport/Pi/jrm-mcp.ts`。其他宿主可通过 `piExtension` 指定路径，设置 `JEEK_MCP_SERVER` 精确选择服务器、`JEEK_MCP_TOOL_GUIDANCE` 定制工具提示。显式指定的服务器不存在时不回退，未指定时兼容 JRM 原有命名。
 
 ## 链接到用户自己的项目
 
 `AgentProjectLink` 把一个连接写进任意本地项目文件夹：项目 `AGENTS.md`（和 `CLAUDE.md`）里的一个带标记块，加上目录里每个配置的一条 MCP 服务器条目。
 
 和生成的工作区不同，**这个文件夹属于用户**：条目是合并进去、也能再摘出来的，绝不整体覆盖。取消链接时要**把项目还原成之前的样子**——块和条目删掉，只因我们才存在的文件或文件夹被删除而不是留下空壳。
+
+项目原有的空配置、空目录或单行 Claude 引用容易和生成物混淆。遇到这些情况时，链接在 `AGENTS.md` 中用一条 HTML 注释记录需保留的相对文件名，最后一条链接撤销时一并移除注释。
 
 几条具体约束：
 
@@ -83,7 +92,7 @@ AI 面板的选项菜单既能在资源管理器中打开工作区，也能复�
 
 `AgentCliLocator` 在 PATH 之外还探测各家官方安装器的默认位置，因为**子安装器无法更新本进程继承的 PATH**。
 
-两个易错点：
+兼容约束如下。
 
 - **符号链接/目录联接要解析到真实安装目录**。Codex 独立安装器通过联接暴露 `codex.exe`，而 `codex.exe` 相对自身路径去找 Windows 沙箱助手；经联接启动时那个目录不存在，沙箱命令会报 "program not found"。
 - **但 argv[0] 分派型的 shim 不能解析**（例如 mise 的 `codex.exe` → `mise.exe`）：目标二进制按被调用的文件名选择行为，直接启动解析后的路径会丢掉工具身份。
@@ -105,7 +114,7 @@ T3 Code（Electron，`%LOCALAPPDATA%\Programs\t3code\T3 Code (<渠道>).exe`）�
 - **`t3 app` 只能找正在运行的桌面应用**，应用没开时半秒内报 "Could not reach the T3 Code desktop app"。所以 `T3CodeDesktop` 先试一次，失败就启动桌面 exe（已在运行时第二实例只会把窗口带到前台），再每秒重试到 45 秒。CLI 的报错措辞不是契约，所以**任何失败都走启动+重试**，不按文字判断。从没开过的安装此时还没有 `t3.cmd`，重试时再找。
 - **路径不放命令行**：`t3 app` 不带参数时打开当前目录，所以把工作区设为子进程工作目录。`t3.cmd` 是批处理，连接名里的 `&`、`%` 过不了 cmd 的参数解析。
 - 启动桌面应用时**工作目录不能是工作区**：长期进程的当前目录会让这个文件夹无法改名或删除。
-- 冷启动可能要等十几秒，这期间 Start 在 `_startGate` 里 await。停止、切换和关闭面板都会**取消这次等待**（`SupersedeLaunches`），否则它们要排在门后面等打开超时。
+- 冷启动可能要等十几秒。切换 agent、停止或关闭面板时，`AgentSessionController` 的 `StartAsync`、`StopAsync` 和 `DisposeAsync` 都会在等待进入串行区之前通过 `Advance` **取消待决启动**，避免等到冷启动超时。
 - T3 Code 不会给 Claude 传 `--allowedTools`，所以工作区的 `.claude/settings.local.json` 里同时写了 `permissions.allow: ["mcp__jrm-remote"]`——只放行我们这一个服务器，Claude Desktop 同样受益。
 - T3 Code 启动 Antigravity 时会按 provider 实例单独设置 `GEMINI_HOME` 到 `%T3CODE_HOME%\userdata\providers\antigravity\<sha256(instanceId)>`，不读 `~/.gemini/config/mcp_config.json`；因此在全局 MCP 目录中单独提供 `Antigravity (T3 Code)` 目标，支持多实例目录同步写入与摘除。
 
@@ -133,5 +142,5 @@ AI 面板不提供“自动执行”开关。生成的 MCP 配置和 CLI 启动�
 - 每次启动/停止请求都会**递增一个 generation token**，被取代的启动会释放自己的进程。切 ComboBox 切得再快，最后只剩下最后一个。
 - 切换到一个装不起来的 agent 时，**旧的会被停掉**并报告为"被替换"而不是"用户停止"。留着旧会话会让另一个 agent 的终端顶在这个 agent 的状态文字下面，而且它的运行态会压掉用户真正需要看到的安装提示。
 - 重建运行模式选择器时，**先加入要用的模式再移除旧的**：清空集合会让 ComboBox 的选中项变 null，从而以错误的模式启动。
-- 桌面/编辑器 surface 打开的是用户自己拥有的长期窗口，不是我们管理的会话：它可能已经在跑（此时只是新开一个窗口，我们启动的进程立刻退出），停止面板也**不会**关掉它。
+- 桌面、IDE 和外部终端打开的是用户自己拥有的长期窗口，不是我们管理的会话：它可能已经在跑（此时只是新开一个窗口，我们启动的进程立刻退出），停止面板也**不会**关掉它。
 - CLI 提前退出时，先等 ConPTY 送完最后几行错误，再把纯文本错误显示在终端和状态栏——很多 CLI 在 `DataReceived` 接好之前就死了，所以 `ConPtySession` 的最近输出环形缓冲在这里派上用场。

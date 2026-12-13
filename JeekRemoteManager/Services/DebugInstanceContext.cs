@@ -53,11 +53,11 @@ public static class DebugInstanceContext
 
     /// <summary>Named pipe for the Debug MCP surface (object graph, probes).</summary>
     public static string DebugMcpPipeName { get; } =
-        McpPipeNames.Debug(IsDebugBuild ? InstanceId : null);
+        JrmMcpIdentity.App.PipeName(InstanceId);
 
     /// <summary>Named pipe for the product MCP surface shipped to end users.</summary>
     public static string ProductMcpPipeName { get; } =
-        McpPipeNames.Product(IsDebugBuild ? InstanceId : null);
+        DebugMcpPipeName;
 
     private static string _mcpUrl = "";
     private static string _configRoot = SettingsService.ResolveConfigRoot(JeekTools.StorageLocation.UserDirectory);
@@ -90,10 +90,10 @@ public static class DebugInstanceContext
         ? $"{title} [Debug: {InstanceLabel}]"
         : title;
 
-    /// <summary>Shared with the JeekRemoteManagerMcp adapter through <see cref="McpPipeNames"/> so both
+    /// <summary>Shared with the JeekRemoteManagerMcp adapter through <see cref="JeekTools.Mcp.McpApplicationIdentity"/> so both
     /// sides derive the same instance id from the same executable folder.</summary>
     public static string CreateInstanceId(string executableDirectory) =>
-        McpPipeNames.InstanceId(executableDirectory);
+        JeekTools.Mcp.McpApplicationIdentity.InstanceId(executableDirectory);
 
     public static bool IsCurrentExecutable(string? executablePath)
     {

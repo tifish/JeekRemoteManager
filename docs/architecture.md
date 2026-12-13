@@ -15,13 +15,17 @@ JeekRemoteManager 是一个 Windows 桌面的远程连接管理器：把 SSH / R
 ```
 JeekRemoteManager.exe            Avalonia 桌面应用（唯一的有状态进程）
 ├── Models/                      纯数据：Connection、AppSettings、RemoteScript、BastionLoginProfile
-├── Services/                    无 UI 依赖的机制层：SSH、ConPTY、ZMODEM、加密、存储、MCP 服务端
+├── Services/                    无 UI 依赖的机制层：SSH、终端通道适配、ZMODEM、加密、存储、MCP 服务端
 ├── ViewModels/                  MVVM（CommunityToolkit.Mvvm）
 ├── Views/                       Avalonia 视图；TerminalView 是最重的一个，承载整条终端管线（按关注点拆成 partial 文件，见下）
 └── Controls/                    自定义控件（登录命令编辑器）
 
 JeekRemoteManagerMcp.exe         MCP stdio 适配器（无状态转发器）
 JeekTools.NET/                   submodule：McpHost、McpPipeServer、JeekTools.Update（自更新）、SettingsStorage 等通用件
+├── Mcp.Adapter/                 JeekTools.Mcp，应用标识、实例路由与 stdio 转发
+├── Agents/                      JeekTools.Agents，配置、工作区、Provider 目录、会话控制
+└── Agents.Windows/              JeekTools.Agents.Windows，Windows 探测、安装、启动、通用 ConPTY
+Tests/AgentHost.Tests/           独立宿主、离线探测与会话测试，仅引用四个公共项目
 Tests/SmokeTest/                 控制台断言集，直接引用主工程的类
 ```
 

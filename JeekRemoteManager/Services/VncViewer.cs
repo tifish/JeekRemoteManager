@@ -37,7 +37,7 @@ public static class VncViewer
 
         // Other VNC products also name their viewer vncviewer.exe but take different
         // arguments, so a PATH hit counts only when it is TigerVNC's.
-        var onPath = AgentCliLocator.FindOnPath(ViewerFileName);
+        var onPath = AgentCliLocator.Default.FindOnPath(ViewerFileName);
         return onPath is not null && IsTigerVnc(onPath) ? onPath : null;
     }
 
@@ -117,7 +117,7 @@ public static class VncViewer
     /// <summary>winget.exe (an App Installer execution alias), or null when App Installer is missing.</summary>
     public static string? LocateWinget()
     {
-        var onPath = AgentCliLocator.FindOnPath("winget.exe");
+        var onPath = AgentCliLocator.Default.FindOnPath("winget.exe");
         if (onPath is not null)
             return onPath;
 

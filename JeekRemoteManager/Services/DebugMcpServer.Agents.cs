@@ -1,3 +1,4 @@
+using McpConfigCatalog = JeekTools.Agents.McpConfigCatalog;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -643,7 +644,7 @@ internal static partial class DebugMcpServer
             foreach (var target in AgentMcpConfigCatalog.All)
             {
                 var targetPath = target.ResolvePath(project);
-                if (target.Format != AgentMcpConfigCatalog.ConfigFormat.Json)
+                if (target.Format != McpConfigCatalog.ConfigFormat.Json)
                 {
                     Check($"{target.RelativePath} written", File.Exists(targetPath));
                     continue;
@@ -702,7 +703,7 @@ internal static partial class DebugMcpServer
                 Check(
                     $"removal takes this connection out of {target.RelativePath}",
                     !remaining.Contains(server, StringComparison.Ordinal));
-                if (target is { HasOwnFolder: true, Format: AgentMcpConfigCatalog.ConfigFormat.Json })
+                if (target is { HasOwnFolder: true, Format: McpConfigCatalog.ConfigFormat.Json })
                 {
                     Check(
                         $"removal drops the folder we created for {target.RelativePath}",
@@ -814,7 +815,7 @@ internal static partial class DebugMcpServer
         bool? previousLastWriteGlobal = null;
         IReadOnlyList<string>? previousLastGlobalWritten = null;
         var isolatedGlobalRoot = Path.Combine(project, "isolated-global-home");
-        var globalEnv = AgentMcpConfigCatalog.GlobalConfigEnvironment.Isolated(isolatedGlobalRoot);
+        var globalEnv = McpConfigCatalog.GlobalConfigEnvironment.Isolated(isolatedGlobalRoot);
         Views.McpProjectLinkDialog? dialog = null;
         try
         {
@@ -930,8 +931,8 @@ internal static partial class DebugMcpServer
                 && !launcher.Contains(Environment.UserName, StringComparison.Ordinal));
             Check(
                 "fixed adapter and current instance registration exist",
-                File.Exists(McpAdapterRegistry.AdapterPath)
-                && McpAdapterRegistration.IsCurrentInstanceRegistered());
+                File.Exists(JrmMcpIdentity.App.AdapterPath)
+                && JrmMcpIdentity.Installer.IsCurrentInstanceRegistered(DebugInstanceContext.InstanceId));
             Check(
                 "existing project configuration is preserved",
                 root?["mcpServers"]?["other"] is not null
@@ -1466,7 +1467,7 @@ internal static partial class DebugMcpServer
                 && agentsMd.Contains("connection_list", StringComparison.Ordinal));
             Check(
                 "JSON MCP config launches the product adapter without a connection pin",
-                entry?["command"]?.GetValue<string>() == McpAdapterRegistry.AdapterPath
+                entry?["command"]?.GetValue<string>() == JrmMcpIdentity.App.AdapterPath
                 && entry["url"] is null
                 && !(entry["args"]?.ToJsonString() ?? "")
                     .Contains("--connection", StringComparison.Ordinal));
@@ -1516,15 +1517,15 @@ internal static partial class DebugMcpServer
 
         // Probe() builds a fresh list every time, so reference equality tells us whether
         // a call was answered from the cache.
-        var first = AgentCliCatalog.Discover();
-        var second = AgentCliCatalog.Discover();
+        var first = await AgentCliCatalog.Runtime.DiscoverAsync();
+        var second = await AgentCliCatalog.Runtime.DiscoverAsync();
         Expect(ReferenceEquals(first, second), "a second Discover inside the TTL reuses the probe");
 
-        var forced = AgentCliCatalog.Rediscover();
+        var forced = await AgentCliCatalog.Runtime.DiscoverAsync(true);
         Expect(!ReferenceEquals(second, forced), "Rediscover always re-probes");
 
         await Task.Delay(TimeSpan.FromSeconds(6));
-        var afterTtl = AgentCliCatalog.Discover();
+        var afterTtl = await AgentCliCatalog.Runtime.DiscoverAsync();
         Expect(!ReferenceEquals(forced, afterTtl), "Discover re-probes once the TTL has elapsed");
         Expect(afterTtl.Count == first.Count, "the refreshed result still lists every agent");
 
@@ -1541,7 +1542,7 @@ internal static partial class DebugMcpServer
         // installed but not its desktop app or IDE.
         // Rediscover, not Discover: this check exists to report what is actually on disk
         // right now, so it must not be answered from the process-lifetime cache.
-        var providers = AgentCliCatalog.Rediscover();
+        var providers = AgentCliCatalog.Discover(true);
         var providerLabels = providers.Select(d => d.Label).ToArray();
         var sortedAlphabetically = providerLabels.SequenceEqual(
             providerLabels.OrderBy(label => label, StringComparer.OrdinalIgnoreCase));
@@ -1576,11 +1577,11 @@ internal static partial class DebugMcpServer
                         DescribeAgentInstaller(descriptor.Kind, kind, surface.InstallHint),
                     _ => $"not found — download page: {surface.InstallHint}",
                 };
-                sb.AppendLine($"{label}: {availability}");
+                sb.AppendLine($"{label}: {surface?.Availability} — {availability}");
             }
         }
         if (args["path"]?.GetValue<string>() is { Length: > 0 } path)
-            sb.AppendLine($"resolve: {path} -> {AgentCliLocator.ResolveRealPath(path)}");
+            sb.AppendLine($"resolve: {path} -> {AgentCliLocator.Default.ResolveRealPath(path)}");
         return Task.FromResult(ToolText(sb.ToString().TrimEnd()));
     }
 
@@ -1590,7 +1591,7 @@ internal static partial class DebugMcpServer
     /// line. Codex is why this exists — <c>codex app [PATH]</c> starts the MSIX app with no
     /// arguments and drops the path, so the workspace has to ride on the deep link instead.
     /// </summary>
-    private static Task<JsonObject> AgentDesktopLaunchCheckAsync(JsonObject args)
+    private static async Task<JsonObject> AgentDesktopLaunchCheckAsync(JsonObject args)
     {
         var workspace = args["workspace"]?.GetValue<string>() is { Length: > 0 } requested
             ? requested
@@ -1599,40 +1600,26 @@ internal static partial class DebugMcpServer
         var sb = new StringBuilder();
         sb.AppendLine($"workspace: {workspace}");
 
-        // Rediscover so a desktop app installed since the last probe is reported as installed.
-        foreach (var descriptor in AgentCliCatalog.Rediscover())
+        var runtime = AgentCliCatalog.Runtime;
+        foreach (var info in await runtime.DiscoverAsync(forceRefresh: true))
         {
-            if (!AgentCliCatalog.RunModesFor(descriptor.Kind).Contains(AgentCliRunMode.Desktop))
-                continue;
-
-            var launch = AgentCliCatalog.DesktopLaunch(descriptor.Kind);
-            var surface = descriptor.Surfaces.GetValueOrDefault(AgentSurfaceKind.Desktop);
-            var plan = (launch, surface) switch
+            if (info.Surface.Surface != AgentSurfaceKind.Desktop) continue;
+            var plan = await runtime.PlanAsync(new(info.Provider.Id, JeekTools.Agents.AgentLaunchMode.Desktop, workspace));
+            var target = plan switch
             {
-                // Nothing to plan for an agent whose desktop app is not installed; the panel
-                // shows its install hint instead of launching.
-                (_, null or { IsAvailable: false }) => "not installed",
-                (AgentDesktopLaunch.Protocol, _) =>
-                    AgentCliCatalog.BuildDesktopProtocolUri(descriptor.Kind, workspace)
-                    ?? "FAIL: protocol launch with no URI",
-                (AgentDesktopLaunch.Executable, { ExecutablePath: { Length: > 0 } exe }) =>
-                    $"{exe} {string.Join(
-                        ' ',
-                        AgentCliCatalog.BuildDesktopArguments(descriptor.Kind, workspace))}",
-                (AgentDesktopLaunch.Executable, _) => "FAIL: executable launch with no executable",
-                (AgentDesktopLaunch.Cli, _) =>
-                    $"`t3 app` in {workspace} via {AgentCliLocator.FindT3CodeCli() ?? "(no launcher yet)"}"
-                    + $"; cold start runs {AgentCliLocator.FindT3CodeDesktop() ?? "(no desktop app)"}",
-                _ => "FAIL: offers a desktop run mode with no launch mechanism",
+                null => "not installed",
+                { LauncherUri: { } uri } => uri.AbsoluteUri,
+                { Command: { } cmd } => $"{cmd.FileName} {string.Join(' ', cmd.Arguments)}",
+                { Instructions: "t3 app" } => $"t3 app in {workspace} via {info.ExecutablePath}",
+                _ => "FAIL: no launch mechanism"
             };
-            sb.AppendLine(
-                $"{descriptor.Label}: launch={launch} available={surface?.IsAvailable == true} -> {plan}");
+            sb.AppendLine($"{info.Provider.DisplayName}: launch={info.Availability} available={info.IsAvailable} -> {target}");
         }
 
         foreach (var scheme in new[] { "claude", "codex", "t3code" })
-            sb.AppendLine($"scheme {scheme}: registered={AgentCliLocator.IsUriSchemeRegistered(scheme)}");
+            sb.AppendLine($"scheme {scheme}: registered={AgentCliLocator.Default.IsUriSchemeRegistered(scheme)}");
 
-        return Task.FromResult(ToolText(sb.ToString().TrimEnd()));
+        return ToolText(sb.ToString().TrimEnd());
     }
 
     /// <summary>
@@ -1653,8 +1640,8 @@ internal static partial class DebugMcpServer
         passed &= summaryOk;
         sb.AppendLine($"{(summaryOk ? "PASS" : "FAIL")}: error summary -> {summary ?? "(null)"}");
 
-        sb.AppendLine($"cli: {AgentCliLocator.FindT3CodeCli() ?? "(none)"}");
-        sb.AppendLine($"desktop: {AgentCliLocator.FindT3CodeDesktop() ?? "(none)"}");
+        sb.AppendLine($"cli: {AgentCliLocator.Default.FindT3CodeCli() ?? "(none)"}");
+        sb.AppendLine($"desktop: {AgentCliLocator.Default.FindT3CodeDesktop() ?? "(none)"}");
 
         if (args["open"]?.GetValue<bool>() != true)
         {
@@ -1810,7 +1797,7 @@ internal static partial class DebugMcpServer
                 "AgentSupport",
                 "Pi",
                 "jrm-mcp.ts"))),
-            ("instance registration", McpAdapterRegistration.IsCurrentInstanceRegistered()),
+            ("instance registration", JrmMcpIdentity.Installer.IsCurrentInstanceRegistered(DebugInstanceContext.InstanceId)),
             ("catalog sorted", catalogSorted),
             ("obsolete agent configs absent",
                 !File.Exists(Path.Combine(workspace, ".cursor", "cli.json"))
@@ -1833,14 +1820,14 @@ internal static partial class DebugMcpServer
         {
             var path = target.ResolvePath(workspace);
             var text = File.Exists(path) ? File.ReadAllText(path) : "";
-            var jsonRoot = target.Format == AgentMcpConfigCatalog.ConfigFormat.Json
+            var jsonRoot = target.Format == McpConfigCatalog.ConfigFormat.Json
                 ? TryParseJsonObject(text)
                 : null;
             var entry = jsonRoot?[target.JsonRootKey!]?[AgentCliWorkspace.McpServerName] as JsonObject;
-            var ok = target.Format == AgentMcpConfigCatalog.ConfigFormat.Json
+            var ok = target.Format == McpConfigCatalog.ConfigFormat.Json
                 ? target.JsonStyle switch
                 {
-                    AgentMcpConfigCatalog.JsonEntryStyle.OpenCodeLocal =>
+                    McpConfigCatalog.JsonEntryStyle.OpenCodeLocal =>
                         entry?["type"]?.GetValue<string>() == "local"
                         && entry["command"] is JsonArray command
                         && command.Select(node => node?.GetValue<string>())

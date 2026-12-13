@@ -1145,7 +1145,7 @@ internal static partial class DebugMcpServer
             return "available without a local executable";
 
         // Any absolute path works here; only the scheme of the resulting URI is read.
-        var uri = AgentCliCatalog.BuildDesktopProtocolUri(agentKind, Path.GetTempPath());
+        var uri = WindowsAgents.BuildDesktopProtocolUri(agentKind, Path.GetTempPath());
         if (uri is null)
             return "available without a local executable";
 

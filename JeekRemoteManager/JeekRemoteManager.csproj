@@ -52,6 +52,9 @@
 
   <ItemGroup>
     <AssemblyMetadata Include="BuildTimeUtc" Value="$([System.DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ'))" />
+    <ProjectReference Include="..\JeekTools.NET\Agents\JeekTools.Agents.csproj" />
+    <ProjectReference Include="..\JeekTools.NET\Agents.Windows\JeekTools.Agents.Windows.csproj" />
+    <ProjectReference Include="..\JeekTools.NET\Mcp.Adapter\JeekTools.Mcp.Adapter.csproj" />
     <ProjectReference Include="..\JeekTools.NET\JeekTools.csproj" />
     <ProjectReference Include="..\JeekTools.NET\Update\JeekTools.Update.csproj" />
   </ItemGroup>

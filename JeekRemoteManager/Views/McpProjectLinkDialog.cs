@@ -1,3 +1,4 @@
+using McpConfigCatalog = JeekTools.Agents.McpConfigCatalog;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -30,7 +31,7 @@ public sealed class McpProjectLinkDialog : Window
         Action<bool> RememberScope,
         IReadOnlyList<string> LastWrittenIds,
         Action<IReadOnlyList<string>> RememberWrittenIds,
-        AgentMcpConfigCatalog.GlobalConfigEnvironment Environment,
+        McpConfigCatalog.GlobalConfigEnvironment Environment,
         Func<IReadOnlyList<string>> DetectWritten,
         Action<IReadOnlyList<string>> Write,
         Action RemoveAll);
@@ -344,9 +345,9 @@ public sealed class McpProjectLinkDialog : Window
     /// <summary>Application-wide product MCP write dialog (supports both Global and Project scopes).</summary>
     public static McpProjectLinkDialog CreateApplication(
         MainWindowViewModel vm,
-        AgentMcpConfigCatalog.GlobalConfigEnvironment? globalEnvironment = null)
+        McpConfigCatalog.GlobalConfigEnvironment? globalEnvironment = null)
     {
-        var env = globalEnvironment ?? AgentMcpConfigCatalog.GlobalConfigEnvironment.Current;
+        var env = globalEnvironment ?? McpConfigCatalog.GlobalConfigEnvironment.Current;
         return new(
             Localizer.Get("McpLinkDialogApplicationTitle"),
             vm.LastMcpProjectDirectory,

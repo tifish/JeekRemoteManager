@@ -1,3 +1,4 @@
+using McpConfigCatalog = JeekTools.Agents.McpConfigCatalog;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -392,7 +393,7 @@ public partial class MainWindow : Window
 
     /// <summary>Builds the application-wide MCP write dialog without showing it, for Debug MCP.</summary>
     public McpProjectLinkDialog CreateApplicationMcpLinkDialog(
-        AgentMcpConfigCatalog.GlobalConfigEnvironment? globalEnvironment = null)
+        McpConfigCatalog.GlobalConfigEnvironment? globalEnvironment = null)
     {
         if (DataContext is not MainWindowViewModel vm)
             throw new InvalidOperationException("The main window view model is not available.");

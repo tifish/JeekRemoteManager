@@ -1,6 +1,6 @@
 # 终端通道与输出管线
 
-涉及 `Services/ITerminalChannel.cs`、`ConPtySession.cs`、`TerminalStreamDecoder.cs`、`TerminalEncoding.cs`、`Utf8ChunkAssembler.cs`、`TerminalSessionOutputBuffer.cs`、`TerminalResizeOutputBuffer.cs`、`TerminalBufferResizeRepair.cs`、`TerminalDimColorFilter.cs`、`Views/TerminalView.axaml.cs`、`Views/AgentCliPanelView.axaml.cs`。
+涉及 `Services/ITerminalChannel.cs`、`JeekTools.NET/Agents.Windows/Terminal/`（ConPtySession、RecentOutputBuffer、AnsiTextStripper）、`TerminalStreamDecoder.cs`、`TerminalEncoding.cs`、`Utf8ChunkAssembler.cs`、`TerminalSessionOutputBuffer.cs`、`TerminalResizeOutputBuffer.cs`、`TerminalBufferResizeRepair.cs`、`TerminalDimColorFilter.cs`、`Views/TerminalView.axaml.cs`、`Views/AgentCliPanelView.axaml.cs`。
 
 ## 目的
 
@@ -93,9 +93,9 @@ SSH 通道在终端订阅后按顺序读取 `ShellStream` 已缓冲的数据。�
 
 ## 终端内查找
 
-Ctrl+Shift+F 打开查找栏（普通的 Ctrl+F 属于远端：readline 的前进一字符、vim 翻页）。搜索用控件自带的 `Search`/`SelectNext`/`SelectPrevious`，覆盖整个缓冲区（含回滚），不区分大小写，命中会被选中并滚动到可见区域。Enter / Shift+Enter（或 F3）前后跳，Esc 关闭。
+Ctrl+Shift+F 打开查找栏（普通的 Ctrl+F 属于远端：readline 的前进一字符、vim 翻页）。搜索用控件自带的 `Search`/`SelectNextSearchResult`/`SelectPreviousSearchResult`，覆盖整个缓冲区（含回滚），不区分大小写，命中会被选中并滚动到可见区域。Enter / Shift+Enter（或 F3）前后跳，Esc 关闭。
 
-有一个细节：控件在缓冲区一有变化（新输出）就丢弃命中列表，此后 `SelectNext` 返回 -1。查找栏把这种情况当作"重新搜索"，并从用户原来的位置继续，而不是跳回第一个命中——否则在持续输出的会话里按 Enter 永远停在第一个。回归检查是 Debug MCP 的 `terminal_find_check`。
+有一个细节：控件在缓冲区一有变化（新输出）就丢弃命中列表，此后 `SelectNextSearchResult` 返回 -1。查找栏把这种情况当作"重新搜索"，并从用户原来的位置继续，而不是跳回第一个命中——否则在持续输出的会话里按 Enter 永远停在第一个。回归检查是 Debug MCP 的 `terminal_find_check`。
 
 ## 会话日志
 

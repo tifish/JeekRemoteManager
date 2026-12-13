@@ -77,7 +77,7 @@ public partial class App : Application
             {
                 try
                 {
-                    McpAdapterRegistration.RegisterCurrentInstance();
+                    JrmMcpIdentity.Installer.RegisterCurrentInstance(DebugInstanceContext.IsDebugBuild, DebugInstanceContext.WorkspaceRoot);
                 }
                 catch (Exception ex)
                 {

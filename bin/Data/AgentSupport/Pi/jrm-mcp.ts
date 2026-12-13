@@ -56,7 +56,7 @@ class McpClient {
 
     this.child.on("error", rejectAll);
     this.child.on("exit", (code) =>
-      rejectAll(new Error(`JeekRemoteManager MCP adapter exited (${code ?? "unknown"}).`)),
+      rejectAll(new Error(`MCP adapter exited (${code ?? "unknown"}).`)),
     );
   }
 
@@ -93,7 +93,7 @@ class McpClient {
       if (!this.child.stdin || this.child.stdin.destroyed) {
         this.pending.delete(id);
         cleanup();
-        reject(new Error("JeekRemoteManager MCP adapter stdin is closed."));
+        reject(new Error("MCP adapter stdin is closed."));
         return;
       }
       this.child.stdin.write(`${JSON.stringify(message)}\n`, (error) => {
@@ -126,8 +126,10 @@ class McpClient {
   }
 }
 
-function findJrmServerEntry(mcpServers: any): [string, any] | undefined {
+function findServerEntry(mcpServers: any): [string, any] | undefined {
   if (!mcpServers || typeof mcpServers !== "object") return undefined;
+  const target = process.env.JEEK_MCP_SERVER?.trim();
+  if (target) return Object.hasOwn(mcpServers, target) ? [target, mcpServers[target]] : undefined;
   for (const preferred of ["jrm-remote", "jeek-remote-manager"]) {
     if (mcpServers[preferred]) return [preferred, mcpServers[preferred]];
   }
@@ -146,7 +148,7 @@ async function connectAndRegister(pi: ExtensionAPI, cwd: string): Promise<McpCli
     return;
   }
 
-  const found = findJrmServerEntry(config?.mcpServers);
+  const found = findServerEntry(config?.mcpServers);
   if (!found) return;
   const [serverName, server] = found;
   if (!server || typeof server.command !== "string") return;
@@ -160,7 +162,7 @@ async function connectAndRegister(pi: ExtensionAPI, cwd: string): Promise<McpCli
     await client.call("initialize", {
       protocolVersion: "2025-06-18",
       capabilities: {},
-      clientInfo: { name: "JeekRemoteManager Pi extension", version: "1" },
+      clientInfo: { name: "Pi MCP extension", version: "1" },
     });
     client.notify("notifications/initialized");
     const listed = await client.call("tools/list");
@@ -179,11 +181,14 @@ async function connectAndRegister(pi: ExtensionAPI, cwd: string): Promise<McpCli
       const piName = `${toolPrefix}__${mcpName.replace(/[^a-zA-Z0-9_-]/g, "_")}`;
       pi.registerTool({
         name: piName,
-        label: `JeekRemoteManager: ${mcpName}`,
+        label: `${serverName}: ${mcpName}`,
         description: tool.description,
-        promptSnippet: `Run ${mcpName} through JeekRemoteManager`,
+        promptSnippet: `Run ${mcpName} through ${serverName}`,
         promptGuidelines: [
-          `Use ${piName} for work on the remote server; Pi's local tools operate on this Windows machine.`,
+          process.env.JEEK_MCP_TOOL_GUIDANCE ??
+            (serverName.startsWith("jrm-remote")
+              ? `Use ${piName} for work on the remote server; Pi's local tools operate on this Windows machine.`
+              : `Use ${piName} to call ${serverName}.`),
         ],
         parameters: tool.inputSchema,
         async execute(_toolCallId, parameters, signal, _onUpdate) {
@@ -243,7 +248,7 @@ export default function (pi: ExtensionAPI) {
     } catch (error) {
       if (ctx.hasUI) {
         ctx.ui.notify(
-          `JeekRemoteManager MCP: ${error instanceof Error ? error.message : String(error)}`,
+          `Pi MCP: ${error instanceof Error ? error.message : String(error)}`,
           "error",
         );
       }

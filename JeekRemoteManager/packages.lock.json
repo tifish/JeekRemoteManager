@@ -361,6 +361,18 @@
           "ZLogger": "[2.6.2, )"
         }
       },
+      "jeektools.agents": {
+        "type": "Project"
+      },
+      "jeektools.agents.windows": {
+        "type": "Project",
+        "dependencies": {
+          "JeekTools.Agents": "[1.0.0, )"
+        }
+      },
+      "jeektools.mcp.adapter": {
+        "type": "Project"
+      },
       "jeektools.sync": {
         "type": "Project"
       },

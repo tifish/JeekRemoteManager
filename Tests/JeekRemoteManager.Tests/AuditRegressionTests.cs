@@ -1,3 +1,5 @@
+using JeekTools.Agents.Windows.Terminal;
+using McpConfigCatalog = JeekTools.Agents.McpConfigCatalog;
 using System.IO.Pipes;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -613,7 +615,7 @@ public sealed class AuditRegressionTests
         {
             var customCodexHome = Path.Combine(root, "custom-codex");
             var customPiDir = Path.Combine(root, "custom-pi");
-            var env = AgentMcpConfigCatalog.GlobalConfigEnvironment.Isolated(
+            var env = McpConfigCatalog.GlobalConfigEnvironment.Isolated(
                 root,
                 new Dictionary<string, string?>
                 {
@@ -726,7 +728,7 @@ public sealed class AuditRegressionTests
         Directory.CreateDirectory(projectDir);
         try
         {
-            var env = AgentMcpConfigCatalog.GlobalConfigEnvironment.Isolated(globalRoot);
+            var env = McpConfigCatalog.GlobalConfigEnvironment.Isolated(globalRoot);
             var antigravityPath = Path.Combine(globalRoot, ".gemini", "config", "mcp_config.json");
             var grokDesktopPath = Path.Combine(globalRoot, ".cursor", "mcp.json");
             var projectMcpPath = Path.Combine(projectDir, ".mcp.json");
@@ -788,7 +790,7 @@ public sealed class AuditRegressionTests
             var t3Target = AgentMcpConfigCatalog.GlobalAll.Single(t => t.Id == "antigravity-t3");
 
             // When no T3 provider directories exist yet, fall back to the default instance hash.
-            var emptyEnv = AgentMcpConfigCatalog.GlobalConfigEnvironment.Isolated(root);
+            var emptyEnv = McpConfigCatalog.GlobalConfigEnvironment.Isolated(root);
             var fallbackPath = Path.Combine(
                 root,
                 ".t3",
@@ -831,7 +833,7 @@ public sealed class AuditRegressionTests
                 }
                 """);
 
-            var customEnv = AgentMcpConfigCatalog.GlobalConfigEnvironment.Isolated(
+            var customEnv = McpConfigCatalog.GlobalConfigEnvironment.Isolated(
                 root,
                 new Dictionary<string, string?> { ["T3CODE_HOME"] = customT3Home });
 

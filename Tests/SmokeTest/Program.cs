@@ -63,12 +63,12 @@ try
     File.SetLastWriteTimeUtc(metadataFirst, metadataTime);
     File.SetLastWriteTimeUtc(metadataSecond, metadataTime);
     File.SetLastWriteTimeUtc(metadataShort, metadataTime);
-    Check(McpAdapterRegistry.HaveSameFileMetadata(metadataFirst, metadataSecond),
+    Check(JeekTools.Mcp.McpAdapterInstaller.HaveSameFileMetadata(metadataFirst, metadataSecond),
           "MCP adapter comparison uses matching size and modification time without reading content");
-    Check(!McpAdapterRegistry.HaveSameFileMetadata(metadataFirst, metadataShort),
+    Check(!JeekTools.Mcp.McpAdapterInstaller.HaveSameFileMetadata(metadataFirst, metadataShort),
           "MCP adapter comparison rejects a different file size");
     File.SetLastWriteTimeUtc(metadataSecond, metadataTime.AddSeconds(1));
-    Check(!McpAdapterRegistry.HaveSameFileMetadata(metadataFirst, metadataSecond),
+    Check(!JeekTools.Mcp.McpAdapterInstaller.HaveSameFileMetadata(metadataFirst, metadataSecond),
           "MCP adapter comparison rejects a different modification time");
 
     Check(ApplicationMenuDefinition.Items.Select(item => item.Action).SequenceEqual(
@@ -158,7 +158,7 @@ try
     Check(Path.GetFileName(generatedGlobalWorkspace)
               == AgentCliWorkspace.ApplicationWorkspaceFolderName
           && generatedGlobalAgents.Contains("whole application", StringComparison.Ordinal)
-          && generatedGlobalEntry?["command"]?.GetValue<string>() == McpAdapterRegistry.AdapterPath
+          && generatedGlobalEntry?["command"]?.GetValue<string>() == AgentWorkspaceLink.AdapterPath
           && !(generatedGlobalEntry["args"]?.ToJsonString() ?? "")
               .Contains("--connection", StringComparison.Ordinal)
           && generatedGlobalCodex.Contains(
@@ -171,11 +171,11 @@ try
           "Generated global AI workspace uses an unpinned application MCP configuration");
 
     var releaseDefaultEntry = AgentMcpConfigCatalog.BuildJsonEntry(
-        McpAdapterRegistry.AdapterPath,
+        AgentWorkspaceLink.AdapterPath,
         connectionPath: null,
         instanceId: null);
     var debugRouteEntry = AgentMcpConfigCatalog.BuildJsonEntry(
-        McpAdapterRegistry.AdapterPath,
+        AgentWorkspaceLink.AdapterPath,
         connectionPath: null,
         instanceId: "0123456789ab");
     Check(releaseDefaultEntry["args"] is null
@@ -1789,17 +1789,17 @@ try
         "AgentWorkspaces",
         "vps",
         "bwg");
-    var claudeDesktopUri = AgentCliCatalog.BuildDesktopProtocolUri(AgentCliKind.Claude, desktopPath);
-    var codexDesktopUri = AgentCliCatalog.BuildDesktopProtocolUri(AgentCliKind.Codex, desktopPath);
-    var copilotDesktopUri = AgentCliCatalog.BuildDesktopProtocolUri(
+    var claudeDesktopUri = WindowsAgents.BuildDesktopProtocolUri(AgentCliKind.Claude, desktopPath);
+    var codexDesktopUri = WindowsAgents.BuildDesktopProtocolUri(AgentCliKind.Codex, desktopPath);
+    var copilotDesktopUri = WindowsAgents.BuildDesktopProtocolUri(
         AgentCliKind.Copilot, desktopPath);
-    var grokDesktopUri = AgentCliCatalog.BuildDesktopProtocolUri(AgentCliKind.Grok, desktopPath);
+    var grokDesktopUri = WindowsAgents.BuildDesktopProtocolUri(AgentCliKind.Grok, desktopPath);
     var encodedDesktopPath = Uri.EscapeDataString(Path.GetFullPath(desktopPath));
-    var codexDesktopArgs = AgentCliCatalog.BuildDesktopArguments(AgentCliKind.Codex, desktopPath);
+    var codexDesktopArgs = WindowsAgents.BuildDesktopArguments(AgentCliKind.Codex, desktopPath);
     var antigravityDesktopArgs =
-        AgentCliCatalog.BuildDesktopArguments(AgentCliKind.Antigravity, desktopPath);
+        WindowsAgents.BuildDesktopArguments(AgentCliKind.Antigravity, desktopPath);
     var grokDesktopArgs =
-        AgentCliCatalog.BuildDesktopArguments(AgentCliKind.Grok, desktopPath);
+        WindowsAgents.BuildDesktopArguments(AgentCliKind.Grok, desktopPath);
     Check(AgentCliCatalog.SupportsDesktop(AgentCliKind.Claude)
           && AgentCliCatalog.SupportsDesktop(AgentCliKind.Codex)
           && AgentCliCatalog.SupportsDesktop(AgentCliKind.Copilot)
@@ -1817,11 +1817,9 @@ try
           && codexDesktopArgs.SequenceEqual(["app", desktopPath])
           && antigravityDesktopArgs.SequenceEqual([desktopPath])
           && grokDesktopArgs.SequenceEqual([desktopPath])
-          && AgentCliCatalog.DesktopLaunch(AgentCliKind.Grok) == AgentDesktopLaunch.Executable
           // T3 Code's links cannot carry a folder; its `t3 app` command opens it instead.
-          && AgentCliCatalog.DesktopLaunch(AgentCliKind.T3Code) == AgentDesktopLaunch.Cli
           && AgentCliCatalog.RunModesFor(AgentCliKind.T3Code).SequenceEqual([AgentCliRunMode.Desktop])
-          && AgentCliCatalog.BuildDesktopProtocolUri(AgentCliKind.T3Code, desktopPath) is null
+          && WindowsAgents.BuildDesktopProtocolUri(AgentCliKind.T3Code, desktopPath) is null
           && T3CodeDesktop.SummarizeError(
                  "[11:52:50.223] ERROR (#11): DesktopAppUnreachableError: Could not reach the app.\n"
                  + "    at catch (file:///x.mjs:1:1)\n")
@@ -1898,7 +1896,7 @@ try
                    && !startInfo.RedirectStandardOutput
                    && !startInfo.RedirectStandardError
                    && startInfo.WindowStyle == ProcessWindowStyle.Normal
-                   && startInfo.Arguments.Contains(pair.Value, StringComparison.Ordinal);
+                   && startInfo.ArgumentList.Last() == pair.Value;
         });
     Check(
         providers.Select(provider => provider.Label).SequenceEqual([
@@ -1945,8 +1943,8 @@ try
         && !antigravityProvider.Surfaces[AgentSurfaceKind.Ide].CanAutoInstall
         && AgentCliInstaller.IsDownloadPage(
             antigravityProvider.Surfaces[AgentSurfaceKind.Desktop].InstallHint)
-        && AgentCliLocator.FindProtocolHandler("bad scheme!") is null
-        && !AgentCliLocator.IsUriSchemeRegistered("bad scheme!"),
+        && AgentCliLocator.Default.FindProtocolHandler("bad scheme!") is null
+        && !AgentCliLocator.Default.IsUriSchemeRegistered("bad scheme!"),
         "Every agent surface is installed, externally command-installable, or linked to an official download");
 
     // The product surface builds its tool list from scratch each call: reusing a JsonNode

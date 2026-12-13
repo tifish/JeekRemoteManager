@@ -1,10 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
-using System.Diagnostics;
+using JeekTools.Agents;
 using System.IO;
 using System.Linq;
-using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -31,18 +30,8 @@ public sealed partial class AgentCliPanelViewModel : ViewModelBase, IAsyncDispos
     private readonly Func<AgentCliKind, AgentCliRunMode>? _resolvePreferredRunMode;
     private readonly Func<bool>? _getAutoOpenPanel;
     private readonly Action<bool>? _setAutoOpenPanel;
-    private readonly SemaphoreSlim _startGate = new(1, 1);
-    private ConPtySession? _session;
-    private Process? _externalProcess;
-    private bool _detachedAppActive;
+    private readonly AgentSessionController _controller = new(AgentCliCatalog.Runtime);
     private bool _disposed;
-    /// <summary>Bumped on every start/stop request so superseded launches dispose their process.</summary>
-    private int _startGeneration;
-    /// <summary>
-    /// Cancels a desktop open that is still waiting on the app (T3 Code's cold start), so a
-    /// stop or switch does not sit behind the start gate until that open gives up.
-    /// </summary>
-    private CancellationTokenSource? _pendingOpenCts;
     private readonly object _captureGate = new();
     private FileStream? _captureStream;
 
@@ -96,6 +85,7 @@ public sealed partial class AgentCliPanelViewModel : ViewModelBase, IAsyncDispos
         Action<bool>? setAutoOpenPanel = null,
         bool compactWhenExternal = false)
     {
+        _controller.Stopped += OnStopped;
         _compactWhenExternal = compactWhenExternal;
         _workingDirectory = workingDirectory;
         _onHideSshTerminalChanged = onHideSshTerminalChanged;
@@ -222,7 +212,7 @@ public sealed partial class AgentCliPanelViewModel : ViewModelBase, IAsyncDispos
     /// CLI, desktop app, and IDE — resolve to a different one per mode, so availability, the
     /// install hint, and the launch all have to be read from here rather than the provider.
     /// </summary>
-    private AgentSurface? SelectedSurface => SelectedProvider.SurfaceFor(RunMode);
+    private AgentProviderInfo? SelectedSurface => SelectedProvider.SurfaceFor(RunMode);
 
     /// <summary>Start is only for available, idle surfaces.</summary>
     public bool ShowStartButton =>
@@ -275,7 +265,7 @@ public sealed partial class AgentCliPanelViewModel : ViewModelBase, IAsyncDispos
     };
 
     /// <summary>Raised when the embedded ConPTY session should be wired to a terminal control.</summary>
-    public event Action<ConPtySession>? SessionStarted;
+    public event Action<IAgentTerminalSession>? SessionStarted;
 
     /// <summary>
     /// Raised when the embedded session ends. <paramref name="replaced"/> is true when a new
@@ -313,53 +303,10 @@ public sealed partial class AgentCliPanelViewModel : ViewModelBase, IAsyncDispos
         ApplySelection();
     }
 
-    /// <summary>
-    /// Brings the running agent in line with the current provider and mode: launch the new one,
-    /// or — when it cannot launch because it is not installed — stop the old one. Leaving the
-    /// previous session alive would keep another agent's terminal on screen under this agent's
-    /// status text, and its running state would suppress the install prompt the user needs.
-    ///
-    /// Fire-and-forget is OK: both paths are serialized on the start gate and generation-gated,
-    /// so rapid ComboBox changes only leave the last one standing.
-    /// </summary>
     private void ApplySelection()
     {
-        if (_disposed || IsInstalling || DebugSuppressLaunch)
-            return;
-
-        if (CanStartSelectedProvider())
+        if (!_disposed && !IsInstalling && !DebugSuppressLaunch)
             _ = StartAsync();
-        else if (IsRunning || Volatile.Read(ref _pendingOpenCts) is not null)
-            _ = StopForSelectionChangeAsync();
-        else
-            SupersedeLaunches();
-    }
-
-    /// <summary>
-    /// Stops the previous agent because the newly selected one cannot start. Reported as
-    /// replaced rather than user-stopped, so the view clears its surface instead of showing a
-    /// "session ended" banner for an agent the user did not stop.
-    /// </summary>
-    private async Task StopForSelectionChangeAsync()
-    {
-        if (_disposed)
-            return;
-
-        SupersedeLaunches();
-        await _startGate.WaitAsync().ConfigureAwait(true);
-        try
-        {
-            if (_disposed)
-                return;
-
-            await StopInternalAsync(userStopped: false, replaced: true).ConfigureAwait(true);
-            RefreshStatusFromProvider();
-            NotifyLayoutFlags();
-        }
-        finally
-        {
-            _startGate.Release();
-        }
     }
 
     partial void OnIsRunningChanged(bool value)
@@ -494,7 +441,7 @@ public sealed partial class AgentCliPanelViewModel : ViewModelBase, IAsyncDispos
         if (_disposed || IsInstalling || DebugSuppressLaunch)
             return Task.CompletedTask;
         // Already have a live session for the current selection — do not bounce it.
-        if (IsRunning && (_session is not null || _externalProcess is not null || _detachedAppActive))
+        if (_controller.IsRunning)
             return Task.CompletedTask;
         if (!CanStartSelectedProvider())
         {
@@ -506,14 +453,14 @@ public sealed partial class AgentCliPanelViewModel : ViewModelBase, IAsyncDispos
     }
 
     /// <summary>True when <paramref name="session"/> is still the active embedded session.</summary>
-    public bool IsCurrentSession(ConPtySession session) =>
-        session is not null && ReferenceEquals(_session, session);
+    public bool IsCurrentSession(IAgentTerminalSession session) =>
+        session is not null && ReferenceEquals(_controller.Session, session);
 
     /// <summary>
     /// Active embedded ConPTY, if any. Used by the view to re-attach after TabControl
     /// unloads/reloads the AI panel without stopping the CLI process.
     /// </summary>
-    public ConPtySession? EmbeddedSession => _session;
+    public IAgentTerminalSession? EmbeddedSession => _controller.Session;
 
     private bool CanInstall() =>
         !IsInstalling
@@ -610,7 +557,7 @@ public sealed partial class AgentCliPanelViewModel : ViewModelBase, IAsyncDispos
     /// <summary>Re-probes PATH/install folders and refreshes the provider picker.</summary>
     private void RediscoverProviders(AgentCliKind preferKind)
     {
-        var discovered = AgentCliCatalog.Rediscover();
+        var discovered = AgentCliCatalog.Discover(true);
         var oldCount = Providers.Count;
         foreach (var d in discovered)
             Providers.Add(d);
@@ -632,220 +579,48 @@ public sealed partial class AgentCliPanelViewModel : ViewModelBase, IAsyncDispos
         if (_disposed)
             return;
 
-        // Capture selection at request time; a later ComboBox change bumps generation.
-        var generation = SupersedeLaunches();
         var provider = SelectedProvider;
-        var runMode = RunMode;
-
-        await _startGate.WaitAsync().ConfigureAwait(true);
+        var mode = RunMode;
+        AgentLaunchRequest? request = null;
         try
         {
-            if (_disposed || generation != Volatile.Read(ref _startGeneration))
-                return;
-
-            // Replaced=true: clear surface without the permanent "session ended" banner.
-            await StopInternalAsync(userStopped: false, replaced: true).ConfigureAwait(true);
-
-            if (_disposed || generation != Volatile.Read(ref _startGeneration))
-                return;
-
-            // Prefer the latest selection if the user switched while we waited on the gate.
-            provider = SelectedProvider;
-            runMode = RunMode;
-
-            var desktopLaunch = AgentCliCatalog.DesktopLaunch(provider.Kind);
-            if (runMode == AgentCliRunMode.Desktop && desktopLaunch == AgentDesktopLaunch.None)
+            var (cols, rows) = GetViewportSize?.Invoke() ?? (100, 30);
+            var link = ShowConnectionOptions ? ResolveLinkContext?.Invoke() : null;
+            request = new AgentLaunchRequest(WindowsAgents.Id(provider.Kind), AgentCliCatalog.Mode(mode),
+                WorkingDirectory, AgentCliCatalog.Server(ShowConnectionOptions, link), Columns: cols, Rows: rows);
+            if (CanStartSelectedProvider())
             {
-                StatusText = L("AiCliDesktopUnsupported", provider.Label);
-                NotifyLayoutFlags();
-                return;
-            }
-
-            // Every offered surface has an explicit availability result. Protocol handlers are
-            // discovered from the registry; Copilot's hosted launcher is always available.
-            var surface = provider.SurfaceFor(runMode);
-            if (surface?.IsAvailable != true)
-            {
-                RefreshStatusFromProvider();
-                NotifyLayoutFlags();
-                return;
-            }
-
-            try
-            {
-                // Refresh AGENTS.md / CLAUDE.md + project MCP configs before the CLI (or a
-                // desktop app opening this folder) loads them.
                 try { PrepareWorkspace?.Invoke(); }
-                catch { /* best-effort; still launch the agent */ }
-
-                Directory.CreateDirectory(_workingDirectory);
-
-                if (runMode == AgentCliRunMode.Desktop)
-                {
-                    string? failure = null;
-                    var opened = desktopLaunch == AgentDesktopLaunch.Cli
-                        ? (failure = await OpenInDesktopAppViaCliAsync(provider, generation)
-                            .ConfigureAwait(true)) is null
-                        : TryStartDesktopApp(provider, surface);
-                    if (!opened)
-                    {
-                        if (generation != Volatile.Read(ref _startGeneration))
-                            return;
-                        StatusText = L(
-                            "AiCliStartFailed",
-                            string.IsNullOrWhiteSpace(failure)
-                                ? L("AiCliDesktopLaunchFailed", provider.Label)
-                                : L("AiCliDesktopLaunchFailedDetail", provider.Label, failure));
-                        IsRunning = false;
-                        NotifyLayoutFlags();
-                        return;
-                    }
-
-                    if (_disposed || generation != Volatile.Read(ref _startGeneration))
-                    {
-                        await StopInternalAsync(userStopped: false, replaced: true).ConfigureAwait(true);
-                        return;
-                    }
-
-                    IsRunning = true;
-                    StatusText = L("AiCliRunningDesktop", provider.Label);
-                    NotifyLayoutFlags();
-                    return;
-                }
-
-                var exePath = surface!.ExecutablePath!;
-
-                if (runMode == AgentCliRunMode.Ide)
-                {
-                    if (!TryStartOnWorkspaceFolder(exePath))
-                    {
-                        if (generation != Volatile.Read(ref _startGeneration))
-                            return;
-                        StatusText = L("AiCliStartFailed", L("AiCliIdeLaunchFailed", provider.Label));
-                        IsRunning = false;
-                        NotifyLayoutFlags();
-                        return;
-                    }
-
-                    if (_disposed || generation != Volatile.Read(ref _startGeneration))
-                    {
-                        await StopInternalAsync(userStopped: false, replaced: true).ConfigureAwait(true);
-                        return;
-                    }
-
-                    IsRunning = true;
-                    StatusText = L("AiCliRunningIde", provider.Label);
-                    NotifyLayoutFlags();
-                    return;
-                }
-
-                // Runtime flags only (auto-approve tools / scrollback). Server context is in AGENTS.md.
-                var mcpServerName = ShowConnectionOptions
-                    ? AgentCliWorkspace.McpServerName
-                    : AgentProjectLink.ApplicationMcpServerName;
-                var args = AgentCliCatalog.BuildInteractiveArguments(provider.Kind, mcpServerName);
-
-                if (runMode == AgentCliRunMode.WindowsTerminal)
-                {
-                    if (!TryStartWindowsTerminal(exePath, args))
-                    {
-                        if (generation != Volatile.Read(ref _startGeneration))
-                            return;
-                        StatusText = L("AiCliStartFailed", L("AiCliWindowsTerminalMissing"));
-                        IsRunning = false;
-                        NotifyLayoutFlags();
-                        return;
-                    }
-
-                    if (_disposed || generation != Volatile.Read(ref _startGeneration))
-                    {
-                        // Superseded while wt was starting — tear down the external process.
-                        await StopInternalAsync(userStopped: false, replaced: true).ConfigureAwait(true);
-                        return;
-                    }
-
-                    IsRunning = true;
-                    StatusText = L("AiCliRunningExternal", provider.Label);
-                    NotifyLayoutFlags();
-                    return;
-                }
-
-                var (cols, rows) = GetViewportSize?.Invoke() ?? (100, 30);
-                cols = Math.Max(20, cols);
-                rows = Math.Max(5, rows);
-                var session = await Task.Run(() =>
-                    ConPtySession.Start(
-                        exePath,
-                        args,
-                        cols,
-                        rows,
-                        _workingDirectory)).ConfigureAwait(true);
-
-                if (_disposed || generation != Volatile.Read(ref _startGeneration))
-                {
-                    try { session.Dispose(); } catch { /* ignore */ }
-                    return;
-                }
-
-                _session = session;
+                catch { /* Workspace refresh remains best-effort. */ }
+            }
+            var result = await _controller.StartAsync(request);
+            if (_disposed || result.Status == AgentLaunchStatus.Cancelled || !ReferenceEquals(_controller.Selection, request))
+                return;
+            IsRunning = _controller.IsRunning;
+            RefreshStatusFromProvider();
+            if (result.Status == AgentLaunchStatus.Failed)
+                StatusText = L("AiCliStartFailed", result.Message ?? L("AiCliDesktopLaunchFailed", provider.Label));
+            else if (result.Status == AgentLaunchStatus.InstallerOpened)
+                StatusText = L("AiCliDownloadOpened", provider.Label);
+            if (result.Session is { } session && IsCurrentSession(session))
+            {
                 StartRawCaptureIfEnabled(session);
-                session.Exited += exitCode =>
-                {
-                    // CLI closed itself (/exit, crash, …) — not StopInternal dispose.
-                    // Brief delay so ConPTY can flush the last error lines (config load
-                    // failures often print then exit within milliseconds).
-                    _ = FinalizeEmbeddedSessionExitAsync(session, exitCode, generation);
-                };
-
-                IsRunning = true;
-                StatusText = L("AiCliRunning", provider.Label);
-                NotifyLayoutFlags();
                 SessionStarted?.Invoke(session);
             }
-            catch (Exception ex)
-            {
-                if (generation != Volatile.Read(ref _startGeneration))
-                    return;
-                StatusText = L("AiCliStartFailed", FormatExceptionMessage(ex));
-                IsRunning = false;
-                NotifyLayoutFlags();
-            }
+            NotifyLayoutFlags();
         }
-        finally
+        catch (Exception ex)
         {
-            _startGate.Release();
+            if (!_disposed && (request == null || ReferenceEquals(_controller.Selection, request)))
+                StatusText = L("AiCliStartFailed", FormatExceptionMessage(ex));
         }
-    }
-
-    /// <summary>Invalidates every in-flight launch and returns the new generation.</summary>
-    private int SupersedeLaunches()
-    {
-        var generation = Interlocked.Increment(ref _startGeneration);
-        Interlocked.Exchange(ref _pendingOpenCts, null)?.Cancel();
-        return generation;
     }
 
     [RelayCommand]
     private Task RestartAsync() => StartAsync();
 
     [RelayCommand]
-    private async Task StopAsync()
-    {
-        // Invalidate any in-flight StartAsync so it does not revive the session after stop.
-        SupersedeLaunches();
-        await _startGate.WaitAsync().ConfigureAwait(true);
-        try
-        {
-            await StopInternalAsync(userStopped: true, replaced: false).ConfigureAwait(true);
-            if (SelectedSurface?.IsAvailable != true)
-                RefreshStatusFromProvider();
-            NotifyLayoutFlags();
-        }
-        finally
-        {
-            _startGate.Release();
-        }
-    }
+    private Task StopAsync() => _controller.StopAsync();
 
     /// <summary>
     /// One-shot write of this connection's reference block and MCP entry into
@@ -897,75 +672,35 @@ public sealed partial class AgentCliPanelViewModel : ViewModelBase, IAsyncDispos
         }
     }
 
-    /// <summary>
-    /// Waits briefly for ConPTY to deliver final error lines, then finishes exit handling
-    /// on the UI thread.
-    /// </summary>
-    private async Task FinalizeEmbeddedSessionExitAsync(
-        ConPtySession session,
-        int exitCode,
-        int generation)
+    private void OnStopped(AgentStopReason reason, int? code, string? detail)
     {
-        try
+        lock (_captureGate)
         {
-            if (exitCode != 0)
-                await Task.Delay(350).ConfigureAwait(false);
-        }
-        catch
-        {
-            // ignore
+            try { _captureStream?.Dispose(); }
+            catch (IOException) { /* Optional diagnostics must not interrupt a switch. */ }
+            _captureStream = null;
         }
 
-        try
+        var selection = _controller.Selection;
+        void Update()
         {
-            await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
-            {
-                if (_disposed)
-                    return;
-                // A newer StartAsync superseded this launch — only dispose if still current.
-                if (generation != Volatile.Read(ref _startGeneration)
-                    && !ReferenceEquals(_session, session))
-                {
-                    try { session.Dispose(); } catch { /* ignore */ }
-                    return;
-                }
-
-                HandleCliProcessExited(session, exitCode);
-            });
+            if (_controller.IsRunning || !ReferenceEquals(selection, _controller.Selection)) return;
+            IsRunning = false;
+            if (reason == AgentStopReason.Exited)
+                StatusText = FormatProcessExitStatus(SelectedProvider.Label, code!.Value, detail);
+            else if (reason == AgentStopReason.UserStopped && CanStartSelectedProvider())
+                StatusText = L("AiCliStopped", SelectedProvider.Label);
+            else if (reason == AgentStopReason.Replaced && SelectedProvider.Kind == AgentCliKind.T3Code
+                     && CanStartSelectedProvider())
+                StatusText = L("AiCliOpeningDesktop", SelectedProvider.Label);
+            else if (reason != AgentStopReason.Disposed)
+                RefreshStatusFromProvider();
+            NotifyLayoutFlags();
+            SessionStopped?.Invoke(reason == AgentStopReason.Replaced, detail);
         }
-        catch
-        {
-            // UI dispatcher may already be shutting down.
-        }
-    }
 
-    /// <summary>
-    /// CLI process ended on its own. Clears session state, refreshes toolbar/status,
-    /// and tells the view to update the terminal surface.
-    /// </summary>
-    private void HandleCliProcessExited(ConPtySession session, int exitCode)
-    {
-        if (_disposed)
-            return;
-
-        // Ignore stale exit from a session we already replaced or stopped.
-        if (!ReferenceEquals(_session, session))
-            return;
-
-        // Capture before dispose — early-exit CLIs often die before the UI attaches DataReceived.
-        var exitDetail = SummarizeCliOutput(session.GetRecentOutputPlainText());
-
-        _session = null;
-        try { session.Dispose(); } catch { /* ignore */ }
-
-        if (!IsRunning && _externalProcess is null && !_detachedAppActive)
-            return;
-
-        IsRunning = false;
-        StatusText = FormatProcessExitStatus(SelectedProvider.Label, exitCode, exitDetail);
-        NotifyLayoutFlags();
-        InstallCommand.NotifyCanExecuteChanged();
-        SessionStopped?.Invoke(false, exitDetail);
+        if (Avalonia.Threading.Dispatcher.UIThread.CheckAccess()) Update();
+        else Avalonia.Threading.Dispatcher.UIThread.Post(Update);
     }
 
     private static string FormatProcessExitStatus(string label, int exitCode, string? exitDetail)
@@ -974,35 +709,6 @@ public sealed partial class AgentCliPanelViewModel : ViewModelBase, IAsyncDispos
             return L("AiCliExitedWithDetail", label, exitCode, exitDetail);
 
         return L("AiCliExited", label, exitCode);
-    }
-
-    /// <summary>Collapse multi-line CLI output into a short status-bar detail.</summary>
-    private static string? SummarizeCliOutput(string? plain)
-    {
-        if (string.IsNullOrWhiteSpace(plain))
-            return null;
-
-        var lines = plain
-            .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Where(static l => l.Length > 0 && !IsNoiseCliLine(l))
-            .ToList();
-        if (lines.Count == 0)
-            return null;
-
-        // Prefer the last non-noise lines (Codex/Claude print the real error last).
-        var take = Math.Min(4, lines.Count);
-        var summary = string.Join(" · ", lines.Skip(lines.Count - take));
-        if (summary.Length > 360)
-            summary = summary[..357] + "…";
-        return summary;
-    }
-
-    private static bool IsNoiseCliLine(string line)
-    {
-        // ConPTY / shells often emit blank-ish or cursor-only lines; skip pure noise.
-        if (line.All(static c => char.IsWhiteSpace(c) || c is '?' or '.'))
-            return true;
-        return false;
     }
 
     private static string FormatExceptionMessage(Exception ex)
@@ -1020,218 +726,10 @@ public sealed partial class AgentCliPanelViewModel : ViewModelBase, IAsyncDispos
         return message;
     }
 
-    private Task StopInternalAsync(bool userStopped, bool replaced)
-    {
-        // Tell the view to unhook before we kill the process (avoids late feed races).
-        // replaced=true during provider switch / restart so the UI does not flash "session ended".
-        SessionStopped?.Invoke(replaced, null);
-
-        var session = _session;
-        _session = null;
-        if (session is not null)
-        {
-            try { session.Dispose(); } catch { /* ignore */ }
-        }
-
-        lock (_captureGate)
-        {
-            var capture = _captureStream;
-            _captureStream = null;
-            if (capture is not null)
-            {
-                try { capture.Dispose(); } catch { /* ignore */ }
-            }
-        }
-
-        var external = _externalProcess;
-        _externalProcess = null;
-        if (external is not null)
-        {
-            try
-            {
-                if (!external.HasExited)
-                    external.Kill(entireProcessTree: true);
-            }
-            catch
-            {
-                // Best-effort.
-            }
-
-            try { external.Dispose(); } catch { /* ignore */ }
-        }
-
-        // Desktop apps are not owned by this process; only clear our launch marker.
-        _detachedAppActive = false;
-
-        IsRunning = false;
-        if (userStopped)
-            StatusText = L("AiCliStopped", SelectedProvider.Label);
-        return Task.CompletedTask;
-    }
-
-    /// <summary>
-    /// Opens the workspace in the agent's desktop app, whichever way that agent supports:
-    /// Claude and Codex register folder-aware URIs; Copilot uses its official app launcher (its
-    /// documented deep links cannot carry arbitrary local folders); Antigravity 2.0 and Grok Build
-    /// Desktop start on the folder like an editor. Codex falls back to <c>codex app [PATH]</c>,
-    /// which opens the app installer, while its desktop app is not installed.
-    /// </summary>
-    private bool TryStartDesktopApp(AgentCliDescriptor provider, AgentSurface? surface)
-    {
-        if (AgentCliCatalog.DesktopLaunch(provider.Kind) == AgentDesktopLaunch.Executable)
-        {
-            return surface?.ExecutablePath is { } exe
-                   && TryStartDetached(
-                       exe,
-                       AgentCliCatalog.BuildDesktopArguments(provider.Kind, _workingDirectory));
-        }
-
-        var uri = AgentCliCatalog.BuildDesktopProtocolUri(provider.Kind, _workingDirectory);
-        if (uri is null)
-            return false;
-
-        try
-        {
-            // Registered protocol (or Copilot's official web-to-app launcher). ShellExecute
-            // hands off to the desktop app; the returned process is not the agent.
-            var psi = new ProcessStartInfo
-            {
-                FileName = uri,
-                UseShellExecute = true,
-            };
-            using var _ = Process.Start(psi);
-            _detachedAppActive = true;
-            return true;
-        }
-        catch
-        {
-            _detachedAppActive = false;
-            return false;
-        }
-    }
-
-    /// <summary>
-    /// Opens the workspace in a desktop app whose own CLI does the opening (T3 Code), which can
-    /// mean starting the app and waiting for it. Returns null on success, otherwise the reason —
-    /// empty when there is nothing more specific than "could not open".
-    /// </summary>
-    private async Task<string?> OpenInDesktopAppViaCliAsync(AgentCliDescriptor provider, int generation)
-    {
-        // Not disposed: SupersedeLaunches may still be cancelling it from another thread.
-        var cts = new CancellationTokenSource();
-        Interlocked.Exchange(ref _pendingOpenCts, cts)?.Cancel();
-        // A stop that landed before the exchange would have missed this token.
-        if (generation != Volatile.Read(ref _startGeneration))
-            cts.Cancel();
-
-        StatusText = L("AiCliOpeningDesktop", provider.Label);
-        try
-        {
-            var result = await T3CodeDesktop.OpenWorkspaceAsync(_workingDirectory, cts.Token)
-                .ConfigureAwait(true);
-            _detachedAppActive = result.Success;
-            return result.Success ? null : result.Detail ?? "";
-        }
-        finally
-        {
-            Interlocked.CompareExchange(ref _pendingOpenCts, null, cts);
-        }
-    }
-
-    /// <summary>
-    /// Opens the workspace folder in an editor or desktop app. That app is a long-lived window
-    /// the user owns, not a session we manage: it may already be running (in which case it just
-    /// opens a new window and the process we started exits at once), and stopping the panel
-    /// never closes it.
-    /// </summary>
-    private bool TryStartOnWorkspaceFolder(string exePath)
-        => TryStartDetached(exePath, [_workingDirectory]);
-
-    private bool TryStartDetached(string exePath, IReadOnlyList<string> arguments)
-    {
-        try
-        {
-            var psi = new ProcessStartInfo
-            {
-                FileName = exePath,
-                UseShellExecute = false,
-                WorkingDirectory = _workingDirectory,
-            };
-            foreach (var argument in arguments)
-                psi.ArgumentList.Add(argument);
-            using var _ = Process.Start(psi);
-            _detachedAppActive = true;
-            return true;
-        }
-        catch
-        {
-            _detachedAppActive = false;
-            return false;
-        }
-    }
-
-    private bool TryStartWindowsTerminal(
-        string exePath,
-        IReadOnlyList<string> args)
-    {
-        var wt = FindWindowsTerminal();
-        if (wt is null)
-            return false;
-
-        // wt.exe -d <dir> -- <exe> <args...>
-        // Do not treat wt.exe lifetime as the CLI: Windows Terminal often returns
-        // immediately after handing off to the real console process.
-        var psi = new ProcessStartInfo
-        {
-            FileName = wt,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        };
-        psi.ArgumentList.Add("-d");
-        psi.ArgumentList.Add(_workingDirectory);
-        psi.ArgumentList.Add("--");
-        psi.ArgumentList.Add(exePath);
-        foreach (var arg in args)
-            psi.ArgumentList.Add(arg);
-
-        var process = Process.Start(psi);
-        if (process is null)
-            return false;
-
-        _externalProcess = process;
-        return true;
-    }
-
-    private static string? FindWindowsTerminal()
-    {
-        var local = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Microsoft", "WindowsApps", "wt.exe");
-        if (File.Exists(local))
-            return local;
-
-        var path = Environment.GetEnvironmentVariable("PATH") ?? "";
-        foreach (var dir in path.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
-        {
-            try
-            {
-                var candidate = Path.Combine(dir.Trim(), "wt.exe");
-                if (File.Exists(candidate))
-                    return candidate;
-            }
-            catch
-            {
-                // ignore bad PATH entries
-            }
-        }
-
-        return null;
-    }
-
     /// <summary>Resizes the active embedded ConPTY when the host terminal control changes size.</summary>
     public void ResizeSession(int cols, int rows)
     {
-        _session?.Resize(cols, rows);
+        _controller.Session?.Resize(cols, rows);
         RecordCaptureResize(cols, rows);
     }
 
@@ -1240,7 +738,7 @@ public sealed partial class AgentCliPanelViewModel : ViewModelBase, IAsyncDispos
     /// embedded session plus a ".resizes" sidecar (byteOffset:COLSxROWS per line) so
     /// rendering bugs can be replayed offline against the terminal emulator.
     /// </summary>
-    private void StartRawCaptureIfEnabled(ConPtySession session)
+    private void StartRawCaptureIfEnabled(IAgentTerminalSession session)
     {
         var dir = Environment.GetEnvironmentVariable("JRM_AI_CAPTURE_DIR");
         if (string.IsNullOrWhiteSpace(dir))
@@ -1300,9 +798,9 @@ public sealed partial class AgentCliPanelViewModel : ViewModelBase, IAsyncDispos
     }
 
     /// <summary>Writes user keystrokes into the embedded ConPTY.</summary>
-    public void WriteToSession(byte[] data) => _session?.Write(data);
+    public void WriteToSession(byte[] data) => _controller.Session?.Write(data);
 
-    public bool HasEmbeddedSession => _session is not null;
+    public bool HasEmbeddedSession => _controller.Session is not null;
 
     public bool IsDisposed => _disposed;
 
@@ -1311,31 +809,7 @@ public sealed partial class AgentCliPanelViewModel : ViewModelBase, IAsyncDispos
         if (_disposed)
             return;
         _disposed = true;
-        SupersedeLaunches();
-        await _startGate.WaitAsync().ConfigureAwait(true);
-        try
-        {
-            if (Avalonia.Threading.Dispatcher.UIThread.CheckAccess())
-            {
-                await StopInternalAsync(userStopped: false, replaced: false).ConfigureAwait(true);
-            }
-            else
-            {
-                try
-                {
-                    await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(
-                        () => StopInternalAsync(userStopped: false, replaced: false));
-                }
-                catch
-                {
-                    // Dispatcher unavailable during shutdown; still tear down owned resources.
-                    await StopInternalAsync(userStopped: false, replaced: false).ConfigureAwait(false);
-                }
-            }
-        }
-        finally
-        {
-            _startGate.Release();
-        }
+        await _controller.DisposeAsync();
+        _controller.Stopped -= OnStopped;
     }
 }

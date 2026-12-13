@@ -24,9 +24,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Single source of truth for pipe names, shared with the app. -->
-    <Compile Include="..\..\JeekRemoteManager\Services\McpPipeNames.cs" Link="McpPipeNames.cs" />
-    <Compile Include="..\..\JeekRemoteManager\Services\McpAdapterRegistry.cs" Link="McpAdapterRegistry.cs" />
+    <ProjectReference Include="..\..\JeekTools.NET\Mcp.Adapter\JeekTools.Mcp.Adapter.csproj" />
+    <Compile Include="..\..\JeekRemoteManager\Services\JrmMcpIdentity.cs" Link="JrmMcpIdentity.cs" />
     <!-- Tool schemas, so the adapter can list the tools while the app is not running. -->
     <Compile Include="..\..\JeekRemoteManager\Services\ProductMcpContract.cs" Link="ProductMcpContract.cs" />
     <Compile Include="..\..\JeekRemoteManager\Services\DebugMcpContract.cs" Link="DebugMcpContract.cs" />

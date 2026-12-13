@@ -102,7 +102,7 @@ internal static partial class DebugMcpServer
             var replies = new HashSet<int>();
             try
             {
-                var psi = new ProcessStartInfo(McpAdapterRegistry.AdapterPath)
+                var psi = new ProcessStartInfo(JrmMcpIdentity.App.AdapterPath)
                 {
                     UseShellExecute = false,
                     CreateNoWindow = true,

@@ -23,7 +23,7 @@ namespace JeekRemoteManager.Services;
 
 /// <summary>
 /// The unified MCP server: JeekRemoteManager as an agent front-end served on a single
-/// named pipe (see <see cref="McpPipeNames"/>) so configs never carry a port or token.
+/// named pipe (see <see cref="JeekTools.Mcp.McpApplicationIdentity"/>) so configs never carry a port or token.
 /// Registers both product tools (<see cref="ProductMcpContract"/>) and Native-AOT-safe
 /// diagnostic/probe tools (<see cref="DebugMcpServer"/>), with reflection-based
 /// ObjectGraph tools removed.

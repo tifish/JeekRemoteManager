@@ -1,6 +1,15 @@
 # MCP 架构（统一单管道）
 
-涉及 `Services/ProductMcpServer.cs`、`ProductMcpContract.cs`、`DebugMcpServer.cs`、`DebugMcpContract.cs`、`McpPipeNames.cs`、`McpAdapterRegistry.cs`、`McpAdapterRegistration.cs`、`DebugInstanceContext.cs`、`Tools/JeekRemoteManagerMcp/Program.cs`，以及 JeekTools 的 `McpHost.cs`、`McpPipeServer.cs`。
+涉及 `Services/ProductMcpServer.cs`、`ProductMcpContract.cs`、`DebugMcpServer.cs`、`DebugMcpContract.cs`、`JrmMcpIdentity.cs`、`DebugInstanceContext.cs`、`Tools/JeekRemoteManagerMcp/Program.cs`，以及 JeekTools 的 `Mcp.Adapter/`、 `McpHost.cs`、`McpPipeServer.cs`。
+
+## 独立宿主接入
+
+`Tests/AgentHost.Tests/IndependentHostTests.cs` 用四个公共项目验证最小链路。
+
+1. 在 `JeekTools.Mcp.Adapter` 的 `JeekTools.Mcp` 命名空间声明 `McpApplicationIdentity`，用同一标识配置 `McpAdapterOptions` 和 `McpStdioAdapter`。
+2. 在主库 `JeekTools.McpHost` 注册工具处理器与清单，设置 `DefaultPort = 0`，仅监听该标识对应的命名管道。
+3. `JeekTools.Agents.McpConfigManager.EnsureWorkspace` 生成工作区。测试从生成的配置读取适配器参数，在进程内运行 stdio 适配器，经真实管道调用宿主工具。
+4. `JeekTools.Agents.Windows.WindowsAgents.Create` 构造运行时，验证工作区打开计划。Agent 启动层与适配器互不引用。
 
 ## 单一统一管道与工具注册表
 
@@ -80,9 +89,9 @@ ensure/status 续租 120 秒，建议 30 秒续租。断线后 ensure 恢复；�
 
 ## 实例 id 与并行 worktree
 
-Release 构建用裸管道名（产品面和调试面都是）。Debug 构建在名字后面附加一个**从可执行文件目录哈希出来的 12 位十六进制实例 id**（`McpPipeNames.InstanceId`）。适配器和应用在同一个文件夹里，所以适配器不需要被告知该找哪个实例，自己就能算出同样的值。
+Release 构建用裸管道名（产品面和调试面都是）。Debug 构建在名字后面附加一个**从可执行文件目录哈希出来的 12 位十六进制实例 id**（`McpApplicationIdentity.InstanceId`）。应用和适配器共同引用独立的 `JeekTools.Mcp.Adapter`，由 `JrmMcpIdentity` 提供应用标识和工具契约。适配器不依赖 JeekTools 主库。
 
-`McpPipeNames` 这个文件被**同时编译进应用和适配器**（适配器链接了它），两端因此不可能漂移。
+固定适配器通过 `--app` 指定的应用目录推导实例，或直接使用 `--instance`。缺值或两者冲突时拒绝启动。只有未指定实例、与应用同目录的适配器可在尝试本目录实例后兼容裸管道。
 
 `DebugInstanceContext` 把这套身份扩展到别的地方：单实例互斥体名、激活事件名、AppUserModelId、运行时临时目录、窗口标题装饰。所以并行的 Debug worktree 各跑各的，互不顶掉，也不互相应答。
 
@@ -94,16 +103,16 @@ agent 启动的是 `%LocalAppData%\JeekRemoteManager\Mcp\JeekRemoteManagerMcp.ex
 
 **`bin\` 下的那个文件只是构建产物**，应用在启动时把它安装到固定路径。**agent 绝不能直接启动它**——运行中的 agent 会锁住这个文件，导致重新构建失败。所以构建步骤里也不安装固定适配器。
 
-`McpAdapterRegistry` 管理固定位置和每实例注册表（HKCU）：
+`McpApplicationIdentity` 定义固定位置，`McpAdapterRegistry` 管理每实例注册表（HKCU）：
 
 - Release 用稳定的 `release` 键；每个 Debug worktree 用它路径派生的 id。
-- `McpAdapterRegistration.RegisterCurrentInstance` 会在旁边发布的副本与固定副本不同时总是刷新——agent 启动的是固定路径，无论是 Release 更新还是 Debug worktree 调试，都需要推送最新的适配器修复。
+- `McpAdapterInstaller.RegisterCurrentInstance` 会在旁边发布的副本与固定副本不同时总是刷新——agent 启动的是固定路径，无论是 Release 更新还是 Debug worktree 调试，都需要推送最新的适配器修复。
 - 目标文件被锁时保留旧文件。这是安全的：**适配器是协议无关的转发器**，旧的一样能转发。
 - 判断"已安装的适配器是否最新"**只看文件大小和 UTC 修改时间，刻意不读内容**。
 
 ## 适配器的行为
 
-`Tools/JeekRemoteManagerMcp/Program.cs` 是个无状态的 stdio↔管道转发器。几条关键规则：
+`Tools/JeekRemoteManagerMcp/Program.cs` 通过 `JrmMcpIdentity.CreateOptions` 配置公共转发器 `McpStdioAdapter`。几条关键规则：
 
 - **只有真正的工具调用才值得启动 GUI。** MCP 客户端在会话开始时就打开 stdio 服务器，每次会话都弹个窗口是很无礼的。
 - 应用不可达时**保持会话可用**而不是让握手失败：客户端保持连接，只有真正的工具调用才报告为什么什么都没发生。离线 `tools/list` 直接从链接进适配器的对应 Contract 返回静态工具表；不能返回空表，否则客户端根本没有工具可调用，而只有 `tools/call` 才会按需启动应用。

@@ -1,3 +1,4 @@
+using JeekTools.Agents.Windows.Terminal;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -2037,7 +2038,7 @@ internal static partial class DebugMcpServer
         do
         {
             await Task.Delay(50);
-            output = session.GetRecentOutputPlainText(8192);
+            output = session.GetRecentOutput(8192);
         } while (!output.Contains("__JRM_ENV_DONE__", StringComparison.Ordinal)
                  && DateTime.UtcNow < deadline);
 

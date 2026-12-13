@@ -1,3 +1,4 @@
+using JeekTools.Agents.Windows.Terminal;
 using System;
 using Renci.SshNet;
 using Renci.SshNet.Common;
