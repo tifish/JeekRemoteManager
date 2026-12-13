@@ -42,7 +42,7 @@ public sealed class DebugMcpContractTests
             "terminal_encoding_check", "terminal_find_check", "terminal_font_sync_check",
             "terminal_output_backpressure_check", "terminal_output_coalescing_check",
             "terminal_session_log_check", "terminal_tab_focus_check", "terminal_tab_lifecycle_check",
-            "terminal_tab_pagination_check", "terminal_tab_side_close_check", "terminal_tab_title_check",
+            "sidebar_tabs_check", "terminal_tab_pagination_check", "terminal_tab_side_close_check", "terminal_tab_title_check",
             "terminal_unresponsive_channel_check", "ui_design_audit_check", "visual_tree", "vnc_launch_check",
             "window_close_reason_check", "window_position_check", "wsl_editor_selection_check",
             "zmodem_detector_latency_check", "zmodem_subpacket_limit_check"

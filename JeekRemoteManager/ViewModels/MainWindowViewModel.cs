@@ -666,6 +666,19 @@ public partial class MainWindowViewModel : ViewModelBase
         }
     }
 
+    public bool ShowTabsInSidebar
+    {
+        get => _settings.Settings.ShowTabsInSidebar;
+        set
+        {
+            if (value == ShowTabsInSidebar)
+                return;
+            _settings.Settings.ShowTabsInSidebar = value;
+            _settings.SaveIfChanged();
+            OnPropertyChanged(nameof(ShowTabsInSidebar));
+        }
+    }
+
     public int TerminalTabMaxRows
     {
         get => _settings.Settings.TerminalTabMaxRows;

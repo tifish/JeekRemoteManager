@@ -15,7 +15,11 @@ public partial class MainWindow
 
     private void InitializeTabPagination()
     {
-        RightTabs.TemplateApplied += (_, _) => Dispatcher.UIThread.Post(AttachTabPagesPanel, DispatcherPriority.Loaded);
+        RightTabs.TemplateApplied += (_, _) =>
+        {
+            UpdateTabHeaderVisibility();
+            Dispatcher.UIThread.Post(AttachTabPagesPanel, DispatcherPriority.Loaded);
+        };
         RightTabs.SizeChanged += (_, _) =>
         {
             AttachTabPagesPanel();
@@ -25,10 +29,12 @@ public partial class MainWindow
 
     private void AttachTabPagesPanel()
     {
-        if (_tabPages is null && RightTabs.GetVisualDescendants().OfType<PagedTabPanel>().FirstOrDefault() is { } panel)
+        if (_tabPages is null && RightTabs.ItemsPanelRoot is PagedTabPanel panel)
         {
             _tabPages = panel;
             panel.PaginationChanged += (_, _) => UpdateTabPaginationStatus();
+            if (_showSidebarTabs)
+                return;
             SyncTabPagesBudget();
             ApplyTabSearch();
             EnsureSelectedTabVisible();
@@ -37,7 +43,7 @@ public partial class MainWindow
 
     private void SyncTabPagesBudget()
     {
-        if (_tabPages is not { } pages)
+        if (_showSidebarTabs || _tabPages is not { } pages)
             return;
         pages.MaxRows = (int)(TabMaxRowsBox.Value ?? 5);
         pages.HeightBudget = Math.Max(34, RightTabs.Bounds.Height - 120);
@@ -64,11 +70,14 @@ public partial class MainWindow
 
     private bool MatchesTabSearch(Control control)
     {
-        var terms = _tabSearchTerms;
-        if (terms.Length == 0)
-            return true;
+        return _tabSearchTerms.Length == 0 || MatchesTabSearch(TabSearchText(control), _tabSearchTerms);
+    }
 
-        var searchText = TabSearchText(control);
+    private static string[] TabSearchTerms(string? text) =>
+        (text ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    internal static bool MatchesTabSearch(string searchText, string[] terms)
+    {
         foreach (var term in terms)
         {
             if (!searchText.Contains(term, StringComparison.OrdinalIgnoreCase))
@@ -79,13 +88,19 @@ public partial class MainWindow
 
     private void ApplyTabSearch()
     {
-        _tabSearchTerms = (TabSearchBox?.Text ?? "").Split(
-            ' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (_showSidebarTabs)
+            return;
+        _tabSearchTerms = TabSearchTerms(TabSearchBox?.Text);
         _tabPages?.SetFilter(MatchesTabSearch);
     }
 
     private void EnsureSelectedTabVisible()
     {
+        if (_showSidebarTabs)
+        {
+            RevealSidebarSelection();
+            return;
+        }
         if (_tabPages is null || RightTabs?.SelectedItem is not Control selected)
             return;
         if (!MatchesTabSearch(selected))
@@ -98,7 +113,7 @@ public partial class MainWindow
 
     private void UpdateTabPaginationStatus()
     {
-        if (_tabPages is not { } pages)
+        if (_showSidebarTabs || _tabPages is not { } pages)
             return;
         // Count every page: a one-row page still needs navigation when other pages exist.
         // Keep an active search accessible even when its results fit on one row.

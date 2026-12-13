@@ -59,6 +59,7 @@ public partial class MainWindow
         }
 
         TreePanel.IsVisible = !collapsed;
+        UpdateSidebarMode();
         TreeSplitter.IsVisible = !collapsed;
         TreeColumn.Width = new GridLength(collapsed ? 0 : _treePanelWidth, GridUnitType.Pixel);
         // Zero the spacing too, or the two inter-column gaps would leave a

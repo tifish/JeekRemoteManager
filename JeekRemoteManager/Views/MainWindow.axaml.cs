@@ -93,6 +93,7 @@ public partial class MainWindow : Window
         StartupTiming.Mark("mw_xaml_loaded");
         InitializeTabPagination();
         RightTabs.Items.Remove(GlobalAgentTab);
+        InitializeSidebarTabs();
         UpdateWindowTitle();
         _defaultMinWidth = MinWidth;
         _defaultMinHeight = MinHeight;
@@ -252,6 +253,7 @@ public partial class MainWindow : Window
 
     private void OnWindowLanguageChanged(object? sender, EventArgs e)
     {
+        RefreshSidebarTitles();
         BuildMoreActionsMenu();
         UpdateWindowTitle();
         CommandBar.Classes.Remove("compact");
@@ -603,6 +605,8 @@ public partial class MainWindow : Window
         vm.PropertyChanged += OnViewModelPropertyChanged;
         RestoreWindowSize(vm);
         RestoreConnectionPanelWidth(vm);
+        RefreshSidebarTitles();
+        UpdateSidebarMode();
     }
 
     private Task<TerminalScriptSession?> EnsureSshTerminalAsync(Connection connection, string? sourcePath) =>
@@ -938,7 +942,11 @@ public partial class MainWindow : Window
 
     private void OnViewModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(MainWindowViewModel.ShowPassword))
+        if (e.PropertyName == nameof(MainWindowViewModel.ShowTabsInSidebar))
+            UpdateSidebarMode();
+        else if (e.PropertyName == nameof(MainWindowViewModel.EditorTabTitle))
+            RefreshSidebarTitles();
+        else if (e.PropertyName == nameof(MainWindowViewModel.ShowPassword))
             UpdateShowPasswordIdleTimer();
         else if (e.PropertyName == nameof(MainWindowViewModel.ScriptPanel)
                  && sender is MainWindowViewModel { ScriptPanel: null })

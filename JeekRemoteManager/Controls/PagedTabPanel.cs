@@ -42,6 +42,14 @@ public sealed class PagedTabPanel : Panel
         set { if (Math.Abs(_heightBudget - value) > 0.5) { _heightBudget = value; InvalidateMeasure(); } }
     }
 
+    internal int MeasureCount { get; private set; }
+
+    internal void Suspend()
+    {
+        _matching = [];
+        SetFilter(null);
+    }
+
     public void SetFilter(Func<Control, bool>? filter)
     {
         _filter = filter;
@@ -71,6 +79,7 @@ public sealed class PagedTabPanel : Panel
 
     protected override Size MeasureOverride(Size availableSize)
     {
+        MeasureCount++;
         var width = double.IsFinite(availableSize.Width) ? Math.Max(1, availableSize.Width) : 1000;
         foreach (var child in Children)
             child.Measure(new Size(width, double.PositiveInfinity));

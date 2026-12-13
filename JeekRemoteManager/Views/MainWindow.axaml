@@ -19,6 +19,30 @@
         Title="{l:Localize WindowTitle}"
         Background="{DynamicResource AppBackgroundBrush}">
 
+    <Window.Styles>
+        <Style Selector="Button.segment">
+            <Setter Property="Padding" Value="7,2" />
+            <Setter Property="MinHeight" Value="28" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+        </Style>
+        <Style Selector="Button.segment.active">
+            <Setter Property="Background" Value="{DynamicResource PopupSurfaceBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+        <Style Selector="ListBox#SidebarList ListBoxItem">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Padding" Value="10,4" />
+        </Style>
+        <Style Selector="ListBox#SidebarList ListBoxItem Button.tab-close">
+            <Setter Property="IsVisible" Value="False" />
+        </Style>
+        <Style Selector="ListBox#SidebarList ListBoxItem:pointerover Button.tab-close, ListBox#SidebarList ListBoxItem:selected Button.tab-close">
+            <Setter Property="IsVisible" Value="True" />
+        </Style>
+    </Window.Styles>
+
     <Design.DataContext>
         <vm:MainWindowViewModel />
     </Design.DataContext>
@@ -255,11 +279,23 @@
                     <Border DockPanel.Dock="Top" Classes="sidebar-title"
                             BorderBrush="{DynamicResource DividerBrush}">
                         <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="4">
-                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
-                                <TextBlock Classes="toolbar-action-icon edit" Text="&#xE968;" />
-                                <TextBlock Grid.Column="1" Classes="section-title" Text="{l:Localize Connection}"
-                                           TextTrimming="CharacterEllipsis" />
-                            </Grid>
+                            <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left">
+                            <Border HorizontalAlignment="Left" Background="{DynamicResource SurfaceAltBrush}"
+                                    CornerRadius="7" Padding="2">
+                                <Grid ColumnDefinitions="Auto,Auto">
+                                    <Button x:Name="SidebarConnectionsButton" Classes="segment" Click="OnSidebarModeClick"
+                                            Content="{l:Localize Connection}" />
+                                    <Button x:Name="SidebarTabsButton" Grid.Column="1" Classes="segment" Click="OnSidebarModeClick">
+                                        <StackPanel Orientation="Horizontal" Spacing="5">
+                                            <TextBlock Text="{l:Localize SidebarTabs}" VerticalAlignment="Center" />
+                                            <Border CornerRadius="9" Padding="5,1" Background="{DynamicResource AccentFillBrush}">
+                                                <TextBlock x:Name="SidebarTabCount" Foreground="White" FontSize="11" />
+                                            </Border>
+                                        </StackPanel>
+                                    </Button>
+                                </Grid>
+                            </Border>
+                            </Viewbox>
                             <Button x:Name="ConnectionPanelMfaButton" Grid.Column="1"
                                     VerticalAlignment="Center"
                                     Classes="toolbar compact-icon-button"
@@ -385,6 +421,27 @@
                         </Grid>
                     </Border>
 
+                    <Grid>
+                    <Grid x:Name="SidebarTabsPane" IsVisible="False" RowDefinitions="Auto,*">
+                        <TextBox x:Name="SidebarSearch" Margin="8,4,8,8" PlaceholderText="{l:Localize TabSearch}"
+                                 TextChanged="OnSidebarSearchChanged" KeyDown="OnSidebarSearchKeyDown">
+                            <TextBox.InnerRightContent>
+                                <StackPanel Orientation="Horizontal" Spacing="4" Margin="0,0,5,0">
+                                    <TextBlock x:Name="SidebarResultCount" VerticalAlignment="Center" FontSize="11" />
+                                    <Button x:Name="SidebarClear" Classes="tab-close" Click="OnSidebarClear"
+                                            ToolTip.Tip="{l:Localize TabSearchClear}" Content="×" />
+                                </StackPanel>
+                            </TextBox.InnerRightContent>
+                        </TextBox>
+                        <ListBox x:Name="SidebarList" Grid.Row="1" SelectionMode="Single"
+                                 AutoScrollToSelectedItem="False" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                            <ListBox.ItemsPanel>
+                                <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
+                            </ListBox.ItemsPanel>
+                        </ListBox>
+                        <TextBlock x:Name="SidebarEmpty" Grid.Row="1" Text="{l:Localize SidebarTabsNoMatches}"
+                                   IsHitTestVisible="False" HorizontalAlignment="Center" Margin="0,24" />
+                    </Grid>
                     <ListBox x:Name="Tree"
                              Classes="connection-tree"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled"
@@ -568,6 +625,7 @@
                             </DataTemplate>
                         </ListBox.ItemTemplate>
                     </ListBox>
+                    </Grid>
                 </DockPanel>
             </Border>
 

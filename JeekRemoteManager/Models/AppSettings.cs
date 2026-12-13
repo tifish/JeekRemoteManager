@@ -69,6 +69,7 @@ public class AppSettings
 
     /// <summary>Whether the connection tree panel is collapsed to a toolbar strip.</summary>
     public bool ConnectionPanelCollapsed { get; set; }
+    public bool ShowTabsInSidebar { get; set; }
 
     /// <summary>Whether to silently check for updates a few seconds after launch.</summary>
     public bool CheckUpdateOnStartup { get; set; } = true;
@@ -206,6 +207,7 @@ public class MachineAppSettings
 
     /// <summary>Whether the connection tree panel is collapsed to a toolbar strip.</summary>
     public bool ConnectionPanelCollapsed { get; set; }
+    public bool ShowTabsInSidebar { get; set; }
 
     /// <summary>Recently-used connection file paths, most-recent first.</summary>
     public List<string> RecentConnectionPaths { get; set; } = new();

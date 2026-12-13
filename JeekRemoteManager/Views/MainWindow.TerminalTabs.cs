@@ -260,6 +260,8 @@ public partial class MainWindow
             BastionSessionPool = _bastionSessionPool,
             ResolveConnection = store is null ? null : store.TryLoadById,
         };
+        // Background tabs may never receive an activation transition.
+        view.SetTabActive(false);
         // Attach identity before adding/selecting the tab so tab-search filtering sees it immediately.
         view.PreAttachConnectionIdentity(connection, sourcePath);
         view.PanelStateChanged += (_, _) => UpdateTerminalPanelToggleStates();
@@ -592,7 +594,7 @@ public partial class MainWindow
     // Mirrors OnRunScriptMenuClick but targets the terminal tab's connection and
     // shows the script panel over that same terminal.
     private void ShowTerminalScriptChooser(TabItem tab)
-        => ShowTerminalScriptChooser(tab, tab);
+        => ShowTerminalScriptChooser(tab, ScriptChooserAnchor(tab));
 
     private void ShowTerminalScriptChooser(TabItem tab, Control? anchor)
     {
@@ -697,17 +699,7 @@ public partial class MainWindow
 
         // Session number sits outside the trimmed title so it stays visible
         // even when a long connection name gets ellipsized.
-        TextBlock? numberLabel = null;
-        if (sessionNumber > 1)
-        {
-            numberLabel = new TextBlock
-            {
-                Text = $"({sessionNumber})",
-                Opacity = 0.65,
-                VerticalAlignment = VerticalAlignment.Center,
-            };
-            numberLabel.Classes.Add("tab-label");
-        }
+        var numberLabel = BuildTerminalSessionNumber(sessionNumber);
 
         closeButton = new Button
         {
@@ -746,10 +738,19 @@ public partial class MainWindow
         Grid.SetColumn(closeButton, numberLabel is null ? 2 : 3);
         content.Children.Add(closeButton);
 
-        var pill = new Border { Child = content };
+        var pill = new Border { Child = content, Tag = emphasis };
         pill.Classes.Add("tab-pill");
         return pill;
     }
+
+    private static TextBlock? BuildTerminalSessionNumber(int sessionNumber) =>
+        sessionNumber > 1 ? new TextBlock
+        {
+            Text = $"({sessionNumber})",
+            Opacity = 0.65,
+            VerticalAlignment = VerticalAlignment.Center,
+            Classes = { "tab-label" },
+        } : null;
 
     internal static Grid BuildTerminalTabTitle(
         string fullTitle,
@@ -1016,11 +1017,15 @@ public partial class MainWindow
         if (_draggedTerminalTab is not { Content: TerminalView } dragged)
             return;
 
+        MoveTabToInsertionIndex(dragged, GetTerminalTabInsertionIndex(pointerPosition, dragged));
+    }
+
+    private void MoveTabToInsertionIndex(TabItem dragged, int targetIndex)
+    {
         var currentIndex = RightTabs.Items.IndexOf(dragged);
         if (currentIndex < 0)
             return;
 
-        var targetIndex = GetTerminalTabInsertionIndex(pointerPosition, dragged);
         var insertIndex = targetIndex > currentIndex ? targetIndex - 1 : targetIndex;
         insertIndex = Math.Clamp(insertIndex, FirstTerminalTabIndex(), RightTabs.Items.Count - 1);
         if (insertIndex == currentIndex)
@@ -1369,23 +1374,18 @@ public partial class MainWindow
         view?.RestoreLastFocus();
     }
 
-    /// <summary>
-    /// Tells every terminal tab whether it is the one on screen, so background tabs can
-    /// stop polling their server monitor. The window being hidden to the tray or
-    /// minimized counts as no tab being visible.
-    /// </summary>
+    private TerminalView? _activeTerminal;
+
     private void UpdateTerminalTabActivation()
     {
-        if (RightTabs is null)
+        var next = IsVisible && WindowState != WindowState.Minimized
+            ? (RightTabs?.SelectedItem as TabItem)?.Content as TerminalView
+            : null;
+        if (ReferenceEquals(_activeTerminal, next))
             return;
-
-        var windowVisible = IsVisible && WindowState != WindowState.Minimized;
-        var selected = RightTabs.SelectedItem;
-        foreach (var item in RightTabs.Items)
-        {
-            if (item is TabItem { Content: TerminalView view } tab)
-                view.SetTabActive(windowVisible && ReferenceEquals(tab, selected));
-        }
+        _activeTerminal?.SetTabActive(false);
+        _activeTerminal = next;
+        next?.SetTabActive(true);
     }
 
     /// <summary>Syncs the monitor/AI/file-browser toolbar buttons' "on" highlight

@@ -36,6 +36,15 @@ public class TabPaginationTests
         Assert.Equal(0, empty.Height);
     }
 
+    [Theory]
+    [InlineData("prod", "HOST", true)]
+    [InlineData("folder", "42", true)]
+    [InlineData("host", "staging", false)]
+    public void Search_requires_all_terms_across_fields(string first, string second, bool expected)
+    {
+        Assert.Equal(expected, Views.MainWindow.MatchesTabSearch("Prod db-host folder/db 42", [first, second]));
+    }
+
     [Fact]
     public void Row_setting_defaults_to_five_and_round_trips_in_machine_settings()
     {
@@ -46,10 +55,14 @@ public class TabPaginationTests
             var machine = Path.Combine(directory, "machine.json");
             var roaming = Path.Combine(directory, "roaming.json");
             var settings = new SettingsService(machine, roaming);
+            Assert.False(settings.Settings.ShowTabsInSidebar);
+            settings.Settings.ShowTabsInSidebar = true;
             Assert.Equal(5, settings.Settings.TerminalTabMaxRows);
             settings.Settings.TerminalTabMaxRows = 3;
             settings.SaveIfChanged();
             Assert.Equal(3, new SettingsService(machine, roaming).Settings.TerminalTabMaxRows);
+            Assert.True(new SettingsService(machine, roaming).Settings.ShowTabsInSidebar);
+            Assert.DoesNotContain("ShowTabsInSidebar", File.Exists(roaming) ? File.ReadAllText(roaming) : "");
             Assert.Contains("TerminalTabMaxRows", File.ReadAllText(machine));
             Assert.DoesNotContain("TerminalTabMaxRows", (File.Exists(roaming) ? File.ReadAllText(roaming) : ""));
             settings.Settings.TerminalTabMaxRows = -1;
