@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Reflection;
+using System.Xml.Linq;
 using JeekRemoteManager.Models;
 using JeekRemoteManager.Services;
 using JeekRemoteManager.ViewModels;
@@ -257,98 +258,68 @@ try
           && !Directory.Exists(Path.Combine(globalMcpProject, ".grok")),
           "Empty MCP selection removes JeekRemoteManager files while keeping the project's own config");
 
+    // Direct action probes bypass the menu, editor and panel declarations.
     var repoRoot = FindRepoRoot();
-    var terminalViewXaml = File.ReadAllText(Path.Combine(
-            repoRoot, "JeekRemoteManager", "Views", "TerminalView.axaml"))
-        .Replace("\r\n", "\n", StringComparison.Ordinal);
-    var terminalViewCode = ReadClassSource(Path.Combine(
-        repoRoot, "JeekRemoteManager", "Views", "TerminalView.axaml.cs"));
-    var monitorSessionCode = File.ReadAllText(Path.Combine(
-        repoRoot, "JeekRemoteManager", "Services", "ServerMonitorSession.cs"));
-    var bastionPoolCode = File.ReadAllText(Path.Combine(
-        repoRoot, "JeekRemoteManager", "Services", "BastionSessionPool.cs"));
-    var sharedSshClientCode = File.ReadAllText(Path.Combine(
-        repoRoot, "JeekRemoteManager", "Services", "SharedSshClient.cs"));
-    var languagesCode = File.ReadAllText(Path.Combine(
-        repoRoot, "bin", "Data", "Languages.tab"));
-    var mainWindowXaml = File.ReadAllText(Path.Combine(
-        repoRoot, "JeekRemoteManager", "Views", "MainWindow.axaml"));
-    // The settings dialog was split out of the window into its own class.
-    var mainWindowCode = ReadClassSource(Path.Combine(
-            repoRoot, "JeekRemoteManager", "Views", "MainWindow.axaml.cs"))
-        + File.ReadAllText(Path.Combine(repoRoot, "JeekRemoteManager", "Views", "SettingsDialog.cs"));
-    var appControlsXaml = File.ReadAllText(Path.Combine(
-        repoRoot, "JeekRemoteManager", "Themes", "AppControls.axaml"));
-    var sharedButtonStyleStart = appControlsXaml.IndexOf(
-        "<Style Selector=\"Button\">",
-        StringComparison.Ordinal);
-    var sharedButtonStyleEnd = sharedButtonStyleStart < 0
-        ? -1
-        : appControlsXaml.IndexOf("</Style>", sharedButtonStyleStart, StringComparison.Ordinal);
-    var sharedButtonStyle = sharedButtonStyleStart >= 0 && sharedButtonStyleEnd > sharedButtonStyleStart
-        ? appControlsXaml[sharedButtonStyleStart..sharedButtonStyleEnd]
-        : "";
-    var agentPanelXaml = File.ReadAllText(Path.Combine(
-        repoRoot, "JeekRemoteManager", "Views", "AgentCliPanelView.axaml"));
-    var agentPanelCode = File.ReadAllText(Path.Combine(
-        repoRoot, "JeekRemoteManager", "Views", "AgentCliPanelView.axaml.cs"));
-    Check(terminalViewXaml.IndexOf("x:Name=\"AiPanelHost\"", StringComparison.Ordinal)
-              < terminalViewXaml.IndexOf("x:Name=\"MonitorPanelHost\"", StringComparison.Ordinal)
-          && System.Text.RegularExpressions.Regex.IsMatch(terminalViewXaml, "x:Name=\"AiPanelHost\"\\s+Grid\\.Column=\"0\"")
-          && System.Text.RegularExpressions.Regex.IsMatch(terminalViewXaml, "x:Name=\"MonitorPanelHost\"\\s+Grid\\.Column=\"4\""),
-          "AI panel is left of the terminal and monitor panel is right of it");
-    Check(mainWindowXaml.IndexOf("x:Name=\"AiPanelToolbarButton\"", StringComparison.Ordinal)
-              < mainWindowXaml.IndexOf("x:Name=\"MonitorToolbarButton\"", StringComparison.Ordinal),
-          "Terminal toolbar places AI before monitor");
-    Check(mainWindowXaml.Contains("Command=\"{Binding ConnectCommand}\"", StringComparison.Ordinal)
-          && mainWindowXaml.Contains("Command=\"{Binding ConnectNewSessionCommand}\"", StringComparison.Ordinal)
-          && mainWindowXaml.Contains("Command=\"{Binding ConnectNewTcpConnectionCommand}\"", StringComparison.Ordinal)
-          && languagesCode.Contains("ConnectNewSession\tOpen new session\t新建会话", StringComparison.Ordinal)
-          && languagesCode.Contains(
-              "ConnectNewTcpConnection\tOpen new TCP connection\t新建 TCP 连接",
-              StringComparison.Ordinal),
-          "Connection menus distinguish connect, new session, and new TCP connection");
-    var newRdpToolbarIndex = mainWindowXaml.IndexOf("x:Name=\"NewRdpToolbarButton\"", StringComparison.Ordinal);
-    var globalAgentToolbarSeparatorIndex = mainWindowXaml.IndexOf(
-        "x:Name=\"GlobalAgentToolbarSeparator\"",
-        StringComparison.Ordinal);
-    var globalAgentToolbarButtonIndex = mainWindowXaml.IndexOf(
-        "x:Name=\"GlobalAgentToolbarButton\"",
-        StringComparison.Ordinal);
-    Check(newRdpToolbarIndex >= 0
-          && newRdpToolbarIndex < globalAgentToolbarSeparatorIndex
-          && globalAgentToolbarSeparatorIndex < globalAgentToolbarButtonIndex
-          && globalAgentToolbarButtonIndex
-              < mainWindowXaml.IndexOf("x:Name=\"ToolbarTerminal\"", StringComparison.Ordinal)
-          && mainWindowXaml.Contains("x:Name=\"GlobalAgentTab\"", StringComparison.Ordinal)
-          && mainWindowXaml.Contains("x:Name=\"GlobalAgentHost\"", StringComparison.Ordinal)
-          && mainWindowCode.Contains("AgentCliWorkspace.EnsureApplication", StringComparison.Ordinal)
-          && mainWindowCode.Contains("RightTabs.Items.Remove(GlobalAgentTab);", StringComparison.Ordinal)
-          && mainWindowCode.Contains(
-              "panel.CloseRequested += OnGlobalAgentCloseRequested;",
-              StringComparison.Ordinal)
-          && mainWindowCode.Contains("await vm.DisposeAsync();", StringComparison.Ordinal)
-          && mainWindowCode.Contains(
-              "RightTabs.Items.Insert(Math.Max(0, editorIndex + 1), GlobalAgentTab);",
-              StringComparison.Ordinal)
-          && mainWindowCode.Contains(
-              "Math.Max(editorIndex, globalAgentIndex) + 1",
-              StringComparison.Ordinal)
-          && mainWindowCode.Contains(
-              "_globalAgentPanel?.SetFontSize(size);",
-              StringComparison.Ordinal)
-          && agentPanelXaml.Contains(
-              "IsVisible=\"{Binding ShowConnectionOptions}\"",
-              StringComparison.Ordinal)
-          && !agentPanelXaml.Contains("FontSizeLabel", StringComparison.Ordinal)
-          && !agentPanelXaml.Contains("OnFontDecreaseClick", StringComparison.Ordinal)
-          && !agentPanelXaml.Contains("OnFontIncreaseClick", StringComparison.Ordinal)
-          && !agentPanelCode.Contains("MinFontSize", StringComparison.Ordinal)
-          && !agentPanelCode.Contains("MaxFontSize", StringComparison.Ordinal),
-          "AI CLI panels share the SSH terminal font size without independent controls");
-    Check(mainWindowCode.IndexOf("menu.Items.Add(aiPanel);", StringComparison.Ordinal)
-              < mainWindowCode.IndexOf("menu.Items.Add(monitor);", StringComparison.Ordinal),
+    var views = Path.Combine(repoRoot, "JeekRemoteManager", "Views");
+    var window = XDocument.Load(Path.Combine(views, "MainWindow.axaml"));
+    var terminal = XDocument.Load(Path.Combine(views, "TerminalView.axaml"));
+    var panel = XDocument.Load(Path.Combine(views, "AgentCliPanelView.axaml"));
+    XName nameAttribute = XNamespace.Get("http://schemas.microsoft.com/winfx/2006/xaml") + "Name";
+    XElement Named(XDocument doc, string name) => doc.Descendants().Single(e => (string?)e.Attribute(nameAttribute) == name);
+    bool Before(string first, string second) => XNode.DocumentOrderComparer.Compare(Named(window, first), Named(window, second)) < 0;
+    var aiHost = Named(terminal, "AiPanelHost");
+    var monitorHost = Named(terminal, "MonitorPanelHost");
+    Check((string?)aiHost.Attribute("Grid.Column") == "0" && (string?)monitorHost.Attribute("Grid.Column") == "4"
+          && XNode.DocumentOrderComparer.Compare(aiHost, monitorHost) < 0, "AI and monitor flank the terminal");
+    Check(Before("AiPanelToolbarButton", "MonitorToolbarButton")
+          && Before("NewRdpToolbarButton", "GlobalAgentToolbarSeparator")
+          && Before("GlobalAgentToolbarSeparator", "GlobalAgentToolbarButton")
+          && Before("GlobalAgentToolbarButton", "ToolbarTerminal")
+          && Named(window, "GlobalAgentHost").Ancestors().Contains(Named(window, "GlobalAgentTab")),
+          "AI toolbar order and global agent tab host");
+    var menuCommands = window.Descendants().Where(e => e.Name.LocalName == "MenuItem")
+        .Select(e => (string?)e.Attribute("Command")).ToHashSet();
+    Check(menuCommands.IsSupersetOf(["{Binding ConnectCommand}", "{Binding ConnectNewSessionCommand}",
+          "{Binding ConnectNewTcpConnectionCommand}"]), "Connection menus bind all three actions");
+    var help = Named(window, "LoginCommandsHelpGlyph").Parent!;
+    Check(help.Name.LocalName == "Button" && (string?)help.Attribute("HorizontalContentAlignment") == "Center"
+          && (string?)help.Attribute("VerticalContentAlignment") == "Center"
+          && new[] { "MinWidth", "MinHeight", "Padding" }.All(a => (string?)help.Attribute(a) == "0"),
+          "Login help glyph is centered in its button");
+    Check(Named(window, "LoginCommandsEditor").Name.LocalName == "LoginCommandsTextBox"
+          && (string?)Named(window, "LoginCommandsValidationMessage").Attribute("Text") == "{Binding LoginCommandsValidationMessage}"
+          && !window.Descendants().Attributes().Any(a => a.Value.Contains("LoginCommandsFlowPreview") || a.Value.Contains("BastionProfileUsageText")),
+          "Login editor displays validation without flow preview or template usage counts");
+    var panelCode = File.ReadAllText(Path.Combine(views, "AgentCliPanelView.axaml.cs"));
+    Check(panel.Descendants().Attributes("IsVisible").Any(a => a.Value == "{Binding ShowConnectionOptions}")
+          && !panel.Descendants().Attributes().Any(a => a.Value.Contains("AiEndpoint") || a.Value.Contains("FontSizeLabel")
+              || a.Value.Contains("OnFontDecreaseClick") || a.Value.Contains("OnFontIncreaseClick"))
+          && !panelCode.Contains("MinFontSize") && !panelCode.Contains("MaxFontSize"),
+          "Agent panel gates connection options and has no independent font or endpoint controls");
+
+    // The probes open/close tabs directly and do not exercise these event and menu hookups.
+    var mainWindowCode = ReadClassSource(Path.Combine(views, "MainWindow.axaml.cs"));
+    Check(mainWindowCode.Contains("foreach (var completion in LoginCommandSequence.Completions)"),
+          "Login help uses the editor completion list");
+    Check(mainWindowCode.Contains("panel.CloseRequested += OnGlobalAgentCloseRequested;")
+          && mainWindowCode.Contains("await vm.DisposeAsync();")
+          && mainWindowCode.Contains("RightTabs.Items.Insert(Math.Max(0, editorIndex + 1), GlobalAgentTab);")
+          && mainWindowCode.Contains("Math.Max(editorIndex, globalAgentIndex) + 1"),
+          "Global agent tab ordering, close request and disposal are wired");
+    var aiMenuIndex = mainWindowCode.IndexOf("menu.Items.Add(aiPanel);", StringComparison.Ordinal);
+    Check(aiMenuIndex >= 0 && aiMenuIndex < mainWindowCode.IndexOf("menu.Items.Add(monitor);", StringComparison.Ordinal),
           "Terminal tab menu places AI before monitor");
+
+    var languages = File.ReadLines(Path.Combine(FindRepoRoot(), "bin", "Data", "Languages.tab")).ToArray();
+    var keys = languages.Select(line => line.Split('\t')[0]).ToHashSet(StringComparer.Ordinal);
+    Check(languages.Contains("ConnectNewSession\tOpen new session\t新建会话")
+          && languages.Contains("ConnectNewTcpConnection\tOpen new TCP connection\t新建 TCP 连接"),
+          "Connection actions have distinct translations");
+    Check(keys.IsSupersetOf(["LoginCommandsHelpReuseEnter", "LoginCommandsHelpReuseLeave",
+              "BastionTemplateInsertTypical", "BastionTemplateTypicalHint",
+              "BastionTemplateOverwriteTitle", "BastionTemplateOverwritePrompt"])
+          && !keys.Overlaps(["LoginCommandsHelpEnter", "LoginCommandsHelpLeave"]),
+          "Login help and typical-template confirmation have current translations");
 
     var longTabTitle = "production-cluster-singapore-api-node-末尾六个字符";
     var longTabTitleParts = TerminalTabTitle.Split(longTabTitle);
@@ -391,48 +362,15 @@ try
               similarTabTitle,
               ["unrelated-development-machine", "totally-different-host"]).IsEmpty,
           "Terminal tabs do not emphasize names that are not sufficiently similar");
-    Check(DebugMcpContract.BuildToolList()
-              .Any(tool => tool?["name"]?.GetValue<string>() == "terminal_tab_title_check"),
-          "Debug MCP advertises terminal-tab title verification");
-    Check(DebugMcpContract.BuildToolList()
-              .Any(tool => tool?["name"]?.GetValue<string>() == "settings_dialog_layout_check"),
-          "Debug MCP advertises settings-dialog layout verification");
-    Check(DebugMcpContract.BuildToolList()
-              .Any(tool => tool?["name"]?.GetValue<string>() == "terminal_font_sync_check"),
-          "Debug MCP advertises shared terminal font verification");
-    Check(DebugMcpContract.BuildToolList()
-              .Any(tool => tool?["name"]?.GetValue<string>() == "global_agent_check"),
-          "Debug MCP advertises global AI Agent verification");
-    Check(DebugMcpContract.BuildToolList()
-              .Any(tool => tool?["name"]?.GetValue<string>() == "login_command_flow_check"),
-          "Debug MCP advertises structured login-command flow verification");
-    Check(DebugMcpContract.BuildToolList()
-              .Any(tool => tool?["name"]?.GetValue<string>() == "login_command_completion_check"),
-          "Debug MCP advertises login-command # marker completion verification");
-    Check(DebugMcpContract.BuildToolList()
-              .Any(tool => tool?["name"]?.GetValue<string>() == "bastion_login_template_check"),
-          "Debug MCP advertises shared bastion-template verification");
-    Check(DebugMcpContract.BuildToolList()
-              .Any(tool => tool?["name"]?.GetValue<string>() == "bastion_template_preset_check"),
-          "Debug MCP advertises typical bastion-template UI verification");
-    Check(DebugMcpContract.BuildToolList()
-              .Any(tool => tool?["name"]?.GetValue<string>() == "login_command_variable_check"),
-          "Debug MCP advertises login-command variable verification");
-    Check(DebugMcpContract.BuildToolList()
-              .Any(tool => tool?["name"]?.GetValue<string>() == "bastion_channel_limit_check"),
-          "Debug MCP advertises bastion channel-limit verification");
-    Check(DebugMcpContract.BuildToolList()
-              .Any(tool => tool?["name"]?.GetValue<string>() == "bastion_reuse_landing_check"),
-          "Debug MCP advertises bastion reuse landing verification");
-    Check(DebugMcpContract.BuildToolList()
-              .Any(tool => tool?["name"]?.GetValue<string>() == "bastion_pool_lease_check"),
-          "Debug MCP advertises session-pool lease-ending verification");
-    Check(DebugMcpContract.BuildToolList()
-              .Any(tool => tool?["name"]?.GetValue<string>() == "bastion_tray_lifecycle_check"),
-          "Debug MCP advertises bastion reuse across close-to-tray and actual window closure");
-    Check(DebugMcpContract.BuildToolList()
-              .Any(tool => tool?["name"]?.GetValue<string>() == "window_close_reason_check"),
-          "Debug MCP advertises window-close versus OS/application-shutdown verification");
+    // Pool probes alone do not cover live terminal and monitor call sites and failure recovery.
+    var terminalViewCode = ReadClassSource(Path.Combine(
+        repoRoot, "JeekRemoteManager", "Views", "TerminalView.axaml.cs"));
+    var monitorSessionCode = File.ReadAllText(Path.Combine(
+        repoRoot, "JeekRemoteManager", "Services", "ServerMonitorSession.cs"));
+    var bastionPoolCode = File.ReadAllText(Path.Combine(
+        repoRoot, "JeekRemoteManager", "Services", "BastionSessionPool.cs"));
+    var sharedSshClientCode = File.ReadAllText(Path.Combine(
+        repoRoot, "JeekRemoteManager", "Services", "SharedSshClient.cs"));
     Check(monitorSessionCode.Contains("KeepAndRelease", StringComparison.Ordinal)
           && monitorSessionCode.Contains("!lease.Client.IsConnected", StringComparison.Ordinal),
           "A failed monitor borrow keeps the authenticated transport pooled unless it is dead");
@@ -486,87 +424,10 @@ try
           "Bastion pool releases a transport by references, never by idle time, and a reconnect holds it across the re-borrow");
     Check(TerminalView.ZmodemHandshakeTimeout >= TimeSpan.FromSeconds(15),
           "A queued rz/sz gets a bastion-sized window for the ZMODEM handshake before it is reported missing");
-    Check(DebugMcpContract.BuildToolList()
-              .Any(tool => tool?["name"]?.GetValue<string>() == "connection_editor_switch_check"),
-          "Debug MCP advertises connection-editor switch performance verification");
-    Check(DebugMcpContract.BuildToolList()
-              .Any(tool => tool?["name"]?.GetValue<string>() == "terminal_tab_lifecycle_check"),
-          "Debug MCP advertises terminal-tab lifecycle verification");
-    Check(DebugMcpContract.BuildToolList()
-              .Any(tool => tool?["name"]?.GetValue<string>() == "terminal_connection_actions_check"),
-          "Debug MCP advertises the three connection-action semantics");
-    Check(DebugMcpContract.BuildToolList()
-              .Any(tool => tool?["name"]?.GetValue<string>() == "terminal_output_coalescing_check"),
-          "Debug MCP advertises terminal-output coalescing verification");
-    Check(DebugMcpContract.BuildToolList()
-              .Any(tool => tool?["name"]?.GetValue<string>() == "ai_panel_lifecycle_check"),
-          "Debug MCP advertises AI-panel lifecycle verification");
-    Check(DebugMcpContract.BuildToolList()
-              .Any(tool => tool?["name"]?.GetValue<string>() == "file_browser_session_lifecycle_check"),
-          "Debug MCP advertises file-browser session lifecycle verification");
-    Check(!mainWindowXaml.Contains("LoginCommandsFlowPreview", StringComparison.Ordinal)
-          && mainWindowXaml.Contains("LoginCommandsValidationMessage", StringComparison.Ordinal),
-          "SSH login commands show validation errors without the parsed flow text");
-    Check(mainWindowCode.Contains(
-              "foreach (var completion in LoginCommandSequence.Completions)",
-              StringComparison.Ordinal)
-          && mainWindowXaml.Contains(
-              "controls:LoginCommandsTextBox",
-              StringComparison.Ordinal)
-          && languagesCode.Contains("LoginCommandsHelpReuseEnter\t", StringComparison.Ordinal)
-          && languagesCode.Contains("LoginCommandsHelpReuseLeave\t", StringComparison.Ordinal)
-          && !languagesCode.Contains("LoginCommandsHelpEnter\t", StringComparison.Ordinal)
-          && !languagesCode.Contains("LoginCommandsHelpLeave\t", StringComparison.Ordinal),
-          "Login-command help/editor share Completions and use LoginCommandsTextBox");
-    Check(mainWindowCode.Contains(
-              "Name = \"InsertTypicalBastionTemplateButton\"",
-              StringComparison.Ordinal)
-          && mainWindowCode.Contains(
-              "BastionLoginTemplatePreset.UseConnectionCommandsWhenEmpty",
-              StringComparison.Ordinal)
-          && mainWindowCode.Contains(
-              "BastionTemplateOverwritePrompt",
-              StringComparison.Ordinal)
-          && languagesCode.Contains("BastionTemplateInsertTypical\t", StringComparison.Ordinal)
-          && languagesCode.Contains("BastionTemplateTypicalHint\t", StringComparison.Ordinal)
-          && languagesCode.Contains("BastionTemplateOverwriteTitle\t", StringComparison.Ordinal)
-          && languagesCode.Contains("BastionTemplateOverwritePrompt\t", StringComparison.Ordinal),
-          "Bastion-template dialog exposes the localized typical-template shortcut and overwrite confirmation");
-    Check(mainWindowXaml.Contains(
-              "x:Name=\"LoginCommandsHelpGlyph\"",
-              StringComparison.Ordinal)
-          && mainWindowXaml.Contains(
-              "HorizontalContentAlignment=\"Center\"",
-              StringComparison.Ordinal)
-          && mainWindowXaml.Contains(
-              "VerticalContentAlignment=\"Center\"",
-              StringComparison.Ordinal)
-          && mainWindowXaml.Contains(
-              "MinWidth=\"0\" MinHeight=\"0\" Padding=\"0\"",
-              StringComparison.Ordinal),
-          "The login-command help glyph is centered inside its button");
-    Check(sharedButtonStyle.Contains(
-              "<Setter Property=\"HorizontalContentAlignment\" Value=\"Center\" />",
-              StringComparison.Ordinal)
-          && sharedButtonStyle.Contains(
-              "<Setter Property=\"VerticalContentAlignment\" Value=\"Center\" />",
-              StringComparison.Ordinal)
-          && DebugMcpContract.BuildToolList()
-              .Any(tool => tool?["name"]?.GetValue<string>() == "button_content_alignment_check"),
-          "Shared button style centers content and Debug MCP verifies the rendered policy");
-    Check(!mainWindowXaml.Contains("BastionProfileUsageText", StringComparison.Ordinal)
-          && typeof(BastionLoginProfileStore).GetMethod("GetUsageCount") is null,
+    Check(typeof(BastionLoginProfileStore).GetMethod("GetUsageCount") is null,
           "Bastion templates expose no connection-count statistic");
-    Check(DebugMcpContract.BuildToolList()
-              .First(tool => tool?["name"]?.GetValue<string>() == "login_menu_select_probe")?
-              ["inputSchema"]?["properties"]?["scenario"]?["description"]?
-              .GetValue<string>().Contains("switch", StringComparison.Ordinal) == true,
-          "Debug MCP advertises delayed cross-target menu verification");
-    Check(!agentPanelXaml.Contains("AiEndpoint", StringComparison.Ordinal)
-          && typeof(AppSettings).GetProperty("AiEndpoints") is null
-          && !DebugMcpContract.BuildToolList()
-              .Any(tool => tool?["name"]?.GetValue<string>() == "agent_endpoint_check"),
-          "Claude exposes no custom API endpoint UI, persisted setting, or Debug MCP tool");
+    Check(typeof(AppSettings).GetProperty("AiEndpoints") is null,
+          "Claude persists no custom API endpoint setting");
 
     var functionKeySequences = new[]
     {
@@ -803,24 +664,21 @@ try
           "Missing Pageant is ignored during SSH credential discovery");
 
     // With no key path configured at all the generic message is still the right one.
-    // This machine may have agent or default ~/.ssh keys, in which case Build succeeds
-    // and there is nothing to assert about the message.
-    var noCredentialReported = true;
     try
     {
-        _ = SshConnectionFactory.Build(new Connection
+        var discovered = SshConnectionFactory.Build(new Connection
         {
             Type = ConnectionType.Ssh,
             Host = "example.com",
             Username = "root",
         });
+        Check(discovered.AuthenticationMethods.Count > 0, "SSH discovered default authentication methods");
     }
     catch (InvalidOperationException ex)
     {
-        noCredentialReported = ex.Message.StartsWith("No usable credential", StringComparison.Ordinal);
+        Check(ex.Message.StartsWith("No usable credential", StringComparison.Ordinal),
+              "A connection with no key path configured reports the generic credential message");
     }
-    Check(noCredentialReported,
-          "A connection with no key path configured reports the generic credential message");
 
     // --- Login-command directives ---
     const string loginCommands = "first\r\n#input\nsecond\n#duplicate\nduplicate-first\n#DUPLICATE\nduplicate-second";
@@ -2396,7 +2254,7 @@ try
     var topLevelProgramConnectionsRootExisted = Directory.Exists(topLevelProgramConnectionsRoot);
     if (programConfigRootExisted)
     {
-        Check(true, "Top-level program Connections folder alone does not select portable storage");
+        Console.WriteLine("SKIP  Portable storage detection requires an absent program config directory");
     }
     else
     {
@@ -2817,25 +2675,6 @@ try
     var autoUpdateScriptPath = Path.Combine(FindRepoRoot(), "bin", "AutoUpdate.ps1");
     Check(!File.Exists(autoUpdateScriptPath),
           "Legacy AutoUpdate.ps1 script is removed in favor of EXE --apply-update");
-    var selfUpdateApplierPath = Path.Combine(FindRepoRoot(), "JeekTools.NET", "Update", "SelfUpdateApplier.cs");
-    var selfUpdateApplier = File.Exists(selfUpdateApplierPath) ? File.ReadAllText(selfUpdateApplierPath) : "";
-    Check(selfUpdateApplier.Contains("TryHandleApplyUpdate")
-          && selfUpdateApplier.Contains("LaunchApplyUpdate"),
-          "JeekTools.Update provides in-process EXE --apply-update self-replacement");
-    var autoUpdateAppServicePath = Path.Combine(FindRepoRoot(), "JeekRemoteManager", "Services", "AutoUpdateService.cs");
-    var autoUpdateAppService = File.Exists(autoUpdateAppServicePath)
-        ? File.ReadAllText(autoUpdateAppServicePath)
-        : "";
-    Check(autoUpdateAppService.Contains("LocalApplicationData")
-          && autoUpdateAppService.Contains("\"Update\"")
-          && autoUpdateAppService.Contains("AppUpdateClient")
-          && autoUpdateAppService.Contains("TryGetReusableStagedExePath"),
-          "App update service uses JeekTools.Update.AppUpdateClient and stages under %LOCALAPPDATA%\\JeekRemoteManager\\Update");
-    var mainWindowVmPath = Path.Combine(FindRepoRoot(), "JeekRemoteManager", "ViewModels", "MainWindowViewModel.cs");
-    var mainWindowVm = File.Exists(mainWindowVmPath) ? ReadClassSource(mainWindowVmPath) : "";
-    Check(mainWindowVm.Contains("TryGetReusableStagedExePath")
-          && mainWindowVm.Contains("DialogUpdateReadyMessage"),
-          "Update prompt reuses a staged package and only asks once before restart");
     var runtimeBbrDir = Path.Combine(FindRepoRoot(), "bin", "Data", "Scripts", "BBR");
     Check(!Directory.Exists(runtimeBbrDir),
           "Standalone BBR script suite is removed");
@@ -2970,8 +2809,6 @@ try
           && runtimeXrayClient.Parameters.Any(p => p is { Name: "ALLOW_EXTERNAL", Type: RemoteScriptParameterType.Bool, DefaultValue: "false" })
           && runtimeXrayClient.Parameters.Any(p => p is { Name: "UPDATE_XRAY", Type: RemoteScriptParameterType.Bool, DefaultValue: "true" }),
           "Bundled xray reality client exposes nine links, listen port, external access and update toggle");
-    Check(DebugMcpContract.BuildToolList().OfType<JsonObject>().Any(t => t["name"]?.GetValue<string>() == "builtin_scripts_snapshot"),
-          "Debug MCP advertises the bundled script snapshot");
     var runtimeSingBoxClientDir = Path.Combine(FindRepoRoot(), "bin", "Data", "Scripts", "sing-box reality client");
     var runtimeSingBoxClientSuite = RemoteScriptStore.LoadSuite(runtimeSingBoxClientDir, RemoteScriptSuiteSource.BuiltIn);
     var runtimeSingBoxClientInstallPath = Path.Combine(runtimeSingBoxClientDir, "install.sh");

@@ -43,9 +43,7 @@ internal static partial class DebugMcpServer
         {
             var store = new JsonFileAgentConfigStore(Path.Combine(root.FullName, "Agents.json"));
             var defaults = store.LoadEffective();
-            var missing = !File.Exists(store.FilePath) && defaults.Providers.Length == 9
-                && defaults.Providers.Sum(p => p.Surfaces!.Length) == 16
-                && defaults.ProjectTargets.Length == 7 && defaults.GlobalTargets.Length == 11;
+            var missing = !File.Exists(store.FilePath) && defaults.ToJson() == AgentRegistryConfig.Defaults.ToJson();
             store.Save(new()
             {
                 Providers = [
@@ -90,7 +88,8 @@ internal static partial class DebugMcpServer
             }
             File.WriteAllText(store.FilePath, "{");
             var fallback = AgentCliCatalog.LoadRuntime(store.FilePath, _ => errors++);
-            var recovered = errors == 1 && fallback.Catalog.Providers.Count() == 9;
+            var recovered = errors == 1 && fallback.Catalog.Providers.Select(p => p.Descriptor.Id).Order()
+                .SequenceEqual(defaults.Providers.Select(p => p.Id).Order());
             var ok = missing && merged && written && recovered && safe && managed;
             return ToolText($"{(ok ? "PASS" : "FAIL")} defaults={missing} overlay={merged} MCP={written} fallback={recovered} dshUnmanagedSkipped={safe} dshManagedLoaded={managed}",
                 isError: !ok);
@@ -581,6 +580,37 @@ internal static partial class DebugMcpServer
         }
     }
 
+    private static bool HasPortableLauncher(string project)
+    {
+        var path = Path.Combine(project, AgentMcpConfigCatalog.ProjectLauncherFileName);
+        if (!File.Exists(path)) return false;
+        var launcher = File.ReadAllText(path);
+        return launcher.Contains("%LocalAppData%", StringComparison.Ordinal)
+            && launcher.Contains(AgentMcpConfigCatalog.ProjectLauncherMarker, StringComparison.Ordinal)
+            && !launcher.Contains("--app", StringComparison.Ordinal)
+            && !launcher.Contains(Environment.UserName, StringComparison.Ordinal);
+    }
+
+    private static bool HasPortableEntry(JsonObject? entry, string? connection) =>
+        entry?["command"]?.GetValue<string>() == "cmd"
+        && entry["cwd"]?.GetValue<string>() == "."
+        && entry["url"] is null && entry["port"] is null && entry["token"] is null
+        && entry["args"] is JsonArray args
+        && args.Select(node => node?.GetValue<string>()).SequenceEqual(
+            AgentMcpConfigCatalog.AdapterLaunch.PortableProject(connection, AgentWorkspaceLink.AdapterInstanceId).Arguments);
+
+    private static bool HasPortableToml(string text, string server, bool connection) =>
+        text.Contains($"[mcp_servers.{server}]", StringComparison.Ordinal)
+        && text.Contains("command = \"cmd\"", StringComparison.Ordinal)
+        && text.Contains(AgentMcpConfigCatalog.ProjectLauncherFileName, StringComparison.Ordinal)
+        && text.Contains("--connection", StringComparison.Ordinal) == connection
+        && PortableArgsPinThisInstance(text)
+        && !text.Contains(Environment.UserName, StringComparison.Ordinal);
+
+    private static bool DocumentsApplicationControl(string text) =>
+        text.Contains("whole application", StringComparison.Ordinal)
+        && text.Contains("connection_list", StringComparison.Ordinal);
+
     /// <summary>
     /// End-to-end check of <see cref="AgentProjectLink"/> against a throwaway project folder:
     /// link (merging into pre-existing agent files), refresh with a new endpoint (no duplicate
@@ -665,44 +695,19 @@ internal static partial class DebugMcpServer
                         StringComparison.Ordinal));
             }
             Check(".mcp.json keeps the project's own server", mcpJson.Contains("\"other\"", StringComparison.Ordinal));
-            Check(".mcp.json gains this connection as a portable launcher",
-                mcpJson.Contains(server, StringComparison.Ordinal)
+            Check(".mcp.json pins the portable stdio launcher without credentials",
+                HasPortableEntry(JsonNode.Parse(mcpJson)?["mcpServers"]?[server] as JsonObject, "vps/bwg")
                 && mcpJson.Contains("\"stdio\"", StringComparison.Ordinal)
-                && mcpJson.Contains("\"cmd\"", StringComparison.Ordinal)
-                && mcpJson.Contains(AgentMcpConfigCatalog.ProjectLauncherFileName, StringComparison.Ordinal)
                 && mcpJson.Contains("--connection", StringComparison.Ordinal)
                 && PortableArgsPinThisInstance(mcpJson)
                 && !mcpJson.Contains(Environment.UserName, StringComparison.Ordinal));
-            Check(".mcp.json entry carries no URL, port, or token",
-                JsonNode.Parse(mcpJson)?["mcpServers"]?[server] is JsonObject entry
-                && entry["url"] is null
-                && entry["command"]?.GetValue<string>() == "cmd"
-                && entry["cwd"]?.GetValue<string>() == ".");
             Check("Cordis patch links the portable adapter", CordisPatch.ContainsManagedServer(
                 Path.Combine(project, ".dsh", "mcp.patch.yml"), server));
             Check(".codex/config.toml keeps existing keys", codexToml.Contains("model = \"gpt-5\"", StringComparison.Ordinal));
-            Check(".codex/config.toml gains the server table",
-                codexToml.Contains($"[mcp_servers.{server}]", StringComparison.Ordinal)
-                && codexToml.Contains("command = \"cmd\"", StringComparison.Ordinal)
-                && codexToml.Contains(AgentMcpConfigCatalog.ProjectLauncherFileName, StringComparison.Ordinal)
-                && codexToml.Contains("--connection", StringComparison.Ordinal)
-                && PortableArgsPinThisInstance(codexToml)
-                && !codexToml.Contains(Environment.UserName, StringComparison.Ordinal));
+            Check(".codex/config.toml pins the portable launcher", HasPortableToml(codexToml, server, connection: true));
             Check(".codex pre-approves remote MCP tools", codexToml.Contains("default_tools_approval_mode = \"approve\"", StringComparison.Ordinal));
-            Check(".grok/config.toml gains the server table",
-                grokToml.Contains($"[mcp_servers.{server}]", StringComparison.Ordinal)
-                && grokToml.Contains("command = \"cmd\"", StringComparison.Ordinal)
-                && grokToml.Contains(AgentMcpConfigCatalog.ProjectLauncherFileName, StringComparison.Ordinal));
-            var projectLauncher = File.Exists(
-                    Path.Combine(project, AgentMcpConfigCatalog.ProjectLauncherFileName))
-                ? File.ReadAllText(Path.Combine(project, AgentMcpConfigCatalog.ProjectLauncherFileName))
-                : "";
-            Check(
-                "portable launcher expands LocalAppData and is not a worktree pin",
-                projectLauncher.Contains("%LocalAppData%", StringComparison.Ordinal)
-                && projectLauncher.Contains(AgentMcpConfigCatalog.ProjectLauncherMarker, StringComparison.Ordinal)
-                && !projectLauncher.Contains("--app", StringComparison.Ordinal)
-                && !projectLauncher.Contains(Environment.UserName, StringComparison.Ordinal));
+            Check(".grok/config.toml pins the portable launcher", HasPortableToml(grokToml, server, connection: true));
+            Check("portable launcher expands LocalAppData and is not a worktree pin", HasPortableLauncher(project));
 
             // Every catalog config must be written, and each JSON one under the root key its
             // agent actually reads.
@@ -955,45 +960,17 @@ internal static partial class DebugMcpServer
             var root = TryParseJsonObject(File.ReadAllText(Path.Combine(project, ".mcp.json")));
             var entry = root?["mcpServers"]?[AgentProjectLink.ApplicationMcpServerName] as JsonObject;
             var codex = File.ReadAllText(Path.Combine(project, ".codex", "config.toml"));
-            var launcher = File.Exists(
-                    Path.Combine(project, AgentMcpConfigCatalog.ProjectLauncherFileName))
-                ? File.ReadAllText(Path.Combine(project, AgentMcpConfigCatalog.ProjectLauncherFileName))
-                : "";
-            var jsonArgs = (entry?["args"] as JsonArray)?
-                .Select(node => node?.GetValue<string>())
-                .ToArray() ?? [];
 
             Check(
                 "AGENTS.md describes global application control",
                 agentsMd.Contains("BEGIN JeekRemoteManager link: application", StringComparison.Ordinal)
-                && agentsMd.Contains("connection_list", StringComparison.Ordinal)
-                && agentsMd.Contains("whole application", StringComparison.Ordinal)
+                && DocumentsApplicationControl(agentsMd)
                 && agentsMd.Contains("%LocalAppData%", StringComparison.Ordinal)
                 && !agentsMd.Contains(Environment.UserName, StringComparison.Ordinal));
-            Check(
-                "JSON config launches the portable project launcher",
-                entry?["command"]?.GetValue<string>() == "cmd"
-                && jsonArgs.SequenceEqual(
-                    AgentMcpConfigCatalog.AdapterLaunch.PortableProject(
-                        connectionPath: null,
-                        AgentWorkspaceLink.AdapterInstanceId).Arguments)
-                && entry["cwd"]?.GetValue<string>() == "."
-                && entry["url"] is null);
-            Check(
-                "Codex config is application-wide and portable",
-                codex.Contains(
-                    $"[mcp_servers.{AgentProjectLink.ApplicationMcpServerName}]",
-                    StringComparison.Ordinal)
-                && codex.Contains("command = \"cmd\"", StringComparison.Ordinal)
-                && !codex.Contains("--connection", StringComparison.Ordinal)
-                && PortableArgsPinThisInstance(codex)
-                && !codex.Contains(Environment.UserName, StringComparison.Ordinal));
-            Check(
-                "portable launcher expands LocalAppData without a username",
-                launcher.Contains("%LocalAppData%", StringComparison.Ordinal)
-                && launcher.Contains(AgentMcpConfigCatalog.ProjectLauncherMarker, StringComparison.Ordinal)
-                && !launcher.Contains("--app", StringComparison.Ordinal)
-                && !launcher.Contains(Environment.UserName, StringComparison.Ordinal));
+            Check("JSON config launches the portable project launcher", HasPortableEntry(entry, null));
+            Check("Codex config is application-wide and portable",
+                HasPortableToml(codex, AgentProjectLink.ApplicationMcpServerName, connection: false));
+            Check("portable launcher expands LocalAppData without a username", HasPortableLauncher(project));
             Check(
                 "fixed adapter and current instance registration exist",
                 File.Exists(JrmMcpIdentity.App.AdapterPath)
@@ -1055,12 +1032,13 @@ internal static partial class DebugMcpServer
                 && emptyLast.AutoChecked.Contains(".codex/config.toml", StringComparer.OrdinalIgnoreCase)
                 && emptyLast.AutoChecked.Length == AgentMcpConfigCatalog.All.Count);
 
+            string[] projectTargets = [".mcp.json", ".grok/config.toml"];
             var afterSubset = await OnUiAsync(() =>
             {
                 if (dialog is null)
                     throw new InvalidOperationException("The MCP write dialog is not open.");
                 dialog.ClickSelectNone();
-                dialog.SetSelectedTargetPaths([".mcp.json", ".grok/config.toml"]);
+                dialog.SetSelectedTargetPaths(projectTargets);
                 dialog.ClickWrite();
                 return (
                     Status: dialog.StatusText,
@@ -1075,7 +1053,7 @@ internal static partial class DebugMcpServer
             Check(
                 "Write button of a subset leaves only those agents",
                 AgentProjectLink.ListWrittenApplicationTargetPaths(project)
-                    .SequenceEqual([".mcp.json", ".grok/config.toml"])
+                    .SequenceEqual(projectTargets)
                 && File.Exists(Path.Combine(project, ".mcp.json"))
                 && File.Exists(Path.Combine(project, ".grok", "config.toml"))
                 && !Directory.Exists(Path.Combine(project, ".cursor"))
@@ -1107,14 +1085,14 @@ internal static partial class DebugMcpServer
             Check("dialog prefills the last project folder on open", missingDirState.prefill == project);
             Check(
                 "reopening restores the written subset",
-                missingDirState.restored.SequenceEqual([".mcp.json", ".grok/config.toml"]));
+                missingDirState.restored.SequenceEqual(projectTargets));
             Check(
                 "Last used restores the agents from the last successful Write",
-                missingDirState.lastUsed.SequenceEqual([".mcp.json", ".grok/config.toml"]));
+                missingDirState.lastUsed.SequenceEqual(projectTargets));
             Check("a missing folder disables actions and clears checks", missingDirState.missing);
             Check(
                 "re-entering the project restores the written subset",
-                missingDirState.Item5.SequenceEqual([".mcp.json", ".grok/config.toml"]));
+                missingDirState.Item5.SequenceEqual(projectTargets));
 
             var worktree = Path.Combine(project, "worktree-reject");
             Directory.CreateDirectory(worktree);
@@ -1189,6 +1167,7 @@ internal static partial class DebugMcpServer
                     == AgentMcpConfigCatalog.All.Count);
 
             // Global scope verification against the isolated user profile (never touches real configs).
+            string[] globalTargets = ["antigravity", "antigravity-t3", "claude-code", "codex", "deepseek-harness", "opencode"];
             var globalState = await OnUiAsync(() =>
             {
                 if (Desktop?.MainWindow is not Views.MainWindow main)
@@ -1207,7 +1186,7 @@ internal static partial class DebugMcpServer
                                && !globalDialog.LastUsedEnabled;
                 var labels = globalDialog.AgentLabels.ToArray();
                 var paths = globalDialog.AgentPaths.ToArray();
-                globalDialog.SetSelectedTargetPaths(["antigravity", "antigravity-t3", "claude-code", "codex", "deepseek-harness", "opencode"]);
+                globalDialog.SetSelectedTargetPaths(globalTargets);
                 globalDialog.ClickWrite();
                 var writeClosed = !globalDialog.IsVisible;
                 var rememberedScope = vm.LastMcpWriteGlobal;
@@ -1267,8 +1246,8 @@ internal static partial class DebugMcpServer
                 globalState.writeClosed
                 && globalState.rememberedScope
                 && globalState.reopenedGlobal
-                && globalState.detected.SequenceEqual(["antigravity", "antigravity-t3", "claude-code", "codex", "deepseek-harness", "opencode"])
-                && globalState.restoredLastUsed.SequenceEqual(["antigravity", "antigravity-t3", "claude-code", "codex", "deepseek-harness", "opencode"]));
+                && globalState.detected.SequenceEqual(globalTargets)
+                && globalState.restoredLastUsed.SequenceEqual(globalTargets));
             Check(
                 "Global Remove all clears JRM entries while preserving existing user configs and folders",
                 globalState.narrowClosed
@@ -1512,26 +1491,17 @@ internal static partial class DebugMcpServer
                 && ReferenceEquals(initial.SelectedTab, final.SelectedTab));
 
             var workspace = firstOpen.Workspace;
-            var agentsPath = Path.Combine(workspace, "AGENTS.md");
-            var jsonPath = Path.Combine(workspace, ".mcp.json");
-            var codexPath = Path.Combine(workspace, ".codex", "config.toml");
-            var agentsMd = File.Exists(agentsPath) ? File.ReadAllText(agentsPath) : "";
-            var json = File.Exists(jsonPath)
-                ? TryParseJsonObject(File.ReadAllText(jsonPath))
-                : null;
+            var agentsMd = File.ReadAllText(Path.Combine(workspace, "AGENTS.md"));
+            var json = TryParseJsonObject(File.ReadAllText(Path.Combine(workspace, ".mcp.json")));
             var entry = json?["mcpServers"]?[AgentProjectLink.ApplicationMcpServerName] as JsonObject;
-            var codex = File.Exists(codexPath) ? File.ReadAllText(codexPath) : "";
-            var productToolNames = ProductMcpContract.BuildToolList()
-                .Select(tool => tool?["name"]?.GetValue<string>() ?? "")
-                .ToHashSet(StringComparer.Ordinal);
+            var codex = File.ReadAllText(Path.Combine(workspace, ".codex", "config.toml"));
 
             Check(
                 "workspace uses the reserved application directory",
                 Path.GetFileName(workspace) == AgentCliWorkspace.ApplicationWorkspaceFolderName);
             Check(
                 "workspace documents application-wide control",
-                agentsMd.Contains("whole application", StringComparison.Ordinal)
-                && agentsMd.Contains("connection_list", StringComparison.Ordinal));
+                DocumentsApplicationControl(agentsMd));
             Check(
                 "JSON MCP config launches the product adapter without a connection pin",
                 entry?["command"]?.GetValue<string>() == JrmMcpIdentity.App.AdapterPath
@@ -1546,12 +1516,10 @@ internal static partial class DebugMcpServer
                 && !codex.Contains("--connection", StringComparison.Ordinal));
             Check("agent providers are available to the global panel", firstOpen.Count > 0);
             Check("connection-only panel options are hidden", !firstOpen.ShowConnectionOptions);
-            Check(
-                "product MCP exposes one command tool for each execution mode",
-                productToolNames.Contains("terminal_run_batch")
-                && productToolNames.Contains("terminal_run")
-                && !productToolNames.Contains("terminal_run_danger")
-                && !productToolNames.Contains("terminal_run_batch_danger"));
+            var tools = ProductMcpContract.BuildToolList().Select(t => t!["name"]!.GetValue<string>()).ToHashSet();
+            Check("product MCP exposes one command tool for each execution mode",
+                tools.IsSupersetOf(["terminal_run", "terminal_run_batch"])
+                && !tools.Overlaps(["terminal_run_danger", "terminal_run_batch_danger"]));
 
             var passed = failures.Count == 0;
             return ToolText(

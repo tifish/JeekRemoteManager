@@ -21,7 +21,7 @@ public enum UpdateCheckOutcome
 /// fixed CNB + GitHub <c>latest</c> channel, single-integer Git commit count version (0 = dev),
 /// and self-replacement via the staged EXE's <c>--apply-update</c> mode.
 /// </summary>
-public static class AutoUpdateService
+public sealed class AutoUpdateService
 {
     public const string GitHubRepo = "tifish/JeekRemoteManager";
     public const string CnbRepo = "tifish-dev/JeekRemoteManager";
@@ -49,23 +49,27 @@ public static class AutoUpdateService
         packageFileName: PackageFileName);
 
     public static int LocalCommitCount { get; } = UpdateVersion.ReadEntryAssemblyMajor();
-    public static int RemoteCommitCount { get; private set; }
-    public static string FailureReason { get; private set; } = "";
+    public int RemoteCommitCount { get; private set; }
+    public string FailureReason { get; private set; } = "";
     private static DateTimeOffset? BuildTime { get; } = UpdateVersion.ReadBuildTime(Assembly.GetEntryAssembly());
     public static string? BuildTimeText { get; } = UpdateVersion.FormatBuildTime(BuildTime);
 
-    private static readonly AppUpdateClient Client = new(new UpdateOptions
+    internal static AutoUpdateService Default { get; } = new(new AppUpdateClient(new UpdateOptions
     {
         Sources = DefaultSources,
         AppExeName = "JeekRemoteManager.exe",
         StagingRoot = UpdateRoot,
         PreferredSourceCachePath = PreferredSourceCachePath,
         UserAgent = $"JeekRemoteManager/{LocalCommitCount}",
-    });
+    }));
 
-    private static UpdateCheckResult? _lastCheck;
-    private static string? _stagedExePath;
-    private static int _stagedVersion;
+    private readonly AppUpdateClient _client;
+
+    internal AutoUpdateService(AppUpdateClient client) => _client = client;
+
+    private UpdateCheckResult? _lastCheck;
+    private string? _stagedExePath;
+    private int _stagedVersion;
 
     public static int GetLocalCommitCount() => LocalCommitCount;
 
@@ -82,9 +86,9 @@ public static class AutoUpdateService
         return true;
     }
 
-    public static void CleanUp() => Client.CleanUp(AppContext.BaseDirectory);
+    public void CleanUp() => _client.CleanUp(AppContext.BaseDirectory);
 
-    public static async Task<UpdateCheckOutcome> HasUpdateAsync(bool allowDevCheck = false, CancellationToken cancellationToken = default)
+    public async Task<UpdateCheckOutcome> HasUpdateAsync(bool allowDevCheck = false, CancellationToken cancellationToken = default)
     {
         FailureReason = "";
         if (DebugInstanceContext.IsDebugBuild && !allowDevCheck)
@@ -92,7 +96,7 @@ public static class AutoUpdateService
 
         try
         {
-            var result = await Client.CheckAsync(allowDevCheck: allowDevCheck, cancellationToken).ConfigureAwait(false);
+            var result = await _client.CheckAsync(allowDevCheck: allowDevCheck, cancellationToken).ConfigureAwait(false);
             _lastCheck = result;
             if (result is null)
             {
@@ -110,12 +114,12 @@ public static class AutoUpdateService
         }
     }
 
-    public static string? TryGetReusableStagedExePath() =>
+    public string? TryGetReusableStagedExePath() =>
         _stagedVersion == RemoteCommitCount && !string.IsNullOrEmpty(_stagedExePath) && File.Exists(_stagedExePath)
             ? _stagedExePath
             : null;
 
-    public static async Task<string?> DownloadAndStageAsync(
+    public async Task<string?> DownloadAndStageAsync(
         IReadOnlyList<string>? urls = null,
         IProgress<UpdateDownloadProgress>? progress = null,
         CancellationToken cancellationToken = default)
@@ -135,7 +139,7 @@ public static class AutoUpdateService
                 check = check with { Sources = customSources };
             }
 
-            var (stagedExe, _) = await Client.DownloadAndStageAsync(check, progress, cancellationToken).ConfigureAwait(false);
+            var (stagedExe, _) = await _client.DownloadAndStageAsync(check, progress, cancellationToken).ConfigureAwait(false);
             _stagedExePath = stagedExe;
             _stagedVersion = check.Manifest.Version;
             return stagedExe;
@@ -147,7 +151,7 @@ public static class AutoUpdateService
         }
     }
 
-    public static bool LaunchInstall(string stagedExePath)
+    public bool LaunchInstall(string stagedExePath)
     {
         try
         {
@@ -157,7 +161,7 @@ public static class AutoUpdateService
                 return false;
             }
 
-            Client.LaunchApplyUpdate(stagedExePath, AppContext.BaseDirectory);
+            _client.LaunchApplyUpdate(stagedExePath, AppContext.BaseDirectory);
             return true;
         }
         catch (Exception ex)

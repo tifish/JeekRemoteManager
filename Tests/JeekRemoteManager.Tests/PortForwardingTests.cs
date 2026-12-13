@@ -59,4 +59,20 @@ public class PortForwardingTests
             Assert.Throws<InvalidOperationException>(() => SshDialer.ResolveJump(
                 connection, _ => new Connection { ConnectionId = "a" })).Message);
     }
+
+    [Fact]
+    public void Port_forwarding_parses_bracketed_ipv6_endpoints_in_split_and_compact_forms()
+    {
+        var specs = SshPortForwarding.Parse(
+            "L [::1]:8080 [::1]:5432\n"
+            + "L [::1]:8081:[2001:db8::1]:5433\n"
+            + "R [::]:9000 [2001:db8::2]:80\n"
+            + "D [::1]:1080\n");
+
+        Assert.Equal(4, specs.Count);
+        Assert.Equal(new PortForwardSpec('L', "::1", 8080, "::1", 5432), specs[0]);
+        Assert.Equal(new PortForwardSpec('L', "::1", 8081, "2001:db8::1", 5433), specs[1]);
+        Assert.Equal(new PortForwardSpec('R', "::", 9000, "2001:db8::2", 80), specs[2]);
+        Assert.Equal(new PortForwardSpec('D', "::1", 1080, "", 0), specs[3]);
+    }
 }

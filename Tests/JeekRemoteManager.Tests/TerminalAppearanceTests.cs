@@ -4,13 +4,11 @@ namespace JeekRemoteManager.Tests;
 
 public class TerminalAppearanceTests
 {
-    [Fact]
-    public void Unknown_scheme_falls_back_to_default() =>
-        Assert.Equal(TerminalAppearance.DefaultSchemeName, TerminalAppearance.NormalizeSchemeName("no such scheme"));
-
-    [Fact]
-    public void Scheme_names_match_case_insensitively() =>
-        Assert.Equal("Dracula", TerminalAppearance.NormalizeSchemeName("dracula"));
+    [Theory]
+    [InlineData("no such scheme", TerminalAppearance.DefaultSchemeName)]
+    [InlineData("dracula", "Dracula")]
+    public void Scheme_names_are_normalized(string input, string expected) =>
+        Assert.Equal(expected, TerminalAppearance.NormalizeSchemeName(input));
 
     [Fact]
     public void Every_scheme_has_a_full_palette() =>

@@ -122,4 +122,13 @@ public sealed class MasterKeyCacheAndLazyBastionTests : IDisposable
         Assert.NotNull(templated.ResolvedBastionProfile);
         Assert.Equal(profileId, templated.ResolvedBastionProfile!.Id);
     }
+
+    [Fact]
+    public void MasterKeyService_and_PasswordProtector_handle_empty_and_locked_state()
+    {
+        Assert.Equal("", MasterKeyService.EncryptWithPassword("pw", ""));
+
+        MasterKeyService.Current = null;
+        Assert.Equal("", PasswordProtector.Encrypt("secret"));
+    }
 }

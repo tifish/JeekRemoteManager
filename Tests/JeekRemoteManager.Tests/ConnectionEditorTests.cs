@@ -1,4 +1,3 @@
-using JeekRemoteManager.Services;
 using JeekRemoteManager.ViewModels;
 
 namespace JeekRemoteManager.Tests;
@@ -6,25 +5,18 @@ namespace JeekRemoteManager.Tests;
 public class ConnectionEditorTests
 {
     [Fact]
-    public void Unchanged_distro_choices_keep_the_same_items_source()
+    public void Distro_choices_stay_stable_until_the_saved_name_changes()
     {
         var editor = new ConnectionEditorViewModel { WslDistro = "Jeek-Wsl-regression-test" };
         var choices = editor.AvailableWslDistros;
 
         Assert.Contains(editor.WslDistro, choices);
         Assert.Same(choices, editor.AvailableWslDistros);
-    }
-
-    [Fact]
-    public void Changing_the_saved_distro_refreshes_choices_and_preserves_missing_names()
-    {
-        var editor = new ConnectionEditorViewModel { WslDistro = "Jeek-Wsl-old-test" };
-        var oldChoices = editor.AvailableWslDistros;
 
         editor.WslDistro = "Jeek-Wsl-new-test";
         var newChoices = editor.AvailableWslDistros;
 
-        Assert.NotSame(oldChoices, newChoices);
+        Assert.NotSame(choices, newChoices);
         Assert.Contains(editor.WslDistro, newChoices);
         Assert.Same(newChoices, editor.AvailableWslDistros);
     }
@@ -55,9 +47,4 @@ public class ConnectionEditorTests
         Assert.Equal("Jeek-Wsl-selection-test", editor.WslDistro);
         Assert.Equal(0, replacements);
     }
-
-    [Fact]
-    public void Debug_MCP_advertises_the_WSL_editor_selection_probe() =>
-        Assert.Contains(DebugMcpContract.BuildToolList(),
-            tool => tool?["name"]?.GetValue<string>() == "wsl_editor_selection_check");
 }

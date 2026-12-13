@@ -203,4 +203,105 @@ public sealed class ConnectionStoreTests : IDisposable
             try { File.Delete(outsideFile); } catch { /* ignore */ }
         }
     }
+
+    [Theory]
+    [InlineData(".", "Unnamed")]
+    [InlineData("..", "Unnamed")]
+    [InlineData("CON", "_CON")]
+    [InlineData("nul.txt", "_nul.txt")]
+    [InlineData("name. ", "name")]
+    [InlineData("normal-server", "normal-server")]
+    public void Connection_store_sanitize_name_blocks_reserved_and_dot_names(string raw, string expected) =>
+        Assert.Equal(expected, ConnectionStore.SanitizeName(raw));
+
+    [Fact]
+    public void Connection_store_enumerates_passphrases_and_script_secret_blobs()
+    {
+        var root = _root;
+        var store = _store;
+        var pw = MasterKeyService.EncryptWithPassword("pw", "login-secret");
+        var pp = MasterKeyService.EncryptWithPassword("pw", "key-passphrase");
+        var sp = MasterKeyService.EncryptWithPassword("pw", "script-secret");
+
+        store.Save(new Connection
+        {
+            Name = "srv",
+            EncryptedPassword = pw,
+            EncryptedPrivateKeyPassphrase = pp,
+            ScriptBindings =
+            [
+                new ConnectionScriptBinding
+                {
+                    Name = "demo",
+                    Params =
+                    [
+                        new ConnectionScriptParameterValue { Name = "PLAIN", Value = "hello" },
+                        new ConnectionScriptParameterValue { Name = "TOKEN", Value = sp },
+                    ],
+                },
+            ],
+        }, root);
+
+        var blobs = store.EnumerateStoredPasswordBlobs().ToHashSet(StringComparer.Ordinal);
+        Assert.Contains(pw, blobs);
+        Assert.Contains(pp, blobs);
+        Assert.Contains(sp, blobs);
+        Assert.DoesNotContain("hello", blobs);
+    }
+
+    [Fact]
+    public void FinalShellImporter_imports_nested_folders_trims_hosts_and_skips_blank_hosts()
+    {
+        var root = _root;
+        var connDir = Path.Combine(root, "finalshell");
+        var storeDir = Path.Combine(root, "store");
+        Directory.CreateDirectory(Path.Combine(connDir, "grp1", "sub1"));
+        File.WriteAllText(
+            Path.Combine(connDir, "root_connect_config.json"),
+            """{"conection_type":100,"name":"RootBox","host":"10.0.0.1","port":22,"user_name":"root"}""");
+        File.WriteAllText(Path.Combine(connDir, "grp1", "folder.json"), """{"name":"Prod"}""");
+        File.WriteAllText(Path.Combine(connDir, "grp1", "sub1", "folder.json"), """{"name":"EU"}""");
+        File.WriteAllText(
+            Path.Combine(connDir, "grp1", "sub1", "eu_connect_config.json"),
+            """{"conection_type":100,"name":"EuBox","host":"10.0.0.2","port":22,"user_name":"ubuntu"}""");
+
+        File.WriteAllText(Path.Combine(connDir, "blank_connect_config.json"),
+            """{"conection_type":100,"host":"   ","port":22,"user_name":"root","name":"empty"}""");
+        File.WriteAllText(Path.Combine(connDir, "valid_connect_config.json"),
+            """{"conection_type":100,"host":"  10.0.0.5  ","port":22,"user_name":"root","name":"valid"}""");
+
+        var store = new ConnectionStore(storeDir);
+        var result = new FinalShellImporter(store).Import(connDir);
+        Assert.Equal(3, result.Imported);
+        Assert.Equal(1, result.Skipped);
+        Assert.Equal("10.0.0.5", store.TryLoadByTreePath("valid")?.Host);
+        Assert.Equal(2, result.Folders);
+        Assert.True(File.Exists(Path.Combine(storeDir, "RootBox" + ConnectionStore.FileExtension)));
+        Assert.True(File.Exists(Path.Combine(storeDir, "Prod", "EU", "EuBox" + ConnectionStore.FileExtension)));
+    }
+
+    [Fact]
+    public void Connection_store_handles_trailing_slash_rename_invalidates_text_cache_and_guards_corrupt_mfa()
+    {
+        var root = _root;
+        var connectionsRoot = Path.Combine(root, "Connections");
+        var store = new ConnectionStore(connectionsRoot);
+        var folder = store.CreateFolder(connectionsRoot, "team");
+        var renamed = store.RenameFolder(folder + Path.DirectorySeparatorChar, "team-renamed");
+        Assert.Equal("team-renamed", Path.GetFileName(renamed));
+        Assert.True(Directory.Exists(renamed));
+
+        var conn = new Connection { Type = ConnectionType.Ssh, Name = "srv", Host = "10.0.0.1", Port = 22, Username = "root" };
+        var saved = store.Save(conn, renamed);
+        // Warm cache via FindById, then overwrite with same byte length and verify cache does not return stale host.
+        Assert.Equal("10.0.0.1", store.TryLoadById(conn.ConnectionId)?.Host);
+        conn.Host = "10.0.0.2";
+        store.SaveInPlace(conn, saved);
+        Assert.Equal("10.0.0.2", store.TryLoadById(conn.ConnectionId)?.Host);
+
+        var mfaDir = Path.Combine(root, "SshMfaProfiles");
+        Directory.CreateDirectory(mfaDir);
+        File.WriteAllText(Path.Combine(mfaDir, "broken.json"), "{ not valid json");
+        Assert.True(store.HasAnySshMfaProfiles());
+    }
 }

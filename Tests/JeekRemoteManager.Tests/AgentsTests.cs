@@ -12,19 +12,26 @@ public sealed class AgentsTests : IDisposable
 
     public void Dispose() => Directory.Delete(root, true);
 
+    private const string PatchPath = ".dsh/mcp.patch.yml";
+
+    private string CreatePatchPath()
+    {
+        var path = Path.Combine(root, PatchPath);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        return path;
+    }
+
     [Fact]
     public void CordisRoundTripKeepsScriptsCommentsBomAndMissingFinalNewline()
     {
-        const string relative = ".dsh/mcp.patch.yml";
-        var path = Path.Combine(root, relative);
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var path = CreatePatchPath();
         const string original = "# mine\r\n- insert:\r\n    - id: existing\n      config: !!js |\r\n        return { id: 2 }";
         File.WriteAllText(path, original, System.Text.Encoding.UTF8);
         var bytes = File.ReadAllBytes(path);
         var name = new string('a', 45);
         var server = new McpServerDefinition(name, new("O'Brien", ["--one", "!!js"], ".",
             new Dictionary<string, string> { ["KEY"] = "a'b" }), new(McpApprovalMode.AllowServer));
-        manager.WriteProject(root, server, "test", [relative]);
+        manager.WriteProject(root, server, "test", [PatchPath]);
         var text = File.ReadAllText(path);
         Assert.EndsWith(original, text);
         Assert.Contains("name: '@deepseek-ai/dsh-mcp-client'", text);
@@ -37,14 +44,14 @@ public sealed class AgentsTests : IDisposable
         Assert.Matches("^[A-Za-z0-9_-]{32}$", CordisPatch.ServerName(name));
         Assert.NotEqual(CordisPatch.ServerName(name), CordisPatch.ServerName(name + "b"));
         Assert.NotEqual(CordisPatch.ServerName("a.b"), CordisPatch.ServerName("a-b"));
-        Assert.Contains(relative, McpConfigManager.ListWrittenTargetPaths(root, name));
-        manager.WriteProject(root, Server, "other", [relative]);
-        manager.WriteProject(root, new(name, new("updated", [])), "update", [relative]);
+        Assert.Contains(PatchPath, McpConfigManager.ListWrittenTargetPaths(root, name));
+        manager.WriteProject(root, Server, "other", [PatchPath]);
+        manager.WriteProject(root, new(name, new("updated", [])), "update", [PatchPath]);
         Assert.DoesNotContain("O''Brien", File.ReadAllText(path));
         Assert.Contains("command: 'updated'", File.ReadAllText(path));
         manager.RemoveProject(root, server);
         Assert.False(CordisPatch.ContainsManagedServer(path, Server.Name));
-        Assert.Contains(relative, McpConfigManager.ListWrittenTargetPaths(root, Server.Name));
+        Assert.Contains(PatchPath, McpConfigManager.ListWrittenTargetPaths(root, Server.Name));
         manager.RemoveProject(root, Server);
         Assert.Equal(bytes, File.ReadAllBytes(path));
     }
@@ -58,30 +65,14 @@ public sealed class AgentsTests : IDisposable
     [InlineData("\"text\n    ? &anchor *alias {}\"")]
     public void CordisPreservesYamlIndicatorsInsideScalars(string value)
     {
-        const string relative = ".dsh/mcp.patch.yml";
-        var path = Path.Combine(root, relative);
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var path = CreatePatchPath();
         var original = "- config: " + value;
         File.WriteAllText(path, original);
-        manager.WriteProject(root, Server, "rules", [relative]);
+        manager.WriteProject(root, Server, "rules", [PatchPath]);
         Assert.EndsWith(original, File.ReadAllText(path));
-        Assert.Contains(relative, McpConfigManager.ListWrittenTargetPaths(root, Server.Name));
+        Assert.Contains(PatchPath, McpConfigManager.ListWrittenTargetPaths(root, Server.Name));
         Assert.Equal(!value.StartsWith("!!js", StringComparison.Ordinal), CordisPatch.ContainsManagedServer(path));
         manager.RemoveProject(root, Server);
-        Assert.Equal(original, File.ReadAllText(path));
-    }
-
-    [Theory]
-    [InlineData("- ? serverName\n  : other")]
-    [InlineData("- config:\n    ? [a, b]\n    : other")]
-    public void CordisRejectsExplicitKeysWithoutNameConflict(string original)
-    {
-        const string relative = ".dsh/mcp.patch.yml";
-        var path = Path.Combine(root, relative);
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.WriteAllText(path, original);
-        var error = Assert.Throws<InvalidOperationException>(() => manager.WriteProject(root, Server, "rules", [relative]));
-        Assert.Contains("explicit YAML key", error.Message);
         Assert.Equal(original, File.ReadAllText(path));
     }
 
@@ -90,15 +81,13 @@ public sealed class AgentsTests : IDisposable
     [InlineData("GITHUB_TOKEN: '!!js literal' # !!js comment", true)]
     public void CordisPreservesForeignEnvironmentButNeverAutoLoadsScripts(string variable, bool load)
     {
-        const string relative = ".dsh/mcp.patch.yml";
-        var path = Path.Combine(root, relative);
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var path = CreatePatchPath();
         var original = "# existing\n- insert:\n    - id: existing\n      config:\n        serverName: other\n        env:\n          " + variable;
         File.WriteAllText(path, original);
-        manager.WriteProject(root, Server, "rules", [relative]);
+        manager.WriteProject(root, Server, "rules", [PatchPath]);
         Assert.EndsWith(original, File.ReadAllText(path));
         Assert.Equal(load, CordisPatch.ContainsManagedServer(path));
-        Assert.Contains(relative, McpConfigManager.ListWrittenTargetPaths(root, Server.Name));
+        Assert.Contains(PatchPath, McpConfigManager.ListWrittenTargetPaths(root, Server.Name));
         manager.RemoveProject(root, Server);
         Assert.Equal(original, File.ReadAllText(path));
     }
@@ -132,16 +121,17 @@ public sealed class AgentsTests : IDisposable
     [InlineData("- insert: { id: jeek-sample-server }")]
     [InlineData("- insert:\n    - id: 'jeek-sample-server'")]
     [InlineData("- insert:\n    - config:\n        \"serverName\": \"sample-server\" # mine")]
-    public void CordisRejectsAmbiguousOrConflictingYaml(string original)
+    [InlineData("- ? serverName\n  : other", "explicit YAML key")]
+    [InlineData("- config:\n    ? [a, b]\n    : other", "explicit YAML key")]
+    public void CordisRejectsAmbiguousOrConflictingYaml(string original, string? reason = null)
     {
-        const string relative = ".dsh/mcp.patch.yml";
-        var path = Path.Combine(root, relative);
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var path = CreatePatchPath();
         File.WriteAllText(path, original);
-        Assert.Throws<InvalidOperationException>(() => manager.WriteProject(root, Server, "rules", [relative]));
+        var error = Assert.Throws<InvalidOperationException>(() => manager.WriteProject(root, Server, "rules", [PatchPath]));
+        if (reason is not null) Assert.Contains(reason, error.Message);
         Assert.Equal(original, File.ReadAllText(path));
         File.Delete(path);
-        manager.WriteProject(root, Server, "rules", [relative]);
+        manager.WriteProject(root, Server, "rules", [PatchPath]);
         File.AppendAllText(path, original);
         Assert.False(CordisPatch.ContainsManagedServer(path));
         Assert.False(CordisPatch.ContainsManagedServer(path, Server.Name));
@@ -150,9 +140,8 @@ public sealed class AgentsTests : IDisposable
     [Fact]
     public void CordisRejectsBrokenMarkersAndCleansOnlyProjectFolder()
     {
-        const string relative = ".dsh/mcp.patch.yml";
-        var path = Path.Combine(root, relative);
-        manager.WriteProject(root, Server, "rules", [relative]);
+        var path = Path.Combine(root, PatchPath);
+        manager.WriteProject(root, Server, "rules", [PatchPath]);
         var text = File.ReadAllText(path);
         var body = text[(text.IndexOf('\n') + 1)..text.LastIndexOf('#')].Replace("\r\n", "\n");
         static string Digest(string value) => Convert.ToHexStringLower(

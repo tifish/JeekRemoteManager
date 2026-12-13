@@ -2,7 +2,10 @@ using System.IO.Compression;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
+using Jeek.Avalonia.Localization;
+using JeekTools;
 using JeekRemoteManager.Services;
+using JeekRemoteManager.ViewModels;
 using JeekTools.Update;
 
 namespace JeekRemoteManager.Tests;
@@ -64,6 +67,72 @@ public class AutoUpdaterTests
         Assert.False(result.Ok);
         Assert.True(result.TimedOut);
         Assert.Equal(16 * 1024, result.Bytes);
+    }
+
+    [Fact]
+    public async Task Postponed_update_reuses_the_staged_executable_and_confirms_once_per_attempt()
+    {
+        using var root = new TestDirectory();
+        using var fixture = new DownloadFixture();
+        var updates = new AutoUpdateService(fixture.CreateClient());
+        var settings = new SettingsService(Path.Combine(root.Path, "machine.json"), Path.Combine(root.Path, "roaming.json"));
+        settings.Settings.StorageLocation = StorageLocation.CustomDirectory;
+        settings.Settings.CustomStoragePath = root.Path;
+        var vm = new MainWindowViewModel(new ConnectionStore(settings.ResolveConnectionsRoot()), new ConnectionLauncher(), settings);
+        var events = new List<string>();
+        var accept = false;
+        vm.ConfirmAsync = (title, message) =>
+        {
+            Assert.NotNull(updates.TryGetReusableStagedExePath());
+            Assert.Equal(Localizer.Get("DialogUpdateReadyTitle"), title);
+            Assert.Equal(string.Format(Localizer.Get("DialogUpdateReadyMessage"), AutoUpdateService.LocalCommitCount, 1000), message);
+            events.Add("confirm");
+            return Task.FromResult(accept);
+        };
+        bool Launch(string path)
+        {
+            events.Add(path);
+            return true;
+        }
+
+        try
+        {
+            await vm.PromptUpdateAsync(false, await updates.HasUpdateAsync(allowDevCheck: true), updates, Launch);
+            Assert.Equal(["confirm"], events);
+            Assert.Equal(Localizer.Get("StatusUpdatePostponed"), vm.StatusMessage);
+            var staged = Assert.IsType<string>(updates.TryGetReusableStagedExePath());
+            var requests = fixture.PackageRequests;
+            Assert.True(requests > 0);
+
+            accept = true;
+            await vm.PromptUpdateAsync(true, await updates.HasUpdateAsync(allowDevCheck: true), updates, Launch);
+            Assert.Equal(["confirm", "confirm", staged], events);
+            Assert.Equal(requests, fixture.PackageRequests);
+
+            fixture.Version++;
+            Assert.Equal(UpdateCheckOutcome.Available, await updates.HasUpdateAsync(allowDevCheck: true));
+            Assert.Null(updates.TryGetReusableStagedExePath());
+            fixture.Version--;
+            Assert.Equal(UpdateCheckOutcome.Available, await updates.HasUpdateAsync(allowDevCheck: true));
+            Assert.Equal(staged, updates.TryGetReusableStagedExePath());
+            File.Delete(staged);
+            Assert.Null(updates.TryGetReusableStagedExePath());
+        }
+        finally
+        {
+            vm.Detach();
+        }
+    }
+
+    [Fact]
+    public void Update_staging_and_self_replacement_use_the_expected_entry_points()
+    {
+        Assert.Equal(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "JeekRemoteManager", "Update"), AutoUpdateService.UpdateRoot);
+        Assert.False(SelfUpdateApplier.TryHandleApplyUpdate(["--apply-update"], out _));
+        using var root = new TestDirectory();
+        Assert.Throws<System.ComponentModel.Win32Exception>(() =>
+            SelfUpdateApplier.LaunchApplyUpdate(Path.Combine(root.Path, "missing.exe"), root.Path));
     }
 
     [Fact]
@@ -208,6 +277,9 @@ public class AutoUpdaterTests
     {
         private readonly string _root = Path.Combine(Path.GetTempPath(), "JrmUpdaterTests", Guid.NewGuid().ToString("N"));
         private readonly Handler _handler;
+        private int _packageRequests;
+        public int PackageRequests => Volatile.Read(ref _packageRequests);
+        public int Version { get; set; } = 1000;
         public byte[] Payload { get; } = Encoding.UTF8.GetBytes("test-binary-payload-1234567890");
 
         public DownloadFixture(bool httpFailures = false)
@@ -218,12 +290,13 @@ public class AutoUpdaterTests
                 entry.Write(Payload);
             var package = archive.ToArray();
             var sha = Convert.ToHexString(SHA256.HashData(package)).ToLowerInvariant();
-            var manifestJson = $"{{\"version\":1000,\"displayVersion\":\"v1000\",\"tag\":\"latest\",\"file\":\"TestApp.zip\",\"size\":{package.Length},\"sha256\":\"{sha}\",\"notes\":\"test\"}}";
+            string ManifestJson() => $"{{\"version\":{Version},\"displayVersion\":\"v{Version}\",\"tag\":\"latest\",\"file\":\"TestApp.zip\",\"size\":{package.Length},\"sha256\":\"{sha}\",\"notes\":\"test\"}}";
 
             _handler = new Handler(request =>
             {
                 if (request.RequestUri!.AbsolutePath.EndsWith("latest.json"))
-                    return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(manifestJson) };
+                    return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(ManifestJson()) };
+                Interlocked.Increment(ref _packageRequests);
                 if (httpFailures || request.RequestUri.Host == "cnb.test")
                     return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
                 return Response(new ChunkStream(package, 4096, delayMilliseconds: 1));

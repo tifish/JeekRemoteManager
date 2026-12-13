@@ -75,7 +75,7 @@ public partial class MainWindowViewModel
     /// </summary>
     public async Task RunBackgroundUpdateChecksAsync()
     {
-        AutoUpdateService.CleanUp();
+        AutoUpdateService.Default.CleanUp();
         try
         {
             var shutdownToken = _updateLoopShutdown.Token;
@@ -126,7 +126,7 @@ public partial class MainWindowViewModel
     {
         try
         {
-            var outcome = await AutoUpdateService.HasUpdateAsync().ConfigureAwait(false);
+            var outcome = await AutoUpdateService.Default.HasUpdateAsync().ConfigureAwait(false);
             if (outcome != UpdateCheckOutcome.Available)
                 return;
 
@@ -145,7 +145,7 @@ public partial class MainWindowViewModel
     private async Task CheckForUpdates()
     {
         StatusMessage = L("StatusCheckingUpdates");
-        var outcome = await AutoUpdateService.HasUpdateAsync();
+        var outcome = await AutoUpdateService.Default.HasUpdateAsync();
         await PromptUpdateAsync(silentIfUpToDate: false, outcome);
     }
 
@@ -185,7 +185,14 @@ public partial class MainWindowViewModel
 
     private async Task PromptUpdateAsync(bool silentIfUpToDate, UpdateCheckOutcome? known = null)
     {
-        var outcome = known ?? await AutoUpdateService.HasUpdateAsync();
+        var updates = AutoUpdateService.Default;
+        var outcome = known ?? await updates.HasUpdateAsync();
+        await PromptUpdateAsync(silentIfUpToDate, outcome, updates, updates.LaunchInstall);
+    }
+
+    internal async Task PromptUpdateAsync(bool silentIfUpToDate, UpdateCheckOutcome outcome,
+        AutoUpdateService updates, Func<string, bool> launchInstall)
+    {
         switch (outcome)
         {
             case UpdateCheckOutcome.Available:
@@ -194,7 +201,7 @@ public partial class MainWindowViewModel
 
                 // Reuse a package already staged in this session when its version matches
                 // the latest manifest; otherwise download and stage into LocalAppData.
-                string? stagedExePath = AutoUpdateService.TryGetReusableStagedExePath();
+                string? stagedExePath = updates.TryGetReusableStagedExePath();
                 if (stagedExePath is null)
                 {
                     _updateDownloadInProgress = true;
@@ -203,7 +210,7 @@ public partial class MainWindowViewModel
                         var progress = new Progress<UpdateDownloadProgress>(p =>
                             StatusMessage = L("StatusDownloadingUpdate", FormatUpdateDownloadProgress(p)));
                         StatusMessage = L("StatusDownloadingUpdate", "");
-                        stagedExePath = await AutoUpdateService.DownloadAndStageAsync(progress: progress);
+                        stagedExePath = await updates.DownloadAndStageAsync(progress: progress);
                     }
                     finally
                     {
@@ -212,7 +219,7 @@ public partial class MainWindowViewModel
 
                     if (stagedExePath is null)
                     {
-                        StatusMessage = L("StatusUpdateDownloadFailed", AutoUpdateService.FailureReason ?? "");
+                        StatusMessage = L("StatusUpdateDownloadFailed", updates.FailureReason ?? "");
                         return;
                     }
                 }
@@ -224,7 +231,7 @@ public partial class MainWindowViewModel
                     L("DialogUpdateReadyTitle"),
                     L("DialogUpdateReadyMessage",
                         AutoUpdateService.LocalCommitCount,
-                        AutoUpdateService.RemoteCommitCount));
+                        updates.RemoteCommitCount));
                 if (!restart)
                 {
                     StatusMessage = L("StatusUpdatePostponed");
@@ -234,7 +241,7 @@ public partial class MainWindowViewModel
                 FlushPendingAutoSave();
                 FlushSettings();
 
-                if (!AutoUpdateService.LaunchInstall(stagedExePath))
+                if (!launchInstall(stagedExePath))
                 {
                     StatusMessage = L("StatusUpdateLauncherFail");
                     return;
@@ -256,7 +263,7 @@ public partial class MainWindowViewModel
 
             case UpdateCheckOutcome.Failed:
                 if (!silentIfUpToDate)
-                    StatusMessage = L("StatusUpdateFailed", AutoUpdateService.FailureReason ?? "");
+                    StatusMessage = L("StatusUpdateFailed", updates.FailureReason ?? "");
                 break;
         }
     }

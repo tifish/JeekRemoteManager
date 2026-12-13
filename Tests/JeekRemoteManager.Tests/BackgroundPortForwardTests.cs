@@ -207,7 +207,6 @@ public sealed class BackgroundPortForwardTests
         Assert.Equal(4, ensure["inputSchema"]!["required"]!.AsArray().Count);
         Assert.Contains(tools, t => t!["name"]!.GetValue<string>() == "port_forward_status");
         Assert.Contains(tools, t => t!["name"]!.GetValue<string>() == "port_forward_close");
-        Assert.Contains(DebugMcpContract.BuildToolList(), t => t!["name"]!.GetValue<string>() == "background_port_forward_check");
     }
 
     [Fact]

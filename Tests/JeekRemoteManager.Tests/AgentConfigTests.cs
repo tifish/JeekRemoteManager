@@ -1,4 +1,5 @@
 using System.Text.Json;
+using JeekRemoteManager.Models;
 using JeekRemoteManager.Services;
 using JeekTools.Agents;
 using JeekTools.Agents.Windows;
@@ -14,6 +15,7 @@ public class AgentConfigTests : IDisposable
     public void NullCollectionsPreserveDefaultsAndSiblingOverrides()
     {
         var defaults = AgentRegistryConfig.Defaults;
+        var original = defaults.ToJson();
         var overlay = AgentRegistryConfig.Parse("""
             {"Providers":null,"GlobalTargets":null,
              "ProjectTargets":[{"Id":"codex","Path":"custom/config.toml","Format":null}]}
@@ -23,13 +25,8 @@ public class AgentConfigTests : IDisposable
         Assert.Equal(defaults.GlobalTargets, merged.GlobalTargets);
         var codex = defaults.ProjectTargets.Single(t => t.Id == "codex");
         Assert.Equal(codex with { Path = "custom/config.toml" }, merged.ProjectTargets.Single(t => t.Id == "codex"));
-    }
 
-    [Fact]
-    public void NullNestedFieldsMergeLikeOmittedFields()
-    {
-        var defaults = AgentRegistryConfig.Defaults;
-        var overlay = AgentRegistryConfig.Parse("""
+        var nested = AgentRegistryConfig.Parse("""
             {"ProjectTargets":null,"Providers":[{"Id":"pi","Surfaces":null},
              {"Id":"codex","DisplayName":null,"Surfaces":[{"Id":"terminal","Install":null,
               "LaunchModes":null,"Probe":{"Executables":null},"Launch":{"Arguments":null},"Enabled":false}]}]}
@@ -38,7 +35,8 @@ public class AgentConfigTests : IDisposable
             {"Providers":[{"Id":"codex","Surfaces":[{"Id":"terminal","Enabled":false}]}]}
             """);
         Assert.Equal(AgentRegistryConfig.Merge(defaults, omitted).ToJson(),
-            AgentRegistryConfig.Merge(defaults, overlay).ToJson());
+            AgentRegistryConfig.Merge(defaults, nested).ToJson());
+        Assert.Equal(original, defaults.ToJson());
     }
 
     [Fact]
@@ -47,8 +45,15 @@ public class AgentConfigTests : IDisposable
         var json = AgentRegistryConfig.Defaults.ToJson();
         var defaults = AgentRegistryConfig.Parse(json);
         Assert.Equal(json, defaults.ToJson());
-        Assert.Equal(9, defaults.Providers.Length);
-        Assert.Equal(16, defaults.Providers.Sum(p => p.Surfaces!.Length));
+        string[] required = [
+            "antigravity/terminal", "antigravity/desktop", "antigravity/ide",
+            "claude/terminal", "claude/desktop", "codex/terminal", "codex/desktop",
+            "deepseek-harness/terminal", "deepseek-harness/desktop", "copilot/terminal", "copilot/desktop",
+            "grok/terminal", "grok/desktop", "opencode/terminal", "pi/terminal", "t3-code/desktop"
+        ];
+        var surfaces = defaults.Providers.SelectMany(p => p.Surfaces!.Select(s => $"{p.Id}/{s.Id}")).ToArray();
+        Assert.Distinct(surfaces, StringComparer.OrdinalIgnoreCase);
+        Assert.Empty(required.Except(surfaces));
         var config = AgentRegistryConfig.Parse("""
             { // partial, case-insensitive override
               "providers":[{"id":"CODEX","surfaces":[
@@ -63,11 +68,12 @@ public class AgentConfigTests : IDisposable
         Assert.Contains("codex.exe", cli.Probe.Executables!);
         Assert.Equal(["--no-alt-screen"], cli.Launch!.Arguments!);
         var runtime = WindowsAgents.Create(config: merged);
-        Assert.Equal(8, runtime.Catalog.Providers.Count());
+        Assert.Equal(defaults.Providers.Select(p => p.Id).Except(["pi"]).Order(),
+            runtime.Catalog.Providers.Select(p => p.Descriptor.Id).Order());
         Assert.Single(runtime.Catalog["codex"].Descriptor.Surfaces);
-        Assert.Equal(6, runtime.Targets.Projects.Count);
+        Assert.Equal(defaults.ProjectTargets.Length - 1, runtime.Targets.Projects.Count);
         Assert.Contains(runtime.Targets.Projects, t => t.RelativePath == "new/config.toml" && t.SupportsApprovalMode);
-        Assert.Equal(10, runtime.Targets.Globals.Count);
+        Assert.Equal(defaults.GlobalTargets.Length - 1, runtime.Targets.Globals.Count);
         Assert.Equal(json, defaults.ToJson());
     }
 
@@ -89,7 +95,8 @@ public class AgentConfigTests : IDisposable
         Exception? error = null;
         var runtime = AgentCliCatalog.LoadRuntime(store.FilePath, ex => error = ex);
         Assert.IsType<JsonException>(error);
-        Assert.Equal(9, runtime.Catalog.Providers.Count());
+        Assert.Equal(AgentRegistryConfig.Defaults.Providers.Select(p => p.Id).Order(),
+            runtime.Catalog.Providers.Select(p => p.Descriptor.Id).Order());
         Assert.Equal("{", File.ReadAllText(store.FilePath));
     }
 
@@ -167,5 +174,19 @@ public class AgentConfigTests : IDisposable
         Assert.False(File.Exists(Path.Combine(env.AppData, "demo.toml")));
         Assert.Throws<ArgumentException>(() => WindowsAgents.Create(config: new()
             { ProjectTargets = [new("escape", Path: "../escape.json")] }));
+    }
+
+    [Fact]
+    public void SettingsService_normalizes_ide_run_mode_to_cli()
+    {
+        var root = _root.FullName;
+        var machinePath = Path.Combine(root, "machine.json");
+        var roamingPath = Path.Combine(root, "roaming.json");
+        File.WriteAllText(machinePath, """{"AiRunMode":3,"AiGrokRunMode":3}""");
+        File.WriteAllText(roamingPath, "{}");
+
+        var service = new SettingsService(machinePath, roamingPath);
+        Assert.Equal(AgentCliRunMode.Cli, service.Settings.AiRunMode);
+        Assert.Equal(AgentCliRunMode.Cli, service.Settings.AiGrokRunMode);
     }
 }

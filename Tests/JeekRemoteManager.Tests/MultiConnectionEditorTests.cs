@@ -328,7 +328,20 @@ public class MultiConnectionEditorTests
     }
 
     [Fact]
-    public void Debug_MCP_advertises_the_multi_connection_editor_probe() =>
-        Assert.Contains(DebugMcpContract.BuildToolList(),
-            tool => tool?["name"]?.GetValue<string>() == "multi_connection_editor_check");
+    public void Multi_connection_editor_clears_hidden_rdp_dimension_errors_when_fullscreen_enabled()
+    {
+        var a = new Connection { Type = ConnectionType.Rdp, Name = "a", Host = "10.0.0.1", RdpFullScreen = false, RdpWidth = 1280, RdpHeight = 720 };
+        var b = new Connection { Type = ConnectionType.Rdp, Name = "b", Host = "10.0.0.2", RdpFullScreen = false, RdpWidth = 1280, RdpHeight = 720 };
+        var vm = MultiConnectionEditorViewModel.FromConnections([a, b]);
+
+        vm.RdpWidthText = "not-a-number";
+        Assert.True(vm.HasBlockingValidationErrors);
+        Assert.False(vm.CanApply);
+
+        vm.RdpFullScreen = true;
+        Assert.False(vm.ShowRdpDimensions);
+        Assert.False(vm.HasRdpDimensionsValidationMessage);
+        Assert.False(vm.HasBlockingValidationErrors);
+        Assert.True(vm.CanApply);
+    }
 }

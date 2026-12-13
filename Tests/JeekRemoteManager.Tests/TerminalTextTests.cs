@@ -128,4 +128,63 @@ public class TerminalTextTests
         Assert.Equal("before", stripper.Strip("before\u0098hidden"));
         Assert.Equal("after", stripper.Strip("still hidden\u009cafter"));
     }
+
+    [Fact]
+    public void Terminal_dim_color_filter_preserves_private_and_colon_csi_and_handles_sequential_sgr()
+    {
+        var filter = new TerminalDimColorFilter();
+
+        var privateCsi = Encoding.UTF8.GetBytes("\u001b[>4;2m\u001b[?25h");
+        Assert.Equal("\u001b[>4;2m\u001b[?25h", Encoding.UTF8.GetString(filter.Process(privateCsi)));
+
+        var colonSgr = Encoding.UTF8.GetBytes("\u001b[38:2::10:20:30m");
+        Assert.Equal("\u001b[38:2::10:20:30m", Encoding.UTF8.GetString(filter.Process(colonSgr)));
+
+        // 0;2 resets then sets dim -> soft gray applied.
+        var resetThenDim = Encoding.UTF8.GetString(filter.Process(Encoding.UTF8.GetBytes("\u001b[0;2m")));
+        Assert.Contains("38;2;168;168;168", resetThenDim, StringComparison.Ordinal);
+
+        // 2;0 sets dim then resets -> ends with reset and no trailing dim gray.
+        var dimThenReset = Encoding.UTF8.GetString(filter.Process(Encoding.UTF8.GetBytes("\u001b[2;0m")));
+        Assert.DoesNotContain("38;2;168;168;168", dimThenReset, StringComparison.Ordinal);
+        Assert.Equal("\u001b[0m", dimThenReset);
+
+        // 2;22 sets dim then cancels dim -> no dim gray.
+        var dimThenNormal = Encoding.UTF8.GetString(filter.Process(Encoding.UTF8.GetBytes("\u001b[2;22m")));
+        Assert.DoesNotContain("38;2;168;168;168", dimThenNormal, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Terminal_dim_color_filter_preserves_explicit_color_across_consecutive_sgr_sequences()
+    {
+        var filter = new TerminalDimColorFilter();
+        var part1 = Encoding.ASCII.GetString(filter.Process(Encoding.ASCII.GetBytes("\u001b[31m")));
+        var part2 = Encoding.ASCII.GetString(filter.Process(Encoding.ASCII.GetBytes("\u001b[2mhello")));
+        var part3 = Encoding.ASCII.GetString(filter.Process(Encoding.ASCII.GetBytes("\u001b[22m")));
+
+        Assert.Equal("\u001b[31m", part1);
+        Assert.DoesNotContain("38;2;168;168;168", part2, StringComparison.Ordinal);
+        Assert.Contains("hello", part2, StringComparison.Ordinal);
+        Assert.DoesNotContain("39", part3, StringComparison.Ordinal);
+
+        // After reset, dim on default foreground injects soft gray again.
+        var afterReset = Encoding.ASCII.GetString(filter.Process(Encoding.ASCII.GetBytes("\u001b[0m\u001b[2mdim")));
+        Assert.Contains("38;2;168;168;168", afterReset, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Ansi_text_stripper_recovers_from_aborted_csi_and_double_escape()
+    {
+        var stripper = new AnsiTextStripper();
+        Assert.Equal("hello", stripper.Strip("\u001b[1\u001b]0;title\u0007hello"));
+        Assert.Equal("world", stripper.Strip("\u001b\u001b[31mworld"));
+    }
+
+    [Fact]
+    public void AnsiTextStripper_strip_once_preserves_lone_cr_as_newline_when_requested()
+    {
+        var input = "\u001b]0;title\u0007\u001b[1;33m1: alpha\u001b[0m\r2: beta\r\n3: gamma\r";
+        var cleaned = AnsiTextStripper.StripOnce(input, loneCarriageReturnAsNewline: true);
+        Assert.Equal("1: alpha\n2: beta\n3: gamma\n", cleaned);
+    }
 }
