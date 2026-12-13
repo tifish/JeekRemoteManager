@@ -19,6 +19,8 @@ namespace JeekRemoteManager.ViewModels;
 /// <summary>Tree commands: create, connect, recent, delete, rename, copy/cut/paste and key picking.</summary>
 public partial class MainWindowViewModel
 {
+    internal Action? RequestShowEditor { get; set; }
+
     // --- Create commands ---
 
     [RelayCommand]
@@ -87,6 +89,7 @@ public partial class MainWindowViewModel
 
             var path = _store.Save(connection, TargetFolder());
             ReloadTree(path);
+            RequestShowEditor?.Invoke();
             StatusMessage = L("StatusCreatedConnection", type.ToDisplayName());
         }
         catch (Exception ex)

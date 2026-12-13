@@ -168,7 +168,13 @@ public partial class MainWindow
     }
 
     /// <summary>Selects a tab, so Debug MCP can push a terminal tab to the background.</summary>
-    internal void DebugSelectTab(TabItem tab) => RightTabs.SelectedItem = tab;
+    internal void DebugSelectTab(TabItem tab)
+    {
+        if (tab == EditorTab)
+            ShowEditorTab();
+        else
+            RightTabs.SelectedItem = tab;
+    }
 
     /// <summary>The fixed editor tab, used by Debug MCP to move off a terminal tab.</summary>
     internal TabItem DebugEditorTab => EditorTab;
@@ -1348,6 +1354,8 @@ public partial class MainWindow
         if (!ReferenceEquals(e.Source, sender))
             return;
 
+        if (RightTabs?.SelectedItem is TabItem selected && selected != EditorTab)
+            _lastActiveNonEditorTab = selected;
         EnsureSelectedTabVisible();
 
         // Use sender, not the RightTabs field: this can fire during XAML init

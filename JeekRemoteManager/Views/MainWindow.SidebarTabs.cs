@@ -22,6 +22,7 @@ public partial class MainWindow
     private readonly BulkObservableCollection<SidebarTabRow> _sidebarResults = [];
     private readonly DispatcherTimer _sidebarTimer = new() { Interval = TimeSpan.FromMilliseconds(100) };
     private string[] _sidebarTerms = [];
+    private TabItem? _lastActiveNonEditorTab;
     private bool _showSidebarTabs;
     private bool _syncingSidebar;
     private bool _sidebarRefreshPending;
@@ -68,6 +69,8 @@ public partial class MainWindow
         if (_showSidebarTabs == show)
             return;
         _showSidebarTabs = show;
+        EditorBody.IsVisible = !show;
+        RestoreSidebarWorkspace();
         UpdateTabHeaderVisibility();
         if (show)
         {
@@ -85,6 +88,23 @@ public partial class MainWindow
         }
     }
 
+    private void RestoreSidebarWorkspace()
+    {
+        SidebarWorkspaceEmpty.IsVisible = _showSidebarTabs && _sidebarRows.Count == 0;
+        if (!_showSidebarTabs || _sidebarRows.Count == 0 || RightTabs.SelectedItem != EditorTab)
+            return;
+
+        RightTabs.SelectedItem = _lastActiveNonEditorTab is { } recent && _sidebarRows.ContainsKey(recent)
+            ? recent : RightTabs.Items[1];
+    }
+
+    private void ShowEditorTab()
+    {
+        if (_showSidebarTabs && DataContext is MainWindowViewModel vm)
+            vm.ShowTabsInSidebar = false;
+        RightTabs.SelectedItem = EditorTab;
+    }
+
     private void UpdateTabHeaderVisibility()
     {
         if (RightTabs.Presenter is { } presenter)
@@ -97,11 +117,8 @@ public partial class MainWindow
             return new(tab, GetTerminalTabTitle(connection), TabSearchText(tab), connection.Type.ToString(),
                 "", tab.Tag as int? ?? 1, (tab.Header as Control)?.Tag as TerminalTabTitleEmphasis? ?? default);
 
-        var vm = DataContext as MainWindowViewModel;
-        var title = tab == EditorTab ? vm?.EditorTabTitle ?? Localizer.Get("Edit")
-            : tab == GlobalAgentTab ? Localizer.Get("GlobalAiAgent") : TabSearchText(tab).Trim();
-        return new(tab, title, title, null, tab == GlobalAgentTab ? "\uE99A"
-            : vm?.ShowBatchPanel == true ? "\uE756" : "\uE70F", 0, default);
+        var title = tab == GlobalAgentTab ? Localizer.Get("GlobalAiAgent") : TabSearchText(tab).Trim();
+        return new(tab, title, title, null, tab == GlobalAgentTab ? "\uE99A" : "\uE70F", 0, default);
     }
 
     private Control BuildSidebarRow(SidebarTabRow row)
@@ -135,6 +152,8 @@ public partial class MainWindow
 
     private void TrackSidebarTab(TabItem tab)
     {
+        if (tab == EditorTab)
+            return;
         _sidebarRows.Add(tab, DescribeTab(tab));
         tab.PropertyChanged += OnSidebarTabChanged;
     }
@@ -150,7 +169,6 @@ public partial class MainWindow
 
     private void RefreshSidebarTitles()
     {
-        _sidebarRows[EditorTab] = DescribeTab(EditorTab);
         if (_sidebarRows.ContainsKey(GlobalAgentTab))
             _sidebarRows[GlobalAgentTab] = DescribeTab(GlobalAgentTab);
         QueueSidebarRefresh();
@@ -199,6 +217,10 @@ public partial class MainWindow
 
     private void RefreshSidebarResults()
     {
+        // Resolve automatic fallback only after a close or reorder has finished.
+        if (_lastActiveNonEditorTab is { } recent && !_sidebarRows.ContainsKey(recent))
+            _lastActiveNonEditorTab = null;
+        RestoreSidebarWorkspace();
         var change = _sidebarChange;
         _sidebarChange = null;
         _sidebarRefreshPending = false;
@@ -213,13 +235,14 @@ public partial class MainWindow
         try
         {
             if (change is { Action: NotifyCollectionChangedAction.Add, NewItems.Count: 1 }
-                && change.NewItems[0] is TabItem added)
+                && change.NewItems[0] is TabItem added && added != EditorTab)
             {
                 var row = _sidebarRows[added];
                 if (MatchesTabSearch(row.SearchText, _sidebarTerms))
                 {
-                    var index = _sidebarTerms.Length == 0 ? change.NewStartingIndex
-                        : RightTabs.Items.Take(change.NewStartingIndex).OfType<TabItem>()
+                    var position = SidebarIndex(change.NewStartingIndex);
+                    var index = _sidebarTerms.Length == 0 ? position
+                        : SidebarTabs().Take(position)
                             .Count(t => MatchesTabSearch(_sidebarRows[t].SearchText, _sidebarTerms));
                     _sidebarResults.Insert(index, row);
                 }
@@ -232,11 +255,12 @@ public partial class MainWindow
                     _sidebarResults.Remove(row);
             }
             else
-                _sidebarResults.ReplaceAll(RightTabs.Items.OfType<TabItem>().Select(t => _sidebarRows[t])
+                _sidebarResults.ReplaceAll(SidebarTabs().Select(t => _sidebarRows[t])
                     .Where(row => MatchesTabSearch(row.SearchText, _sidebarTerms)));
 
             SidebarTabCount.Text = _sidebarRows.Count.ToString();
             SidebarResultCount.Text = $"{_sidebarResults.Count} / {_sidebarRows.Count}";
+            SidebarEmpty.Text = Localizer.Get(_sidebarRows.Count == 0 ? "SidebarTabsEmpty" : "SidebarTabsNoMatches");
             SidebarEmpty.IsVisible = _sidebarResults.Count == 0;
             SidebarClear.IsVisible = !string.IsNullOrEmpty(SidebarSearch.Text);
             SyncSidebarSelection(_sidebarRevealPending);
@@ -244,6 +268,11 @@ public partial class MainWindow
         }
         finally { _syncingSidebar = false; }
     }
+
+    // EditorTab is permanently pinned at index zero in RightTabs.
+    internal static int SidebarIndex(int tabIndex) => tabIndex - 1;
+
+    private IEnumerable<TabItem> SidebarTabs() => RightTabs.Items.Skip(1).Cast<TabItem>();
 
     private void SyncSidebarSelection(bool reveal)
     {
@@ -258,6 +287,11 @@ public partial class MainWindow
     {
         if (RightTabs.SelectedItem is not TabItem tab)
             return;
+        if (tab == EditorTab)
+        {
+            QueueSidebarRefresh();
+            return;
+        }
         if (_sidebarRefreshPending || !_sidebarRows.TryGetValue(tab, out var row))
         {
             _sidebarRevealPending = true;
@@ -312,7 +346,7 @@ public partial class MainWindow
         else if (e.Key == Key.Enter)
         {
             ApplySidebarSearch();
-            var tab = RightTabs.Items.OfType<TabItem>().FirstOrDefault(t =>
+            var tab = SidebarTabs().FirstOrDefault(t =>
                 MatchesTabSearch(_sidebarRows[t].SearchText, _sidebarTerms));
             if (tab is not null)
             {
@@ -335,12 +369,9 @@ public partial class MainWindow
     {
         if (!_showSidebarTabs || !string.IsNullOrEmpty(SidebarSearch.Text) || _sidebarTerms.Length != 0
             || _sidebarTimer.IsEnabled || _sidebarRefreshPending || _syncingSidebar
-            || _sidebarResults.Count == 0 || _sidebarResults.Count != RightTabs.Items.Count)
+            || _sidebarResults.Count == 0 || _sidebarResults.Count != _sidebarRows.Count)
             return false;
-        for (var i = 0; i < _sidebarResults.Count; i++)
-            if (_sidebarResults[i].Tab != RightTabs.Items[i])
-                return false;
-        return true;
+        return _sidebarResults.Select(row => row.Tab).SequenceEqual(SidebarTabs());
     }
 
     private void OnSidebarPressed(object? sender, PointerPressedEventArgs e)

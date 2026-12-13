@@ -45,6 +45,15 @@ public class TabPaginationTests
         Assert.Equal(expected, Views.MainWindow.MatchesTabSearch("Prod db-host folder/db 42", [first, second]));
     }
 
+    [Theory]
+    [InlineData(0, -1)]
+    [InlineData(1, 0)]
+    [InlineData(1000, 999)]
+    public void Sidebar_indices_exclude_the_pinned_editor(int tabIndex, int expected)
+    {
+        Assert.Equal(expected, Views.MainWindow.SidebarIndex(tabIndex));
+    }
+
     [Fact]
     public void Row_setting_defaults_to_five_and_round_trips_in_machine_settings()
     {

@@ -601,6 +601,7 @@ public partial class MainWindow : Window
         vm.RequestFocusTree = FocusSelectedTreeItem;
         vm.RequestFocusTreeNode = FocusTreeItem;
         vm.RequestFocusTreeNameEditor = FocusTreeNameEditor;
+        vm.RequestShowEditor = ShowEditorTab;
         vm.PropertyChanged -= OnViewModelPropertyChanged;
         vm.PropertyChanged += OnViewModelPropertyChanged;
         RestoreWindowSize(vm);
@@ -683,7 +684,7 @@ public partial class MainWindow : Window
 
         if (vm.BatchPanel is { IsRunning: false })
             vm.BatchPanel = null;
-        RightTabs.SelectedItem = EditorTab;
+        ShowEditorTab();
     }
 
     internal void HandleRunScriptFromEditor(object? sender, RoutedEventArgs e) =>
@@ -904,7 +905,7 @@ public partial class MainWindow : Window
     {
         vm.OpenBatchScriptSuiteChoice(choice);
         if (vm.BatchPanel is not null)
-            RightTabs.SelectedItem = EditorTab;
+            ShowEditorTab();
     }
 
     private async Task OpenScriptPanelInNewTerminalAsync(TreeNodeViewModel node, ScriptSuiteChoiceViewModel choice)
@@ -944,8 +945,6 @@ public partial class MainWindow : Window
     {
         if (e.PropertyName == nameof(MainWindowViewModel.ShowTabsInSidebar))
             UpdateSidebarMode();
-        else if (e.PropertyName == nameof(MainWindowViewModel.EditorTabTitle))
-            RefreshSidebarTitles();
         else if (e.PropertyName == nameof(MainWindowViewModel.ShowPassword))
             UpdateShowPasswordIdleTimer();
         else if (e.PropertyName == nameof(MainWindowViewModel.ScriptPanel)

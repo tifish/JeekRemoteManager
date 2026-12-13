@@ -7,6 +7,7 @@ using Avalonia.Controls.Presenters;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
+using Jeek.Avalonia.Localization;
 using JeekRemoteManager.Controls;
 using JeekRemoteManager.ViewModels;
 using JeekRemoteManager.Views;
@@ -44,6 +45,14 @@ internal static partial class DebugMcpServer
             await OnUiAsync(() => { action(); return true; });
             await Task.Delay(delay);
         }
+        void CheckEmptyWorkspace(string name)
+        {
+            Check(name, vm.ShowTabsInSidebar && list.ItemCount == 0 && tabs.Items.Count == 1
+                && tabs.SelectedItem == window.DebugEditorTab && !Find<Border>("EditorBody").IsVisible
+                && Find<TextBlock>("SidebarTabCount").Text == "0" && Find<TextBlock>("SidebarEmpty").IsVisible
+                && Find<TextBlock>("SidebarEmpty").Text == Localizer.Get("SidebarTabsEmpty")
+                && Find<TextBlock>("SidebarWorkspaceEmpty").IsEffectivelyVisible);
+        }
         void CheckViewport(int index)
         {
             window.UpdateLayout();
@@ -55,7 +64,7 @@ internal static partial class DebugMcpServer
         void CheckSession(int index, string? suffix)
         {
             var header = (Grid)((Border)real[index].Header!).Child!;
-            var row = list.ContainerFromIndex(index + 2)!.GetVisualDescendants().OfType<Grid>()
+            var row = list.ContainerFromIndex(index + 1)!.GetVisualDescendants().OfType<Grid>()
                 .Single(g => g.Children.OfType<Button>().Any(b => b.Classes.Contains("tab-close")));
             static string? Number(Grid grid) => grid.Children.OfType<TextBlock>().SingleOrDefault()?.Text;
             var title = ToolTip.GetTip(header.Children[1]);
@@ -114,6 +123,7 @@ internal static partial class DebugMcpServer
             {
                 treeOffset = tree.GetVisualDescendants().OfType<ScrollViewer>().First().Offset.Y;
                 tabs.SelectedItem = real[4];
+                tabs.SelectedItem = window.DebugEditorTab;
                 Click("SidebarTabsButton");
             });
             await Step(() =>
@@ -121,6 +131,9 @@ internal static partial class DebugMcpServer
                 var content = tabs.GetVisualDescendants().OfType<ContentPresenter>().First(c => c.Name == "PART_SelectedContentHost");
                 var y = content.TranslatePoint(default, tabs)?.Y;
                 report.AppendLine($"contentTop={y}");
+                Check("recentSession", tabs.SelectedItem == real[4] && list.SelectedIndex == 5
+                    && list.ItemCount == 7 && Find<TextBlock>("SidebarTabCount").Text == "7"
+                    && !Find<Border>("EditorBody").IsVisible && !Find<TextBlock>("SidebarWorkspaceEmpty").IsVisible);
                 Check("sidebar", list.IsEffectivelyVisible && !Find<ListBox>("Tree").IsVisible
                     && !tabs.Presenter!.IsVisible && !Find<Grid>("TabOperationsBar").IsVisible && y is >= 0 and < 1);
                 Click("ToggleTreePanelButton");
@@ -129,11 +142,12 @@ internal static partial class DebugMcpServer
             {
                 Check("collapsed", tabs.Presenter!.IsVisible && pages.IsOnCurrentPage(real[4])
                     && Find<Grid>("TabOperationsBar").IsVisible && new SettingsService(machine, roaming).Settings.ShowTabsInSidebar);
+                tabs.SelectedItem = window.DebugEditorTab;
                 Click("ToggleTreePanelButton");
             });
             await Step(() =>
             {
-                Check("expanded", !tabs.Presenter!.IsVisible && list.IsEffectivelyVisible);
+                Check("expanded", tabs.SelectedItem == real[4] && list.SelectedIndex == 5 && !tabs.Presenter!.IsVisible && list.IsEffectivelyVisible);
                 CheckSession(0, null);
                 CheckSession(5, "(2)");
                 search.Text = "PROD host-2 folder/server-002";
@@ -148,12 +162,13 @@ internal static partial class DebugMcpServer
             await Step(() =>
             {
                 Check("empty", list.ItemCount == 0 && Find<TextBlock>("SidebarEmpty").IsVisible
-                    && Find<TextBlock>("SidebarResultCount").Text == "0 / 8" && tabs.SelectedItem == real[2]);
+                    && Find<TextBlock>("SidebarResultCount").Text == "0 / 7"
+                    && Find<TextBlock>("SidebarEmpty").Text == Localizer.Get("SidebarTabsNoMatches") && tabs.SelectedItem == real[2]);
                 KeyPress(Key.Escape);
             });
             await Step(() =>
             {
-                Check("escape", list.ItemCount == 8 && list.SelectedIndex == 4 && string.IsNullOrEmpty(search.Text));
+                Check("escape", list.ItemCount == 7 && list.SelectedIndex == 3 && string.IsNullOrEmpty(search.Text));
                 search.Text = "prod";
             }, 200);
             await Step(() =>
@@ -168,10 +183,10 @@ internal static partial class DebugMcpServer
             await Step(() => tabs.SelectedItem = real[3]);
             await Step(() =>
             {
-                Check("external", string.IsNullOrEmpty(search.Text) && list.SelectedIndex == 5);
-                Press(4);
-                Check("activate", tabs.SelectedItem == real[2] && window.ScriptChooserAnchor(real[2]) == list.ContainerFromIndex(4));
-                var background = list.ContainerFromIndex(7)!;
+                Check("external", string.IsNullOrEmpty(search.Text) && list.SelectedIndex == 4);
+                Press(3);
+                Check("activate", tabs.SelectedItem == real[2] && window.ScriptChooserAnchor(real[2]) == list.ContainerFromIndex(3));
+                var background = list.ContainerFromIndex(6)!;
                 using var pointer = new Pointer(Pointer.GetNextFreeId(), PointerType.Mouse, true);
                 background.RaiseEvent(new PointerPressedEventArgs(background, pointer, window,
                     background.TranslatePoint(new Point(10, 10), window)!.Value, 1,
@@ -180,18 +195,19 @@ internal static partial class DebugMcpServer
                 Check("contextTarget", tabs.SelectedItem == real[2] && background.ContextMenu is { IsOpen: true }
                     && window.ScriptChooserAnchor(real[5]) == background);
                 background.ContextMenu?.Close();
-                Press(7, 2);
+                Press(6, 0);
             });
             await Step(() =>
             {
-                Check("drag", tabs.Items[2] == real[5] && tabs.SelectedItem == real[5] && list.SelectedIndex == 2);
-                Press(4, middle: true);
+                Check("drag", tabs.Items[0] == window.DebugEditorTab && tabs.Items[1] == Find<TabItem>("GlobalAgentTab")
+                    && tabs.Items[2] == real[5] && tabs.SelectedItem == real[5] && list.SelectedIndex == 1);
+                Press(3, middle: true);
                 Check("backgroundClose", !tabs.Items.Contains(real[1]) && tabs.SelectedItem == real[5]);
             });
             await Step(() =>
             {
-                Press(4);
-                Press(4, middle: true);
+                Press(3);
+                Press(3, middle: true);
                 Check("activeClose", !tabs.Items.Contains(real[2]) && tabs.SelectedItem == real[0]);
             });
             await Step(() =>
@@ -201,7 +217,7 @@ internal static partial class DebugMcpServer
             });
             await Step(() =>
             {
-                Check("batchClose", changes == 1 && list.ItemCount == 3 && tabs.Items.Contains(window.DebugEditorTab)
+                Check("batchClose", changes == 1 && list.ItemCount == 2 && tabs.Items.Contains(window.DebugEditorTab)
                     && tabs.Items.Contains(Find<TabItem>("GlobalAgentTab")) && tabs.SelectedItem == real[0]);
                 changes = 0;
                 measures = pages.MeasureCount;
@@ -210,7 +226,7 @@ internal static partial class DebugMcpServer
             }, 150);
             await Step(() =>
             {
-                Check("batchAdd", changes == 1 && list.ItemCount == 1003);
+                Check("batchAdd", changes == 1 && list.ItemCount == 1002);
                 CheckViewport(0);
                 list.ScrollIntoView(500);
             });
@@ -252,10 +268,50 @@ internal static partial class DebugMcpServer
             await Step(() =>
             {
                 tabs = Find<TabControl>("RightTabs");
-                Check("startup", Find<ListBox>("SidebarList").IsEffectivelyVisible && !tabs.Presenter!.IsVisible);
+                list = Find<ListBox>("SidebarList");
+                Check("startup", list.IsEffectivelyVisible && !tabs.Presenter!.IsVisible);
+                CheckEmptyWorkspace("startupEmpty");
+                Click("ToggleTreePanelButton");
+            });
+            await Step(() =>
+            {
+                Check("collapsedEditor", Find<Border>("EditorBody").IsEffectivelyVisible && tabs.Presenter!.IsVisible);
+                Click("ToggleTreePanelButton");
+            });
+            await Step(() =>
+            {
+                CheckEmptyWorkspace("expandedEmpty");
+                real = [window.DebugCreatePaginationTab(1), window.DebugCreatePaginationTab(2)];
+            });
+            await Step(() =>
+            {
+                Check("firstAvailable", tabs.SelectedItem == real[0] && list.SelectedIndex == 0);
+                Press(1, 0);
+            });
+            await Step(() =>
+            {
+                Check("firstDrop", tabs.Items[0] == window.DebugEditorTab && tabs.Items[1] == real[1]
+                    && tabs.Items[2] == real[0] && list.SelectedIndex == 0);
+                Press(0, middle: true);
+            });
+            await Step(() =>
+            {
+                Check("closeFirst", tabs.SelectedItem == real[0] && list.SelectedIndex == 0);
+                Press(0, middle: true);
+            });
+            await Step(() =>
+            {
+                CheckEmptyWorkspace("lastClosed");
+                vm.NewSshCommand.Execute(null);
+            });
+            await Step(() =>
+            {
+                Check("explicitEdit", !vm.ShowTabsInSidebar && Find<Border>("EditorBody").IsEffectivelyVisible);
+                Click("SidebarTabsButton");
+                CheckEmptyWorkspace("switchEmpty");
                 Click("SidebarConnectionsButton");
             });
-            await Step(() => Check("restoreHeaders", tabs.Presenter!.IsVisible
+            await Step(() => Check("restoreHeaders", Find<Border>("EditorBody").IsEffectivelyVisible && tabs.Presenter!.IsVisible
                 && tabs.ItemsPanelRoot is PagedTabPanel { MatchingCount: 1 }));
             return ToolText($"{(passed ? "PASS" : "FAIL")}: sidebar tabs\n{report}", isError: !passed);
         }

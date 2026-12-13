@@ -439,7 +439,7 @@
                                 <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
                             </ListBox.ItemsPanel>
                         </ListBox>
-                        <TextBlock x:Name="SidebarEmpty" Grid.Row="1" Text="{l:Localize SidebarTabsNoMatches}"
+                        <TextBlock x:Name="SidebarEmpty" Grid.Row="1" IsVisible="False"
                                    IsHitTestVisible="False" HorizontalAlignment="Center" Margin="0,24" />
                     </Grid>
                     <ListBox x:Name="Tree"
@@ -717,7 +717,7 @@
                             </StackPanel>
                         </Border>
                     </TabItem.Header>
-                    <Border Classes="editor-body" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,1,0,0">
+                    <Border x:Name="EditorBody" Classes="editor-body" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,1,0,0">
                     <Grid>
                         <Border Classes="editor-light" IsHitTestVisible="False" />
                 <ContentControl Content="{Binding Editor}"
@@ -1262,6 +1262,9 @@
                             Margin="0,4,0,0" />
                 </TabItem>
             </TabControl>
+            <TextBlock x:Name="SidebarWorkspaceEmpty" Grid.Row="1" Classes="label"
+                       Text="{l:Localize SidebarTabsEmpty}" IsVisible="False"
+                       HorizontalAlignment="Center" VerticalAlignment="Center" />
             </Grid>
             </Border>
         </Grid>
