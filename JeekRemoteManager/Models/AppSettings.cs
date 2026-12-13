@@ -123,8 +123,7 @@ public class AppSettings
     /// Null/blank = open with the system file association.</summary>
     public string? FileBrowserEditorPath { get; set; }
 
-    /// <summary>AI panel: last-used provider label, as shown in the picker ("Antigravity",
-    /// "Claude", "Codex", …). Null = first available.</summary>
+    /// <summary>AI panel: provider ID or legacy label. Null selects the first available provider.</summary>
     public string? AiProvider { get; set; }
 
     /// <summary>
@@ -298,7 +297,7 @@ public class RoamingAppSettings
     /// <summary>Lines of history each new terminal keeps.</summary>
     public int TerminalScrollbackLines { get; set; } = Services.TerminalAppearance.DefaultScrollbackLines;
 
-    /// <summary>AI panel: last-used provider label ("Claude", "Codex", "Grok"). Null = first available.</summary>
+    /// <summary>AI panel: provider ID or legacy label. Null selects the first available provider.</summary>
     public string? AiProvider { get; set; }
 
 }

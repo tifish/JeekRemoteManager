@@ -66,11 +66,11 @@ public static class AgentProjectLink
     private const string ApplicationMarker = "application";
     public const string ApplicationMcpServerName = "jeek-remote-manager";
 
-    internal static readonly McpConfigManager Direct = new("JeekRemoteManager");
-    private static readonly McpConfigManager Projects = new("JeekRemoteManager",
+    internal static McpConfigManager Direct => new("JeekRemoteManager", targets: AgentCliCatalog.Runtime.Targets);
+    private static McpConfigManager Projects => new("JeekRemoteManager",
         new(AgentMcpConfigCatalog.ProjectLauncherFileName, AgentMcpConfigCatalog.BuildProjectLauncherScript(),
             AgentMcpConfigCatalog.ProjectLauncherMarker),
-        ValidateProjectDirectory);
+        ValidateProjectDirectory, AgentCliCatalog.Runtime.Targets);
 
     internal static McpServerDefinition ApplicationServer => AgentMcpConfigCatalog.Server(ApplicationMcpServerName,
         AgentMcpConfigCatalog.AdapterLaunch.Direct(AgentWorkspaceLink.AdapterPath, null, AgentWorkspaceLink.AdapterInstanceId));
@@ -87,7 +87,7 @@ public static class AgentProjectLink
         if (string.Equals(project, NormalizeDirectory(link.WorkspaceDirectory), StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("Pick a project folder outside the JeekRemoteManager agent workspaces.");
         return Projects.WriteProject(project, PortableServer(link),
-            BuildReferenceBlock(link, McpConfigManager.ResolveTargets(selectedTargetPaths)),
+            BuildReferenceBlock(link, McpConfigManager.ResolveTargets(selectedTargetPaths, AgentMcpConfigCatalog.All)),
             selectedTargetPaths, link.NormalizedRelativePath);
     }
 
@@ -97,7 +97,7 @@ public static class AgentProjectLink
     public static string WriteApplicationInto(string projectDirectory,
         IReadOnlyCollection<string>? selectedTargetPaths = null) =>
         Projects.WriteProject(projectDirectory, PortableServer(),
-            BuildApplicationReferenceBlock(true, McpConfigManager.ResolveTargets(selectedTargetPaths)),
+            BuildApplicationReferenceBlock(true, McpConfigManager.ResolveTargets(selectedTargetPaths, AgentMcpConfigCatalog.All)),
             selectedTargetPaths, ApplicationMarker);
 
     public static string RemoveApplicationFrom(string projectDirectory) =>
@@ -108,13 +108,13 @@ public static class AgentProjectLink
             ApplicationServer, MergeMarker: ApplicationMarker);
 
     public static IReadOnlyList<string> ListWrittenTargetPaths(string projectDirectory, string serverName) =>
-        McpConfigManager.ListWrittenTargetPaths(projectDirectory, serverName);
+        McpConfigManager.ListWrittenTargetPaths(projectDirectory, serverName, AgentMcpConfigCatalog.All);
 
     public static IReadOnlyList<string> ListWrittenApplicationTargetPaths(string projectDirectory) =>
         ListWrittenTargetPaths(projectDirectory, ApplicationMcpServerName);
 
     public static IReadOnlyList<string> ListWrittenGlobalApplicationTargetIds(GlobalConfigEnvironment? environment = null) =>
-        McpConfigManager.ListGlobalTargets(ApplicationMcpServerName, environment);
+        McpConfigManager.ListGlobalTargets(ApplicationMcpServerName, environment, AgentMcpConfigCatalog.GlobalAll);
 
     public static IReadOnlyList<string> WriteGlobalApplication(
         IReadOnlyCollection<string>? selectedTargetIds = null, GlobalConfigEnvironment? environment = null) =>
@@ -161,7 +161,7 @@ public static class AgentProjectLink
           .Append("` (which expands `%LocalAppData%` at runtime) so they can be committed and ")
           .Append("work on every computer. There is no URL to expire. JeekRemoteManager rewrites ")
           .Append("this block — do not edit it by hand.\n\n");
-        foreach (var line in McpConfigCatalog.DocTableLines(targets))
+        foreach (var line in McpConfigCatalog.DocTableLines(targets ?? AgentMcpConfigCatalog.All))
             sb.Append(line).Append('\n');
         return sb.ToString();
     }
@@ -188,7 +188,7 @@ public static class AgentProjectLink
               + "` (which expands `%LocalAppData%` at runtime) so they can be committed and work on every computer. There is no URL, port, or token to expire."
             : "- The local adapter starts JeekRemoteManager if needed and talks to it over a named pipe; there is no URL, port, or token to expire.");
         sb.AppendLine();
-        foreach (var line in McpConfigCatalog.DocTableLines(targets))
+        foreach (var line in McpConfigCatalog.DocTableLines(targets ?? AgentMcpConfigCatalog.All))
             sb.AppendLine(line);
         return sb.ToString();
     }

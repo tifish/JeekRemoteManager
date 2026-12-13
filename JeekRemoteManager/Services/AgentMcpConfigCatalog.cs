@@ -8,8 +8,8 @@ namespace JeekRemoteManager.Services;
 
 public static class AgentMcpConfigCatalog
 {
-    public static IReadOnlyList<McpConfigCatalog.Target> All => McpConfigCatalog.All;
-    public static IReadOnlyList<McpConfigCatalog.GlobalTarget> GlobalAll => McpConfigCatalog.GlobalAll;
+    public static IReadOnlyList<McpConfigCatalog.Target> All => AgentCliCatalog.Runtime.Targets.Projects;
+    public static IReadOnlyList<McpConfigCatalog.GlobalTarget> GlobalAll => AgentCliCatalog.Runtime.Targets.Globals;
     public static IReadOnlyList<string> ContextIncludeFiles => McpConfigCatalog.ContextIncludeFiles;
     public const string ContextIncludeBody = McpConfigCatalog.ContextIncludeBody;
     public static string DefaultT3AntigravityInstanceHash => McpConfigCatalog.DefaultT3AntigravityInstanceHash;

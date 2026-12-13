@@ -698,7 +698,7 @@ public partial class MainWindowViewModel : ViewModelBase
     /// null = system file association. Configured in the Settings dialog.</summary>
     public string? FileBrowserEditorPath => _settings.Settings.FileBrowserEditorPath;
 
-    /// <summary>Last-used AI CLI provider label ("Claude", "Codex", "Grok"), shared across tabs.</summary>
+    /// <summary>Last-used provider ID or legacy label, shared across tabs.</summary>
     public string? AiProvider
     {
         get => _settings.Settings.AiProvider;
@@ -746,7 +746,7 @@ public partial class MainWindowViewModel : ViewModelBase
     }
 
     /// <summary>Returns the stored launch mode for the given agent kind.</summary>
-    public AgentCliRunMode GetAiRunModeForKind(AgentCliKind kind)
+    public AgentCliRunMode GetAiRunModeForKind(AgentCliDescriptor kind)
     {
         var modes = AgentCliCatalog.RunModesFor(kind);
         if (modes.Count == 1)
@@ -762,7 +762,7 @@ public partial class MainWindowViewModel : ViewModelBase
     /// mode store nothing: their mode was never a choice, and writing it into a shared slot would
     /// erase a real preference.
     /// </summary>
-    public void SetAiRunModeForKind(AgentCliKind kind, AgentCliRunMode mode)
+    public void SetAiRunModeForKind(AgentCliDescriptor kind, AgentCliRunMode mode)
     {
         if (AgentCliCatalog.RunModesFor(kind).Count <= 1)
             return;

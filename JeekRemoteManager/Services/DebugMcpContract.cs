@@ -200,6 +200,8 @@ public static class DebugMcpContract
         Tool("ai_cli_ctrl_c_check",
             "Temporarily creates a terminal tab and verifies AI CLI Ctrl+C: copies when text is selected and never sends 0x03 to the CLI.",
             new()),
+        Tool("agent_config_override_check",
+            "Verify agent defaults, file overlays, discovery, custom MCP writes and invalid JSON fallback in isolation.", new()),
         Tool("agent_cli_locate_check",
             "Report every AI panel surface as installed, reachable through a registered protocol or an official web launcher, installable in a visible external console, or downloadable from a website; optionally resolve one path through the locator's link resolution.",
             new() { ["path"] = Prop("string", "Optional file path to run through ResolveRealPath.") }),

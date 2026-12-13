@@ -27,10 +27,11 @@ public sealed partial class AgentCliPanelViewModel : ViewModelBase, IAsyncDispos
 {
     private readonly string _workingDirectory;
     private readonly Action<bool>? _onHideSshTerminalChanged;
-    private readonly Func<AgentCliKind, AgentCliRunMode>? _resolvePreferredRunMode;
+    private readonly Func<AgentCliDescriptor, AgentCliRunMode>? _resolvePreferredRunMode;
     private readonly Func<bool>? _getAutoOpenPanel;
     private readonly Action<bool>? _setAutoOpenPanel;
-    private readonly AgentSessionController _controller = new(AgentCliCatalog.Runtime);
+    private readonly AgentRuntime _runtime = AgentCliCatalog.Runtime;
+    private readonly AgentSessionController _controller;
     private bool _disposed;
     private readonly object _captureGate = new();
     private FileStream? _captureStream;
@@ -79,12 +80,13 @@ public sealed partial class AgentCliPanelViewModel : ViewModelBase, IAsyncDispos
         bool hideSshTerminal = false,
         Action<bool>? onHideSshTerminalChanged = null,
         AgentCliRunMode preferredRunMode = AgentCliRunMode.Cli,
-        Func<AgentCliKind, AgentCliRunMode>? resolvePreferredRunMode = null,
+        Func<AgentCliDescriptor, AgentCliRunMode>? resolvePreferredRunMode = null,
         bool showConnectionOptions = true,
         Func<bool>? getAutoOpenPanel = null,
         Action<bool>? setAutoOpenPanel = null,
         bool compactWhenExternal = false)
     {
+        _controller = new(_runtime);
         _controller.Stopped += OnStopped;
         _compactWhenExternal = compactWhenExternal;
         _workingDirectory = workingDirectory;
@@ -96,19 +98,21 @@ public sealed partial class AgentCliPanelViewModel : ViewModelBase, IAsyncDispos
         ShowConnectionOptions = showConnectionOptions;
         Directory.CreateDirectory(_workingDirectory);
 
-        foreach (var descriptor in AgentCliCatalog.Discover())
+        foreach (var descriptor in AgentCliCatalog.Discover(runtime: _runtime))
             Providers.Add(descriptor);
 
-        _selectedProvider = Providers.FirstOrDefault(p =>
-                p.Label.Equals(preferredProviderLabel, StringComparison.OrdinalIgnoreCase) && p.IsAvailable)
+        if (Providers.Count == 0)
+            Providers.Add(new(AgentCliKind.Custom, "—", new Dictionary<AgentSurface, AgentProviderInfo>()));
+
+        _selectedProvider = AgentCliDescriptor.Preferred(Providers.Where(p => p.IsAvailable), preferredProviderLabel)
             ?? Providers.FirstOrDefault(p => p.IsAvailable)
             ?? Providers[0];
 
-        PopulateRunModeOptions(_selectedProvider.Kind);
+        PopulateRunModeOptions(_selectedProvider);
 
         // Prefer the slot for this provider, clamped to the modes it actually offers, so a
         // stored Desktop preference cannot select an agent that has no desktop protocol.
-        var initialMode = _resolvePreferredRunMode?.Invoke(_selectedProvider.Kind) ?? preferredRunMode;
+        var initialMode = _resolvePreferredRunMode?.Invoke(_selectedProvider) ?? preferredRunMode;
         _selectedRunModeOption = RunModeOptions.FirstOrDefault(o => o.Mode == initialMode)
             ?? RunModeOptions[0];
 
@@ -282,7 +286,7 @@ public sealed partial class AgentCliPanelViewModel : ViewModelBase, IAsyncDispos
 
         // Rebuild options for the new provider and restore that family's stored mode
         // (e.g. OpenCode CLI/WT → Grok Desktop → T3 Code's single Desktop mode).
-        if (SyncRunModeOptions(value.Kind, _resolvePreferredRunMode?.Invoke(value.Kind) ?? RunMode))
+        if (SyncRunModeOptions(value, _resolvePreferredRunMode?.Invoke(value) ?? RunMode))
             return; // The run-mode change already requested a start.
 
         NotifyLayoutFlags();
@@ -343,7 +347,7 @@ public sealed partial class AgentCliPanelViewModel : ViewModelBase, IAsyncDispos
     };
 
     /// <summary>Fills an empty picker for the initial provider, without touching any selection.</summary>
-    private void PopulateRunModeOptions(AgentCliKind kind)
+    private void PopulateRunModeOptions(AgentCliDescriptor kind)
     {
         RunModeOptions.Clear();
         foreach (var mode in AgentCliCatalog.RunModesFor(kind))
@@ -357,7 +361,7 @@ public sealed partial class AgentCliPanelViewModel : ViewModelBase, IAsyncDispos
     /// ComboBox's selection and drop us into a start with the wrong mode.
     /// </summary>
     /// <returns>True when the selection changed, which has already requested a start.</returns>
-    private bool SyncRunModeOptions(AgentCliKind kind, AgentCliRunMode preferred)
+    private bool SyncRunModeOptions(AgentCliDescriptor kind, AgentCliRunMode preferred)
     {
         var wanted = AgentCliCatalog.RunModesFor(kind);
 
@@ -403,7 +407,7 @@ public sealed partial class AgentCliPanelViewModel : ViewModelBase, IAsyncDispos
             return;
 
         if (RunMode == AgentCliRunMode.Desktop
-            && !AgentCliCatalog.SupportsDesktop(SelectedProvider.Kind))
+            && !AgentCliCatalog.SupportsDesktop(SelectedProvider))
         {
             StatusText = L("AiCliDesktopUnsupported", SelectedProvider.Label);
             return;
@@ -479,7 +483,7 @@ public sealed partial class AgentCliPanelViewModel : ViewModelBase, IAsyncDispos
             SelectedProvider.Label,
             SelectedSurface?.InstallHint ?? "",
             Environment.NewLine);
-        var kind = SelectedProvider.Kind;
+        var kind = SelectedProvider.Id;
         // Install the surface the current mode needs — Antigravity's CLI and IDE are separate
         // downloads, so which one is missing depends on the mode the user picked.
         var surface = AgentCliCatalog.SurfaceKindFor(RunMode);
@@ -487,7 +491,7 @@ public sealed partial class AgentCliPanelViewModel : ViewModelBase, IAsyncDispos
         {
             if (SelectedSurface?.CanAutoInstall != true)
             {
-                if (AgentCliInstaller.TryOpenDownloadPage(SelectedSurface?.InstallHint, out var error))
+                if (AgentCliInstaller.TryOpenDownloadPage(SelectedSurface?.InstallPlan?.DownloadPage?.AbsoluteUri, out var error))
                 {
                     StatusText = L("AiCliDownloadOpened", SelectedProvider.Label);
                 }
@@ -517,7 +521,9 @@ public sealed partial class AgentCliPanelViewModel : ViewModelBase, IAsyncDispos
                 StatusText = trimmed.Length > 200 ? trimmed[..200] + "…" : trimmed;
             });
 
-            var result = await AgentCliInstaller.InstallAsync(kind, surface, progress)
+            var result = await AgentCliInstaller.InstallAsync(SelectedSurface.InstallPlan!,
+                () => AgentCliCatalog.Discover(true, _runtime).FirstOrDefault(p => p.Id == kind)?
+                    .Surfaces.GetValueOrDefault(surface)?.ExecutablePath, progress)
                 .ConfigureAwait(true);
             RediscoverProviders(preferKind: kind);
 
@@ -555,15 +561,15 @@ public sealed partial class AgentCliPanelViewModel : ViewModelBase, IAsyncDispos
     }
 
     /// <summary>Re-probes PATH/install folders and refreshes the provider picker.</summary>
-    private void RediscoverProviders(AgentCliKind preferKind)
+    private void RediscoverProviders(string preferKind)
     {
-        var discovered = AgentCliCatalog.Discover(true);
+        var discovered = AgentCliCatalog.Discover(true, _runtime);
         var oldCount = Providers.Count;
         foreach (var d in discovered)
             Providers.Add(d);
 
         var fresh = Providers.Skip(oldCount).ToList();
-        SelectedProvider = fresh.FirstOrDefault(p => p.Kind == preferKind)
+        SelectedProvider = fresh.FirstOrDefault(p => p.Id == preferKind)
             ?? fresh.FirstOrDefault(p => p.IsAvailable)
             ?? fresh[0];
 
@@ -586,7 +592,7 @@ public sealed partial class AgentCliPanelViewModel : ViewModelBase, IAsyncDispos
         {
             var (cols, rows) = GetViewportSize?.Invoke() ?? (100, 30);
             var link = ShowConnectionOptions ? ResolveLinkContext?.Invoke() : null;
-            request = new AgentLaunchRequest(WindowsAgents.Id(provider.Kind), AgentCliCatalog.Mode(mode),
+            request = new AgentLaunchRequest(provider.Id, AgentCliCatalog.Mode(mode),
                 WorkingDirectory, AgentCliCatalog.Server(ShowConnectionOptions, link), Columns: cols, Rows: rows);
             if (CanStartSelectedProvider())
             {

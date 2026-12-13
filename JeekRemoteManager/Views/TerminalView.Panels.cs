@@ -443,9 +443,7 @@ public partial class TerminalView
         var mainVm = DataContext as MainWindowViewModel;
         // Resolve initial run mode from the slot that matches the preferred provider (agents
         // with Desktop vs without), before the panel may fall back to another available agent.
-        var preferredKind = AgentCliCatalog.Discover()
-            .FirstOrDefault(d => d.Label.Equals(preferred, StringComparison.OrdinalIgnoreCase))
-            ?.Kind;
+        var preferredKind = AgentCliDescriptor.Preferred(AgentCliCatalog.Discover(), preferred);
         var preferredRunMode = mainVm is null
             ? AgentCliRunMode.Cli
             : preferredKind is { } kind
@@ -498,10 +496,10 @@ public partial class TerminalView
                 ApplyAiPanelLayout();
             }
             else if (e.PropertyName == nameof(AgentCliPanelViewModel.SelectedProvider))
-                ownerVm.AiProvider = vm.SelectedProvider.Label;
+                ownerVm.AiProvider = vm.SelectedProvider.Id;
             else if (e.PropertyName is nameof(AgentCliPanelViewModel.SelectedRunModeOption)
                      or nameof(AgentCliPanelViewModel.RunMode))
-                ownerVm.SetAiRunModeForKind(vm.SelectedProvider.Kind, vm.RunMode);
+                ownerVm.SetAiRunModeForKind(vm.SelectedProvider, vm.RunMode);
         };
 
         AiPanel.DataContext = vm;

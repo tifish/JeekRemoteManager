@@ -5,9 +5,40 @@
 ## 公共接口与宿主边界
 
 - `JeekTools.Agents`（net10.0）定义工作区、MCP 配置、显式注册的 `AgentCatalog`、`AgentRuntime` 和无 UI 的 `AgentSessionController`。宿主通过 `DiscoverAsync(forceRefresh)`、`GetInstallPlanAsync`、`PlanAsync` 和 `OpenAsync` 分开探测、预览和启动。
-- `JeekTools.Agents.Windows`（net10.0-windows）只依赖 Agents。`WindowsAgents.Create` 注册八家 Provider，可注入 `AgentProbeEnvironment`。每个目录独立缓存 5 秒。每个 surface 分别返回 Installed、ProtocolRegistered、WebLauncher、InstallerAvailable（Codex CLI 可打开桌面安装器）或 Missing。缺失时仍可查询命令或下载页。
+- `JeekTools.Agents.Windows`（net10.0-windows）只依赖 Agents。`WindowsAgents.Create` 按配置注册 Provider，可注入 `AgentProbeEnvironment`。每个目录独立缓存 5 秒。每个 surface 分别返回 Installed、ProtocolRegistered、WebLauncher、InstallerAvailable（Codex CLI 可打开桌面安装器）或 Missing。缺失时仍可查询命令或下载页。
 - `WindowsAgentLauncher` 支持嵌入终端、外部终端、桌面和 IDE。T3 Code 使用 Desktop 模式。资源管理器和复制路径分别使用 `OpenFolder` 和 `WorkspacePath`，剪贴板由 UI 写入。
 - JRM 的 `AgentCliCatalog` 映射持久化模式和工具许可，`IAgentRemoteTools` 保留远程业务接口。面板负责本地化、工作区刷新、诊断录制和终端绑定。WSL、本地终端与嵌入式 CLI 共用 `JeekTools.Agents.Windows.Terminal.ConPtySession`。
+
+## 配置与扩展
+
+公共库嵌入 [Agents.defaults.json](../JeekTools.NET/Agents/Agents.defaults.json)，包含 8 家 Provider、14 个 Surface、6 个项目与 10 个全局 MCP 目标。`AgentRegistryConfig.Defaults.ToJson()` 导出模板。`WindowsAgents.Create()` 直接使用默认值，`config:` 接收内存覆盖层，`store:` 接收 `IAgentConfigStore`，两者任选其一。`Load()` / `Save(overrides)` 只处理覆盖层，`LoadEffective()` 等价于 `AgentRegistryConfig.Merge(AgentRegistryConfig.Defaults, store.Load())`。默认 `JsonFileAgentConfigStore` 使用源生成 JSON、同目录临时文件和覆盖移动。
+
+JRM 在[活动配置目录](storage.md#ai-agent-覆盖配置)读取 `Agents.json`。新开面板和访问 MCP 清单时检查路径、修改时间和文件大小，变化时重建运行时。已打开的面板保留当前运行时，重新打开可刷新。缺失时不创建文件，解析失败记录警告并使用内置配置。面板保存 Provider ID，兼容旧显示名。以下示例添加一个 Agent、修改 Codex 路径并停用 Pi。
+
+```json
+{
+  "Providers": [
+    { "Id": "pi", "Enabled": false },
+    { "Id": "codex", "Surfaces": [
+      { "Id": "terminal", "Probe": { "Paths": ["%USERPROFILE%/tools/codex.exe"] } }
+    ] },
+    { "Id": "demo", "DisplayName": "Demo", "Surfaces": [
+      { "Id": "terminal", "Probe": { "Executables": ["demo.exe"] },
+        "Launch": { "Arguments": ["--cwd", "{workspace}"], "AllowServer": ["--allow", "{server}"] } },
+      { "Id": "desktop", "Probe": { "Schemes": ["demo"], "Paths": ["%LOCALAPPDATA%/Demo/app.exe"] },
+        "Launch": { "DeepLink": "demo://open?folder={workspace_uri}", "Arguments": ["{workspace}"] } }
+    ] }
+  ],
+  "ProjectTargets": [{ "Id": "demo", "Path": ".demo/mcp.json", "JsonRootKey": "mcpServers" }],
+  "GlobalTargets": [{ "Id": "demo", "Path": "%APPDATA%/Demo/config.toml", "Format": "Toml" }]
+}
+```
+
+- `Providers`、`Surfaces`、`ProjectTargets`、`GlobalTargets` 按 `Id` 忽略大小写匹配，新增项追加，同名对象逐字段覆盖。这四类数组传 `[]` 时保留原有条目。其他数组整组替换，传 `[]` 清空。所有可选字段（含顶层数组）省略或传 `null` 均沿用原值。允许注释和尾逗号。`Enabled: false` 停用对应项，目标独立于 Provider，停用目标不会清理已写入的文件。
+- 每个 Provider 的 `Terminal`、`Desktop`、`Ide` 各一个，可省略与类型同名的 `Surface` 字段。`LaunchModes` 默认分别为嵌入和外部终端、桌面、IDE。能力字段为 `SupportsWorkspace`（默认 true）、`SupportsInitialPrompt`、`SupportsNewConversation`、`SupportsResume`（默认 false）。
+- `Probe` 依次尝试 `EnvironmentVariables` 指向的文件、展开 `%变量%` 的 `Paths`、PATH 内的 `Executables`，`ResolveLinks` 和 `PreserveShims` 默认开启。`Schemes` 支持 MSIX。`Launch` 优先已注册的 `DeepLink`，其次 `WebUrl`，最后可执行文件。`Arguments` 每项一个参数，按许可追加 `ClientDefault`、`Ask`、`AllowServer` 或 `AllowSelectedTools`。`{tool}` 让整组按工具重复，`{tools_csv}` 按 `ToolTemplate` 拼接。另支持 `{prompt}`、`{resume}`、`{scheme}`。`Install.Kind` 选 `Command`（`Command` 和 `Arguments`）或 `DownloadPage`（`DownloadUrl`），可设 `DisplayText`。
+- 项目 `Path` 使用相对路径，全局使用绝对路径模板或 `Strategy`（`claude-desktop-msix`、`t3-code-antigravity`），显式路径优先。`Format` 默认 `Json`，支持 `JsonEntryStyle`、`IncludeAllTools` 和 TOML 的 `SupportsApprovalMode`。宿主传 `new McpConfigManager(owner, targets: runtime.Targets)`，静态查询传 `runtime.Targets.Projects` 或 `.Globals`。无参清单保留内置目标。
+- Debug MCP `agent_config_override_check` 在临时目录验证配置覆盖、面板识别、项目及全局写入和损坏文件回退。
 
 ## 两种 agent
 

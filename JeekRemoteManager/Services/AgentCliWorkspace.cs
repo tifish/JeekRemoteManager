@@ -211,7 +211,7 @@ public static class AgentCliWorkspace
 
     public static void WriteProjectMcpConfigs(string workspaceDir, string connectionPath, string? sessionId = null) =>
         McpConfigManager.WriteGeneratedConfigs(workspaceDir, ConnectionServer(connectionPath, sessionId),
-            TomlHeader, ObsoleteFiles);
+            TomlHeader, ObsoleteFiles, AgentMcpConfigCatalog.All);
 
     private static string BuildAgentDocBody(
         string relativePath,
@@ -277,7 +277,7 @@ public static class AgentCliWorkspace
         }
         sb.AppendLine($"- **Adapter:** `{AgentWorkspaceLink.AdapterPath}`");
         sb.AppendLine();
-        foreach (var line in McpConfigCatalog.DocTableLines())
+        foreach (var line in McpConfigCatalog.DocTableLines(AgentMcpConfigCatalog.All))
             sb.AppendLine(line);
         sb.AppendLine();
         sb.AppendLine("Open **this directory** as the project/workspace root in your agent or editor");

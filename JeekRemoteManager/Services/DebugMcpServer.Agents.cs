@@ -1,3 +1,4 @@
+using JeekTools.Agents;
 using McpConfigCatalog = JeekTools.Agents.McpConfigCatalog;
 using System;
 using System.Collections.Generic;
@@ -35,6 +36,51 @@ namespace JeekRemoteManager.Services;
 /// <summary>AI agent probes: CLI location, workspaces, MCP configs, project links, panels and rendering.</summary>
 internal static partial class DebugMcpServer
 {
+    private static async Task<JsonObject> AgentConfigOverrideCheckAsync()
+    {
+        var root = Directory.CreateTempSubdirectory("jrm-agent-");
+        try
+        {
+            var store = new JsonFileAgentConfigStore(Path.Combine(root.FullName, "Agents.json"));
+            var defaults = store.LoadEffective();
+            var missing = !File.Exists(store.FilePath) && defaults.Providers.Length == 8
+                && defaults.Providers.Sum(p => p.Surfaces!.Length) == 14;
+            store.Save(new()
+            {
+                Providers = [
+                    new("codex", "Override"), new("pi", Enabled: false),
+                    new("probe", "Probe", [new("terminal", Probe: new(Paths: [Environment.ProcessPath!]),
+                        Launch: new(Arguments: ["{workspace}"]))])
+                ],
+                ProjectTargets = [new("probe", Path: ".probe/mcp.json")],
+                GlobalTargets = [new("probe", Path: "%USERPROFILE%/probe.toml", Format: McpConfigCatalog.ConfigFormat.Toml)]
+            });
+            var errors = 0;
+            var runtime = AgentCliCatalog.LoadRuntime(store.FilePath, _ => errors++);
+            var panel = AgentCliCatalog.Discover(runtime: runtime);
+            var probe = panel.Single(p => p.Id == "probe");
+            var plan = await runtime.PlanAsync(new(probe.Id, AgentLaunchMode.EmbeddedTerminal, root.FullName));
+            var merged = errors == 0 && panel.Any(p => p.Id == "codex" && p.Label == "Override")
+                && panel.All(p => p.Id != "pi") && AgentCliCatalog.RunModesFor(probe).Count == 2
+                && plan?.Command?.Arguments.Single() == root.FullName;
+            var manager = new McpConfigManager("Probe", targets: runtime.Targets);
+            var env = McpConfigCatalog.GlobalConfigEnvironment.Isolated(root.FullName);
+            var server = new McpServerDefinition("probe", new("adapter", []));
+            manager.WriteProject(root.FullName, server, "probe", [".probe/mcp.json"]);
+            manager.WriteGlobal(server, ["probe"], env);
+            var written = McpConfigManager.ListWrittenTargetPaths(root.FullName, "probe", runtime.Targets.Projects)
+                .SequenceEqual([".probe/mcp.json"])
+                && McpConfigManager.ListGlobalTargets("probe", env, runtime.Targets.Globals).SequenceEqual(["probe"]);
+            File.WriteAllText(store.FilePath, "{");
+            var fallback = AgentCliCatalog.LoadRuntime(store.FilePath, _ => errors++);
+            var recovered = errors == 1 && fallback.Catalog.Providers.Count() == 8;
+            var ok = missing && merged && written && recovered;
+            return ToolText($"{(ok ? "PASS" : "FAIL")} defaults={missing} overlay={merged} MCP={written} fallback={recovered}",
+                isError: !ok);
+        }
+        finally { root.Delete(true); }
+    }
+
     private static async Task<JsonObject> AiPanelLifecycleCheckAsync()
     {
         TabItem? firstTab = null;
@@ -204,12 +250,12 @@ internal static partial class DebugMcpServer
                 vm.DebugSuppressLaunch = true;
 
                 vm.SelectedProvider = vm.Providers.FirstOrDefault(p =>
-                                          AgentCliCatalog.RunModesFor(p.Kind) is var modes
+                                          AgentCliCatalog.RunModesFor(p) is var modes
                                           && modes.Contains(AgentCliRunMode.Cli)
                                           && modes.Any(m => m != AgentCliRunMode.Cli
                                                             && p.SurfaceFor(m)?.IsAvailable == true))
                                       ?? vm.Providers.FirstOrDefault(p =>
-                                          AgentCliCatalog.RunModesFor(p.Kind) is var modes
+                                          AgentCliCatalog.RunModesFor(p) is var modes
                                           && modes.Contains(AgentCliRunMode.Cli)
                                           && modes.Any(m => m != AgentCliRunMode.Cli))
                                       ?? throw new InvalidOperationException(
@@ -1556,7 +1602,7 @@ internal static partial class DebugMcpServer
         sb.AppendLine($"excludesRemoved={excludesRemoved}");
         foreach (var descriptor in providers)
         {
-            var surfaceKinds = AgentCliCatalog.RunModesFor(descriptor.Kind)
+            var surfaceKinds = AgentCliCatalog.RunModesFor(descriptor)
                 .Select(AgentCliCatalog.SurfaceKindFor)
                 .Distinct()
                 .ToList();
@@ -1574,7 +1620,7 @@ internal static partial class DebugMcpServer
                     { IsAvailableWithoutExecutable: true } =>
                         DescribeExecutablelessSurface(descriptor.Kind, kind),
                     { CanAutoInstall: true } =>
-                        DescribeAgentInstaller(descriptor.Kind, kind, surface.InstallHint),
+                        DescribeAgentInstaller(surface.InstallPlan!),
                     _ => $"not found — download page: {surface.InstallHint}",
                 };
                 sb.AppendLine($"{label}: {surface?.Availability} — {availability}");
@@ -1669,12 +1715,10 @@ internal static partial class DebugMcpServer
             isError: !passed);
     }
 
-    private static string DescribeAgentInstaller(
-        AgentCliKind agentKind,
-        AgentSurfaceKind surfaceKind,
-        string command)
+    private static string DescribeAgentInstaller(JeekTools.Agents.AgentInstallPlan plan)
     {
-        var startInfo = AgentCliInstaller.CreateInstallProcessStartInfo(agentKind, surfaceKind);
+        var command = plan.DisplayText;
+        var startInfo = AgentCliInstaller.CreateInstallProcessStartInfo(plan);
         var isVisibleExternalConsole =
             startInfo.UseShellExecute
             && !startInfo.CreateNoWindow

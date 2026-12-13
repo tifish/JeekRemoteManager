@@ -1,0 +1,171 @@
+using System.Text.Json;
+using JeekRemoteManager.Services;
+using JeekTools.Agents;
+using JeekTools.Agents.Windows;
+
+namespace JeekRemoteManager.Tests;
+
+public class AgentConfigTests : IDisposable
+{
+    private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory();
+    public void Dispose() => _root.Delete(true);
+
+    [Fact]
+    public void NullCollectionsPreserveDefaultsAndSiblingOverrides()
+    {
+        var defaults = AgentRegistryConfig.Defaults;
+        var overlay = AgentRegistryConfig.Parse("""
+            {"Providers":null,"GlobalTargets":null,
+             "ProjectTargets":[{"Id":"codex","Path":"custom/config.toml","Format":null}]}
+            """);
+        var merged = AgentRegistryConfig.Merge(defaults, overlay);
+        Assert.Equal(defaults.Providers.Select(p => p.Id), merged.Providers.Select(p => p.Id));
+        Assert.Equal(defaults.GlobalTargets, merged.GlobalTargets);
+        var codex = defaults.ProjectTargets.Single(t => t.Id == "codex");
+        Assert.Equal(codex with { Path = "custom/config.toml" }, merged.ProjectTargets.Single(t => t.Id == "codex"));
+    }
+
+    [Fact]
+    public void NullNestedFieldsMergeLikeOmittedFields()
+    {
+        var defaults = AgentRegistryConfig.Defaults;
+        var overlay = AgentRegistryConfig.Parse("""
+            {"ProjectTargets":null,"Providers":[{"Id":"pi","Surfaces":null},
+             {"Id":"codex","DisplayName":null,"Surfaces":[{"Id":"terminal","Install":null,
+              "LaunchModes":null,"Probe":{"Executables":null},"Launch":{"Arguments":null},"Enabled":false}]}]}
+            """);
+        var omitted = AgentRegistryConfig.Parse("""
+            {"Providers":[{"Id":"codex","Surfaces":[{"Id":"terminal","Enabled":false}]}]}
+            """);
+        Assert.Equal(AgentRegistryConfig.Merge(defaults, omitted).ToJson(),
+            AgentRegistryConfig.Merge(defaults, overlay).ToJson());
+    }
+
+    [Fact]
+    public void TemplateRoundTripsAndOverlayPreservesUnspecifiedFields()
+    {
+        var json = AgentRegistryConfig.Defaults.ToJson();
+        var defaults = AgentRegistryConfig.Parse(json);
+        Assert.Equal(json, defaults.ToJson());
+        Assert.Equal(8, defaults.Providers.Length);
+        Assert.Equal(14, defaults.Providers.Sum(p => p.Surfaces!.Length));
+        var config = AgentRegistryConfig.Parse("""
+            { // partial, case-insensitive override
+              "providers":[{"id":"CODEX","surfaces":[
+                {"id":"terminal","probe":{"paths":["C:/custom.exe"]}},
+                {"id":"desktop","enabled":false}]},{"id":"pi","enabled":false}],
+              "projectTargets":[{"id":"codex","path":"new/config.toml"},{"id":"shared","enabled":false}],
+              "globalTargets":[{"id":"claude-code","enabled":false}], }
+            """);
+        var merged = AgentRegistryConfig.Merge(defaults, config);
+        var cli = merged.Providers.Single(p => p.Id == "codex").Surfaces![0];
+        Assert.Equal(["C:/custom.exe"], cli.Probe!.Paths!);
+        Assert.Contains("codex.exe", cli.Probe.Executables!);
+        Assert.Equal(["--no-alt-screen"], cli.Launch!.Arguments!);
+        var runtime = WindowsAgents.Create(config: merged);
+        Assert.Equal(7, runtime.Catalog.Providers.Count());
+        Assert.Single(runtime.Catalog["codex"].Descriptor.Surfaces);
+        Assert.Equal(5, runtime.Targets.Projects.Count);
+        Assert.Contains(runtime.Targets.Projects, t => t.RelativePath == "new/config.toml" && t.SupportsApprovalMode);
+        Assert.Equal(9, runtime.Targets.Globals.Count);
+        Assert.Equal(json, defaults.ToJson());
+    }
+
+    [Fact]
+    public void StoreWritesOnlyOverridesAndRecoversOnInvalidInput()
+    {
+        var store = new JsonFileAgentConfigStore(Path.Combine(_root.FullName, "Agents.json"));
+        Assert.Empty(store.Load().Providers);
+        Assert.False(File.Exists(store.FilePath));
+        store.Save(new() { Providers = [new("pi", Enabled: false)] });
+        store.Save(new() { Providers = [new("claude", "Renamed")] });
+        Assert.Equal("claude", Assert.Single(store.Load().Providers).Id);
+        Assert.DoesNotContain("codex", File.ReadAllText(store.FilePath));
+        using (File.Open(store.FilePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+            Assert.True(Record.Exception(() => store.Save(new())) is IOException or UnauthorizedAccessException);
+        Assert.Equal("claude", Assert.Single(store.Load().Providers).Id);
+        Assert.Single(_root.GetFiles());
+        File.WriteAllText(store.FilePath, "{");
+        Exception? error = null;
+        var runtime = AgentCliCatalog.LoadRuntime(store.FilePath, ex => error = ex);
+        Assert.IsType<JsonException>(error);
+        Assert.Equal(8, runtime.Catalog.Providers.Count());
+        Assert.Equal("{", File.ReadAllText(store.FilePath));
+    }
+
+    [Fact]
+    public void PanelResolvesRenamedProvidersAndPrefersIdsOverLabels()
+    {
+        var runtime = WindowsAgents.Create(new Probe(false), config: new()
+        {
+            Providers = [
+                new("copilot", "Renamed"),
+                new("demo", "copilot", [new("terminal", Probe: new(EnvironmentVariables: ["DEMO"]))])
+            ]
+        });
+        var providers = AgentCliCatalog.Discover(runtime: runtime);
+        Assert.Equal("copilot", AgentCliDescriptor.Preferred(providers, "GitHub Copilot")?.Id);
+        Assert.Equal("copilot", AgentCliDescriptor.Preferred(providers, "copilot")?.Id);
+        Assert.Equal("demo", AgentCliDescriptor.Preferred(providers, "demo")?.Id);
+    }
+
+    private sealed class Probe(bool protocol) : AgentProbeEnvironment
+    {
+        public override bool Exists(string path) => path == @"C:\Custom\demo.exe";
+        public override string Folder(Environment.SpecialFolder folder) => @"C:\Custom";
+        public override string? Variable(string name) => name == "DEMO" ? @"C:\Custom\demo.exe" : null;
+        public override string? LinkTarget(string path, bool directory) => null;
+        public override bool IsUriSchemeRegistered(string scheme) => protocol && scheme == "demo";
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task JsonOnlyAgentPlansAllModes(bool protocol)
+    {
+        var config = AgentRegistryConfig.Parse("""
+            {"Providers":[{"Id":"demo","Surfaces":[
+              {"Id":"terminal","Probe":{"EnvironmentVariables":["DEMO"]},
+               "Launch":{"Arguments":["--cwd","{workspace}"],"AllowSelectedTools":["{server}:{tool}"]}},
+              {"Id":"desktop","Probe":{"Paths":["%LOCALAPPDATA%/demo.exe"],"Schemes":["demo"]},
+               "Launch":{"DeepLink":"{scheme}://open?path={workspace_uri}","Arguments":["{workspace}"]}}
+            ]}]}
+            """);
+        var runtime = WindowsAgents.Create(new Probe(protocol), config: config);
+        var request = new AgentLaunchRequest("demo", AgentLaunchMode.EmbeddedTerminal, @"C:\A & B",
+            new("test", new("adapter", []), new(McpApprovalMode.AllowSelectedTools, ["a", "b"])));
+        foreach (var mode in new[] { AgentLaunchMode.EmbeddedTerminal, AgentLaunchMode.ExternalTerminal })
+        {
+            var cli = await runtime.PlanAsync(request with { LaunchMode = mode });
+            Assert.Equal(["--cwd", @"C:\A & B", "test:a", "test:b"], cli?.Command?.Arguments);
+        }
+        var desktop = await runtime.PlanAsync(request with { LaunchMode = AgentLaunchMode.Desktop });
+        if (protocol) Assert.Equal("demo://open/?path=C%3A%5CA%20%26%20B", desktop?.LauncherUri?.AbsoluteUri);
+        else Assert.Equal([@"C:\A & B"], desktop?.Command?.Arguments);
+    }
+
+    [Fact]
+    public void CustomTargetsRespectWorkspaceProjectAndGlobalScope()
+    {
+        var runtime = WindowsAgents.Create(config: new()
+        {
+            ProjectTargets = [new("demo", Path: ".demo/mcp.json", JsonRootKey: "servers")],
+            GlobalTargets = [new("demo", Path: "%APPDATA%/demo.toml", Format: McpConfigCatalog.ConfigFormat.Toml)]
+        });
+        var manager = new McpConfigManager("demo", targets: runtime.Targets);
+        var env = McpConfigCatalog.GlobalConfigEnvironment.Isolated(_root.FullName);
+        var server = new McpServerDefinition("demo", new("adapter", []));
+        var ws = manager.EnsureWorkspace(_root.FullName, new AgentWorkspaceContent("generated", "hello", server));
+        Assert.Contains("servers", File.ReadAllText(Path.Combine(ws, ".demo/mcp.json")));
+        manager.WriteProject(_root.FullName, server, "hello", [".demo/mcp.json"]);
+        Assert.False(File.Exists(Path.Combine(_root.FullName, ".mcp.json")));
+        manager.WriteGlobal(server, ["demo"], env);
+        Assert.Contains("[mcp_servers.demo]", File.ReadAllText(Path.Combine(env.AppData, "demo.toml")));
+        manager.RemoveProject(_root.FullName, server);
+        manager.RemoveGlobal(server, env);
+        Assert.False(File.Exists(Path.Combine(_root.FullName, ".demo/mcp.json")));
+        Assert.False(File.Exists(Path.Combine(env.AppData, "demo.toml")));
+        Assert.Throws<ArgumentException>(() => WindowsAgents.Create(config: new()
+            { ProjectTargets = [new("escape", Path: "../escape.json")] }));
+    }
+}

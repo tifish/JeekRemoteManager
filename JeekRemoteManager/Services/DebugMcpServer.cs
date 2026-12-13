@@ -122,6 +122,7 @@ internal static partial class DebugMcpServer
         host.AddTool("file_browser_session_lifecycle_check", _ => FileBrowserSessionLifecycleCheckAsync());
         host.AddTool("file_browser_download_check", _ => FileBrowserDownloadCheckAsync());
         host.AddTool("ai_cli_ctrl_c_check", _ => AiCliCtrlCCheckAsync());
+        host.AddTool("agent_config_override_check", _ => AgentConfigOverrideCheckAsync());
         host.AddTool("agent_cli_locate_check", AgentCliLocateCheckAsync);
         host.AddTool("agent_desktop_launch_check", AgentDesktopLaunchCheckAsync);
         host.AddTool("t3code_open_check", T3CodeOpenCheckAsync);
