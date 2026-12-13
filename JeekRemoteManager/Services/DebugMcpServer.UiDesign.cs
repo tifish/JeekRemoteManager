@@ -564,7 +564,7 @@ internal static partial class DebugMcpServer
             $"{(passed ? "PASS" : "FAIL")}: UI design audit\n" + string.Join("\n", lines),
             isError: !passed);
         foreach (var image in images)
-            result["content"]!.AsArray().Add(image);
+            result["content"]!.AsArray().Add((JsonNode)image);
         return result;
     }
 

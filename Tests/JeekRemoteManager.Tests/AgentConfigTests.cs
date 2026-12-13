@@ -47,8 +47,8 @@ public class AgentConfigTests : IDisposable
         var json = AgentRegistryConfig.Defaults.ToJson();
         var defaults = AgentRegistryConfig.Parse(json);
         Assert.Equal(json, defaults.ToJson());
-        Assert.Equal(8, defaults.Providers.Length);
-        Assert.Equal(14, defaults.Providers.Sum(p => p.Surfaces!.Length));
+        Assert.Equal(9, defaults.Providers.Length);
+        Assert.Equal(16, defaults.Providers.Sum(p => p.Surfaces!.Length));
         var config = AgentRegistryConfig.Parse("""
             { // partial, case-insensitive override
               "providers":[{"id":"CODEX","surfaces":[
@@ -63,11 +63,11 @@ public class AgentConfigTests : IDisposable
         Assert.Contains("codex.exe", cli.Probe.Executables!);
         Assert.Equal(["--no-alt-screen"], cli.Launch!.Arguments!);
         var runtime = WindowsAgents.Create(config: merged);
-        Assert.Equal(7, runtime.Catalog.Providers.Count());
+        Assert.Equal(8, runtime.Catalog.Providers.Count());
         Assert.Single(runtime.Catalog["codex"].Descriptor.Surfaces);
-        Assert.Equal(5, runtime.Targets.Projects.Count);
+        Assert.Equal(6, runtime.Targets.Projects.Count);
         Assert.Contains(runtime.Targets.Projects, t => t.RelativePath == "new/config.toml" && t.SupportsApprovalMode);
-        Assert.Equal(9, runtime.Targets.Globals.Count);
+        Assert.Equal(10, runtime.Targets.Globals.Count);
         Assert.Equal(json, defaults.ToJson());
     }
 
@@ -89,7 +89,7 @@ public class AgentConfigTests : IDisposable
         Exception? error = null;
         var runtime = AgentCliCatalog.LoadRuntime(store.FilePath, ex => error = ex);
         Assert.IsType<JsonException>(error);
-        Assert.Equal(8, runtime.Catalog.Providers.Count());
+        Assert.Equal(9, runtime.Catalog.Providers.Count());
         Assert.Equal("{", File.ReadAllText(store.FilePath));
     }
 

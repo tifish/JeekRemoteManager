@@ -30,14 +30,67 @@ public class WindowsAgentTests
     }
 
     [Fact]
+    public async Task HarnessPlansUseOnlyValidatedConfiguredPatches()
+    {
+        const string id = "deepseek-harness";
+        var probe = new IsolatedProbe { Paths = [@"C:\Demo\npm\dsh.cmd"], Protocols = ["dsh"] };
+        var root = Directory.CreateTempSubdirectory("dsh test ");
+        try
+        {
+            var config = AgentRegistryConfig.Parse("""
+                {"ProjectTargets":[{"Id":"deepseek-harness","Path":".custom/local.yml"}],
+                 "GlobalTargets":[{"Id":"custom","Format":"CordisPatch","Path":"%DSH_HOME%/custom.yml"}]}
+                """);
+            var runtime = WindowsAgents.Create(probe, config: config);
+            var server = new McpServerDefinition("demo", new("adapter", []), new(McpApprovalMode.AllowServer));
+            var request = new AgentLaunchRequest(id, AgentLaunchMode.EmbeddedTerminal, root.FullName, server);
+            var desktop = request with { LaunchMode = AgentLaunchMode.Desktop };
+            var plan = (await runtime.PlanAsync(desktop))!;
+            Assert.Equal("dsh://open", plan.LauncherUri!.OriginalString);
+            Assert.False(plan.Provider.Surface.Capabilities.SupportsWorkspace);
+            Assert.False(plan.Provider.Surface.Capabilities.SupportsNewConversation);
+            Assert.Equal("https://deepseek.com/download/", (await runtime.GetInstallPlanAsync(desktop))!.DownloadPage!.AbsoluteUri);
+            Assert.Equal("npm install -g @deepseek-ai/dsh", (await runtime.GetInstallPlanAsync(request))!.Command!.Arguments.Last());
+            var cli = (await runtime.PlanAsync(request))!.Command!;
+            Assert.Equal(@"C:\Demo\npm\dsh.cmd", cli.FileName);
+            Assert.Equal(["web", "--port", "0"], cli.Arguments);
+            var file = Path.Combine(root.FullName, ".custom", "local.yml");
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            File.WriteAllText(file, "- insert: !!js 'unsafe'");
+            Assert.Equal(cli.Arguments, (await runtime.PlanAsync(request))!.Command!.Arguments);
+            McpConfigManager.WriteGeneratedConfigs(root.FullName, server, targets: runtime.Targets.Projects);
+            Assert.Equal(["web", "--port", "0", "--patch", file],
+                (await runtime.PlanAsync(request with { LaunchMode = AgentLaunchMode.ExternalTerminal }))!.Command!.Arguments);
+            var disabled = WindowsAgents.Create(probe, config: new() { ProjectTargets = [new(id, Enabled: false)] });
+            Assert.Equal(cli.Arguments, (await disabled.PlanAsync(request))!.Command!.Arguments);
+            var managed = File.ReadAllText(file);
+            foreach (var foreign in new[] { "# JeekTools.Agents Cordis BEGIN broken",
+                "- insert: !!js 'unsafe'", "- insert:\n    - !!str id: jeek-demo",
+                "- insert:\n    - config:\n        !!str serverName: demo",
+                "- insert:\n    - config:\n        env:\n          GITHUB_TOKEN: !!js process.env.GITHUB_TOKEN",
+                "- insert: [", "      config: altered" })
+            {
+                File.WriteAllText(file, managed + foreign);
+                Assert.Equal(cli.Arguments, (await runtime.PlanAsync(request))!.Command!.Arguments);
+            }
+            var env = McpConfigCatalog.GlobalConfigEnvironment.Isolated(root.FullName);
+            new McpConfigManager("Demo", targets: runtime.Targets).WriteGlobal(server, ["custom"], env);
+            Assert.True(CordisPatch.ContainsManagedServer(Path.Combine(root.FullName, ".dsh", "custom.yml")));
+            probe.Paths.Add(@"C:\Path\dsh.exe");
+            Assert.Contains(await runtime.DiscoverAsync(true), item => item.ExecutablePath == @"C:\Path\dsh.exe");
+        }
+        finally { root.Delete(true); }
+    }
+
+    [Fact]
     public async Task CacheAndAvailabilityAreScopedToTheEnvironment()
     {
         var probe = new IsolatedProbe { Paths = [@"C:\Path\codex.exe", @"C:\Path\t3.cmd"], Protocols = ["claude"] };
         var clock = new Clock();
         var runtime = WindowsAgents.Create(probe, clock: clock);
         var first = await runtime.DiscoverAsync();
-        Assert.Equal(8, runtime.Catalog.Providers.Count());
-        Assert.Equal(14, first.Count);
+        Assert.Equal(9, runtime.Catalog.Providers.Count());
+        Assert.Equal(16, first.Count);
         AgentProviderInfo Desktop(string id) => first.Single(i => i.Provider.Id == id && i.Surface.Surface == AgentSurface.Desktop);
         Assert.Equal(AgentAvailability.ProtocolRegistered, Desktop("claude").Availability);
         Assert.Null(Desktop("claude").ExecutablePath);
@@ -64,7 +117,7 @@ public class WindowsAgentTests
     [Fact]
     public async Task AllRegisteredModesHavePlansAndBoundedApprovals()
     {
-        var runtime = WindowsAgents.Create(new IsolatedProbe { All = true, Protocols = ["codex", "claude"] },
+        var runtime = WindowsAgents.Create(new IsolatedProbe { All = true, Protocols = ["codex", "claude", "dsh"] },
             "extension.ts", () => true);
         var server = new McpServerDefinition("demo", new("adapter", []), new(McpApprovalMode.AllowServer, ["hello"]));
         foreach (var info in await runtime.DiscoverAsync())
@@ -81,6 +134,7 @@ public class WindowsAgentTests
                 case "copilot": Assert.Contains("--allow-tool=demo", args); break;
                 case "grok": Assert.Contains("MCPTool(demo__hello)", args); break;
                 case "codex": Assert.Contains("features.daemon_auto_start=false", args); break;
+                case "deepseek-harness": Assert.Equal(["web", "--port", "0"], args); break;
                 case "pi": Assert.Contains("extension.ts", args); break;
                 default: Assert.Empty(args); break;
             }

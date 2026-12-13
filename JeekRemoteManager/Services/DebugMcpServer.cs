@@ -745,7 +745,7 @@ internal static partial class DebugMcpServer
                          ?? throw new InvalidOperationException("MainWindow is not created yet.");
             var (image, size) = RenderWindow(window);
             var result = ToolText($"Main window screenshot, {size.Width}x{size.Height}px.");
-            result["content"]!.AsArray().Add(image);
+            result["content"]!.AsArray().Add((JsonNode)image);
             return result;
         });
     }

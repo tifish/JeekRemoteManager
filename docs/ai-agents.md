@@ -11,7 +11,7 @@
 
 ## 配置与扩展
 
-公共库嵌入 [Agents.defaults.json](../JeekTools.NET/Agents/Agents.defaults.json)，包含 8 家 Provider、14 个 Surface、6 个项目与 10 个全局 MCP 目标。`AgentRegistryConfig.Defaults.ToJson()` 导出模板。`WindowsAgents.Create()` 直接使用默认值，`config:` 接收内存覆盖层，`store:` 接收 `IAgentConfigStore`，两者任选其一。`Load()` / `Save(overrides)` 只处理覆盖层，`LoadEffective()` 等价于 `AgentRegistryConfig.Merge(AgentRegistryConfig.Defaults, store.Load())`。默认 `JsonFileAgentConfigStore` 使用源生成 JSON、同目录临时文件和覆盖移动。
+公共库嵌入 [Agents.defaults.json](../JeekTools.NET/Agents/Agents.defaults.json)，包含 9 家 Provider、16 个 Surface、7 个项目与 11 个全局 MCP 目标。`AgentRegistryConfig.Defaults.ToJson()` 导出模板。`WindowsAgents.Create()` 直接使用默认值，`config:` 接收内存覆盖层，`store:` 接收 `IAgentConfigStore`，两者任选其一。`Load()` / `Save(overrides)` 只处理覆盖层，`LoadEffective()` 等价于 `AgentRegistryConfig.Merge(AgentRegistryConfig.Defaults, store.Load())`。默认 `JsonFileAgentConfigStore` 使用源生成 JSON、同目录临时文件和覆盖移动。
 
 JRM 在[活动配置目录](storage.md#ai-agent-覆盖配置)读取 `Agents.json`。新开面板和访问 MCP 清单时检查路径、修改时间和文件大小，变化时重建运行时。已打开的面板保留当前运行时，重新打开可刷新。缺失时不创建文件，解析失败记录警告并使用内置配置。面板保存 Provider ID，兼容旧显示名。以下示例添加一个 Agent、修改 Codex 路径并停用 Pi。
 
@@ -37,7 +37,7 @@ JRM 在[活动配置目录](storage.md#ai-agent-覆盖配置)读取 `Agents.json
 - `Providers`、`Surfaces`、`ProjectTargets`、`GlobalTargets` 按 `Id` 忽略大小写匹配，新增项追加，同名对象逐字段覆盖。这四类数组传 `[]` 时保留原有条目。其他数组整组替换，传 `[]` 清空。所有可选字段（含顶层数组）省略或传 `null` 均沿用原值。允许注释和尾逗号。`Enabled: false` 停用对应项，目标独立于 Provider，停用目标不会清理已写入的文件。
 - 每个 Provider 的 `Terminal`、`Desktop`、`Ide` 各一个，可省略与类型同名的 `Surface` 字段。`LaunchModes` 默认分别为嵌入和外部终端、桌面、IDE。能力字段为 `SupportsWorkspace`（默认 true）、`SupportsInitialPrompt`、`SupportsNewConversation`、`SupportsResume`（默认 false）。
 - `Probe` 依次尝试 `EnvironmentVariables` 指向的文件、展开 `%变量%` 的 `Paths`、PATH 内的 `Executables`，`ResolveLinks` 和 `PreserveShims` 默认开启。`Schemes` 支持 MSIX。`Launch` 优先已注册的 `DeepLink`，其次 `WebUrl`，最后可执行文件。`Arguments` 每项一个参数，按许可追加 `ClientDefault`、`Ask`、`AllowServer` 或 `AllowSelectedTools`。`{tool}` 让整组按工具重复，`{tools_csv}` 按 `ToolTemplate` 拼接。另支持 `{prompt}`、`{resume}`、`{scheme}`。`Install.Kind` 选 `Command`（`Command` 和 `Arguments`）或 `DownloadPage`（`DownloadUrl`），可设 `DisplayText`。
-- 项目 `Path` 使用相对路径，全局使用绝对路径模板或 `Strategy`（`claude-desktop-msix`、`t3-code-antigravity`），显式路径优先。`Format` 默认 `Json`，支持 `JsonEntryStyle`、`IncludeAllTools` 和 TOML 的 `SupportsApprovalMode`。宿主传 `new McpConfigManager(owner, targets: runtime.Targets)`，静态查询传 `runtime.Targets.Projects` 或 `.Globals`。无参清单保留内置目标。
+- 项目 `Path` 使用相对路径，全局使用绝对路径模板或 `Strategy`（`claude-desktop-msix`、`dsh-home`、`t3-code-antigravity`），显式路径优先。`Format` 默认 `Json`，支持 `JsonEntryStyle`、`IncludeAllTools` 和 TOML 的 `SupportsApprovalMode`。宿主传 `new McpConfigManager(owner, targets: runtime.Targets)`，静态查询传 `runtime.Targets.Projects` 或 `.Globals`。无参清单保留内置目标。
 - Debug MCP `agent_config_override_check` 在临时目录验证配置覆盖、面板识别、项目及全局写入和损坏文件回退。
 
 ## 两种 agent
@@ -50,7 +50,7 @@ JRM 在[活动配置目录](storage.md#ai-agent-覆盖配置)读取 `Agents.json
 每个终端标签页有一个持久的本地工作目录，位于 `%LOCALAPPDATA%\JeekRemoteManager\AgentWorkspaces\<树相对路径>`（Debug 构建是 `%LOCALAPPDATA%\JeekRemoteManager\Debug\<实例 id>\AgentWorkspaces\<树相对路径>`，见 [MCP 架构](mcp.md#实例-id-与并行-worktree)），里面放：
 
 - `AGENTS.md` —— 完整的远程服务器上下文（每次启动前刷新）
-- `CLAUDE.md` —— 一行 `@AGENTS.md` 的引用（只有 Claude 需要，别的 agent 本来就读 `AGENTS.md`）
+- `CLAUDE.md` —— 一行 `@AGENTS.md` 的引用（DeepSeek Harness 原生支持这两个指令文件）
 - `AgentMcpConfigCatalog.All` 里列出的每一个项目级 MCP 配置
 
 这样**任何**支持的 agent 或编辑器打开这个目录，都能拿到同一份远程服务器上下文，不需要命令行提示词或参数。而且这些配置启动的是本地 stdio 适配器，**里面没有端口也没有 token，所以跨应用重启永远有效，工作区可以冷启动打开**。
@@ -70,9 +70,9 @@ AI 面板的选项菜单既能在资源管理器中打开工作区，也能复�
 **有两个写入方，语义完全不同**，这正是把清单集中在这里的原因：
 
 - `AgentCliWorkspace` 拥有生成的工作区。连接工作区**整文件重写**，应用级工作区保留原有的标记块合并方式。只有生成工作区允许清理旧客户端和写入 Claude、Grok Desktop 的本地授权文件。
-- `AgentProjectLink` 写进用户自己的项目，**必须合并**——TOML 用标记块，JSON 逐键合并。
+- `AgentProjectLink` 写进用户自己的项目，**必须合并**——TOML 和 Cordis YAML 用标记块，JSON 逐键合并。
 
-一些各家 agent 的具体差异必须记在这里，否则很容易踩：
+项目目标按显示名排序，依次为 Antigravity、Claude / Copilot / Pi 共用的 `.mcp.json`、Codex、DeepSeek Harness、Grok CLI、Grok Desktop 和 OpenCode。
 
 - **按字母排序**：`AgentCliCatalog` 里的 agent 列表与 `AgentMcpConfigCatalog.All` 都按显示名（`Label`）字母序排列。已移除的 agent（如 Cursor CLI、Gemini CLI、OMP、VS Code、Zed）在生成的工作区刷新时会顺手删掉旧配置（如 `.cursor/cli.json`、`.omp`、`.vscode`、`.zed`），但**绝不动**用户项目目录里可能属于用户自己的同名文件夹。
 - **Codex 的 `default_tools_approval_mode` 必须写在配置文件里**，不能用 `codex -c` 覆盖。没有 `url`/`command` 的部分 `mcp_servers.*` 补丁会以 "invalid transport" 加载失败。
@@ -107,6 +107,7 @@ AI 面板的选项菜单既能在资源管理器中打开工作区，也能复�
 - Claude Code：`~/.claude.json`
 - Claude Desktop：MSIX 包存在 `LocalCache\Roaming\Claude` 时写包内 `claude_desktop_config.json`，否则写 `%APPDATA%\Claude\claude_desktop_config.json`
 - Codex：`%CODEX_HOME%\config.toml`（默认 `~/.codex/config.toml`）
+- DeepSeek Harness：`%DSH_HOME%\cordis.patch.yml`（默认 `%USERPROFILE%\.dsh\cordis.patch.yml`，所有加载该层的 profile 共用）
 - GitHub Copilot：`%COPILOT_HOME%\mcp-config.json`（默认 `~/.copilot/mcp-config.json`）
 - Grok CLI：`%GROK_HOME%\config.toml`（默认 `~/.grok/config.toml`）
 - Grok Desktop：`~/.cursor/mcp.json`
@@ -136,6 +137,13 @@ AI 面板的选项菜单既能在资源管理器中打开工作区，也能复�
 
 `AgentCliInstaller` 跑各家官方的一行安装命令；官方推荐图形安装器的就打开下载页。安装跑在**可见的外部 PowerShell 窗口**里而不是把输出重定向进应用，让用户能直接跟提示、进度和错误互动。
 
+### DeepSeek Harness
+
+- CLI 需要 Node.js ≥ 24.9.0，安装命令为 `npm install -g @deepseek-ai/dsh`。探测 PATH 和 Node 包管理器常用目录中的 `dsh.exe`、`dsh.cmd`。没有内置 TUI，嵌入或外部终端以 `dsh web --port 0` 托管服务，由客户端打开浏览器。
+- `Launch.CordisPatchTarget` 引用启用的项目目标 ID，默认 `deepseek-harness`。仅当对应文件（默认 `.dsh/mcp.patch.yml`）包含所需受管块、全部受管块的标记、校验和与生成格式均正确，且外部内容通过检查、无可执行 `!!js` 标签时追加 `--patch`。校验无法证明仓库可信。Desktop 通过 `dsh://open` 唤起，用户手动选择工作区，无法指定新会话。
+- `CordisPatch` 为每个 stdio 服务器插入一个 `@deepseek-ai/dsh-mcp-client` 块。名称限 32 个 ASCII 字母、数字、下划线或短横线，改写时附加原名的哈希前缀。沿用客户端审批与工作区指令文件。全局目标使用 `dsh-home`，也可直接配置 `%DSH_HOME%/cordis.patch.yml`。
+- 合并通过 YamlDotNet 事件读取 UTF-8 块序列，顶层和 `insert` 序列的元素须为块映射。保留原文、注释和换行。拒绝损坏标记、同名外部条目、带标签的键、显式或重复键、锚点、别名、非空流式集合及非单行简单标量的 `id` / `serverName`。允许外部映射中除 `id`、`serverName`、`insert` 外的 `!!js` 标量值（如 `GITHUB_TOKEN: !!js process.env.GITHUB_TOKEN`），仅保留原文，不执行。此类文件仍可列出和撤销链接，自动启动跳过整个补丁。撤销保留全局父目录。
+
 ### T3 Code
 
 T3 Code（Electron，`%LOCALAPPDATA%\Programs\t3code\T3 Code (<渠道>).exe`）是 agent 宿主，底下跑 Claude / Codex 等，所以它**只有 Desktop 一个 surface**，打开的就是同一个工作区。验证过的现状（对应 0.1.0 beta）：
@@ -153,7 +161,7 @@ T3 Code（Electron，`%LOCALAPPDATA%\Programs\t3code\T3 Code (<渠道>).exe`）�
 
 远程命令统一使用 `terminal_run` 和 `terminal_run_batch`。JRM 不检查命令内容、不分类风险，也不弹出命令确认对话框；批量执行保持并发上限和逐连接结果。没有单独的危险命令工具、自动同意设置或生成提示词。
 
-AI 面板不提供“自动执行”开关。生成的 MCP 配置和 CLI 启动参数固定为自动许可 JRM 远程工具；Pi 扩展直接转发调用，不再增加确认。客户端不支持按 MCP 服务器授权时（如 Antigravity），仍由客户端自身决定是否询问。
+AI 面板不提供“自动执行”开关。生成的 MCP 配置和 CLI 启动参数固定为自动许可 JRM 远程工具；Pi 扩展直接转发调用，不再增加确认。客户端不支持按 MCP 服务器授权时（如 Antigravity、DeepSeek Harness），仍由客户端自身决定是否询问。
 
 ### 静默死掉的通道
 

@@ -261,8 +261,8 @@ public sealed partial class AgentCliPanelViewModel : ViewModelBase, IAsyncDispos
     /// <summary>Localized hint for the external (WT / Desktop / IDE) surface.</summary>
     public string ExternalHintText => RunMode switch
     {
-        AgentCliRunMode.Desktop when SelectedProvider.Kind == AgentCliKind.Copilot =>
-            L("AiCliCopilotDesktopHint", _workingDirectory),
+        AgentCliRunMode.Desktop when SelectedProvider.SurfaceFor(RunMode)?.Surface.Capabilities.SupportsWorkspace == false =>
+            L("AiCliManualDesktopHint", SelectedProvider.Label, _workingDirectory),
         AgentCliRunMode.Desktop => L("AiCliDesktopHint"),
         AgentCliRunMode.Ide => L("AiCliIdeHint"),
         _ => L("AiCliExternalHint"),

@@ -43,16 +43,18 @@ internal static partial class DebugMcpServer
         {
             var store = new JsonFileAgentConfigStore(Path.Combine(root.FullName, "Agents.json"));
             var defaults = store.LoadEffective();
-            var missing = !File.Exists(store.FilePath) && defaults.Providers.Length == 8
-                && defaults.Providers.Sum(p => p.Surfaces!.Length) == 14;
+            var missing = !File.Exists(store.FilePath) && defaults.Providers.Length == 9
+                && defaults.Providers.Sum(p => p.Surfaces!.Length) == 16
+                && defaults.ProjectTargets.Length == 7 && defaults.GlobalTargets.Length == 11;
             store.Save(new()
             {
                 Providers = [
+                    new("deepseek-harness", Surfaces: [new("terminal", Probe: new(Paths: [Environment.ProcessPath!]))]),
                     new("codex", "Override"), new("pi", Enabled: false),
                     new("probe", "Probe", [new("terminal", Probe: new(Paths: [Environment.ProcessPath!]),
                         Launch: new(Arguments: ["{workspace}"]))])
                 ],
-                ProjectTargets = [new("probe", Path: ".probe/mcp.json")],
+                ProjectTargets = [new("probe", Path: ".probe/mcp.json"), new("deepseek-harness", Path: ".probe/patch.yml")],
                 GlobalTargets = [new("probe", Path: "%USERPROFILE%/probe.toml", Format: McpConfigCatalog.ConfigFormat.Toml)]
             });
             var errors = 0;
@@ -71,11 +73,26 @@ internal static partial class DebugMcpServer
             var written = McpConfigManager.ListWrittenTargetPaths(root.FullName, "probe", runtime.Targets.Projects)
                 .SequenceEqual([".probe/mcp.json"])
                 && McpConfigManager.ListGlobalTargets("probe", env, runtime.Targets.Globals).SequenceEqual(["probe"]);
+            var harness = new AgentLaunchRequest("deepseek-harness", AgentLaunchMode.EmbeddedTerminal, root.FullName, server);
+            var patch = Path.Combine(root.FullName, ".probe", "patch.yml");
+            File.WriteAllText(patch, "- insert: !!js 'unmanaged'\n");
+            var safe = (await runtime.PlanAsync(harness))?.Command?.Arguments.SequenceEqual(["web", "--port", "0"]) == true;
+            File.Delete(patch);
+            manager.WriteProject(root.FullName, server, "probe", [".probe/patch.yml"]);
+            var managed = (await runtime.PlanAsync(harness))?.Command?.Arguments
+                .SequenceEqual(["web", "--port", "0", "--patch", patch]) == true;
+            var generated = File.ReadAllText(patch);
+            foreach (var foreign in new[] { "- insert:\n    - config:\n        !!str serverName: probe",
+                "- insert: !!js 'unmanaged'", "- insert: [" })
+            {
+                File.WriteAllText(patch, generated + foreign);
+                safe &= (await runtime.PlanAsync(harness))?.Command?.Arguments.SequenceEqual(["web", "--port", "0"]) == true;
+            }
             File.WriteAllText(store.FilePath, "{");
             var fallback = AgentCliCatalog.LoadRuntime(store.FilePath, _ => errors++);
-            var recovered = errors == 1 && fallback.Catalog.Providers.Count() == 8;
-            var ok = missing && merged && written && recovered;
-            return ToolText($"{(ok ? "PASS" : "FAIL")} defaults={missing} overlay={merged} MCP={written} fallback={recovered}",
+            var recovered = errors == 1 && fallback.Catalog.Providers.Count() == 9;
+            var ok = missing && merged && written && recovered && safe && managed;
+            return ToolText($"{(ok ? "PASS" : "FAIL")} defaults={missing} overlay={merged} MCP={written} fallback={recovered} dshUnmanagedSkipped={safe} dshManagedLoaded={managed}",
                 isError: !ok);
         }
         finally { root.Delete(true); }
@@ -661,6 +678,8 @@ internal static partial class DebugMcpServer
                 && entry["url"] is null
                 && entry["command"]?.GetValue<string>() == "cmd"
                 && entry["cwd"]?.GetValue<string>() == ".");
+            Check("Cordis patch links the portable adapter", CordisPatch.ContainsManagedServer(
+                Path.Combine(project, ".dsh", "mcp.patch.yml"), server));
             Check(".codex/config.toml keeps existing keys", codexToml.Contains("model = \"gpt-5\"", StringComparison.Ordinal));
             Check(".codex/config.toml gains the server table",
                 codexToml.Contains($"[mcp_servers.{server}]", StringComparison.Ordinal)
@@ -749,7 +768,7 @@ internal static partial class DebugMcpServer
                 Check(
                     $"removal takes this connection out of {target.RelativePath}",
                     !remaining.Contains(server, StringComparison.Ordinal));
-                if (target is { HasOwnFolder: true, Format: McpConfigCatalog.ConfigFormat.Json })
+                if (target is { HasOwnFolder: true, Format: McpConfigCatalog.ConfigFormat.Json or McpConfigCatalog.ConfigFormat.CordisPatch })
                 {
                     Check(
                         $"removal drops the folder we created for {target.RelativePath}",
@@ -1188,7 +1207,7 @@ internal static partial class DebugMcpServer
                                && !globalDialog.LastUsedEnabled;
                 var labels = globalDialog.AgentLabels.ToArray();
                 var paths = globalDialog.AgentPaths.ToArray();
-                globalDialog.SetSelectedTargetPaths(["antigravity", "antigravity-t3", "claude-code", "codex", "opencode"]);
+                globalDialog.SetSelectedTargetPaths(["antigravity", "antigravity-t3", "claude-code", "codex", "deepseek-harness", "opencode"]);
                 globalDialog.ClickWrite();
                 var writeClosed = !globalDialog.IsVisible;
                 var rememberedScope = vm.LastMcpWriteGlobal;
@@ -1248,8 +1267,8 @@ internal static partial class DebugMcpServer
                 globalState.writeClosed
                 && globalState.rememberedScope
                 && globalState.reopenedGlobal
-                && globalState.detected.SequenceEqual(["antigravity", "antigravity-t3", "claude-code", "codex", "opencode"])
-                && globalState.restoredLastUsed.SequenceEqual(["antigravity", "antigravity-t3", "claude-code", "codex", "opencode"]));
+                && globalState.detected.SequenceEqual(["antigravity", "antigravity-t3", "claude-code", "codex", "deepseek-harness", "opencode"])
+                && globalState.restoredLastUsed.SequenceEqual(["antigravity", "antigravity-t3", "claude-code", "codex", "deepseek-harness", "opencode"]));
             Check(
                 "Global Remove all clears JRM entries while preserving existing user configs and folders",
                 globalState.narrowClosed
@@ -1263,6 +1282,8 @@ internal static partial class DebugMcpServer
                 && globalCodexText.Contains("model = \"gpt-5\"", StringComparison.Ordinal)
                 && !globalCodexText.Contains(AgentProjectLink.ApplicationMcpServerName, StringComparison.Ordinal)
                 && !File.Exists(globalAntigravityPath)
+                && Directory.Exists(Path.Combine(isolatedGlobalRoot, ".dsh"))
+                && !File.Exists(Path.Combine(isolatedGlobalRoot, ".dsh", "cordis.patch.yml"))
                 && !File.Exists(globalOpenCodePath)
                 && !File.Exists(Path.Combine(isolatedGlobalRoot, "AGENTS.md"))
                 && !File.Exists(Path.Combine(isolatedGlobalRoot, AgentMcpConfigCatalog.ProjectLauncherFileName)));
@@ -1662,7 +1683,7 @@ internal static partial class DebugMcpServer
             sb.AppendLine($"{info.Provider.DisplayName}: launch={info.Availability} available={info.IsAvailable} -> {target}");
         }
 
-        foreach (var scheme in new[] { "claude", "codex", "t3code" })
+        foreach (var scheme in new[] { "claude", "codex", "dsh", "t3code" })
             sb.AppendLine($"scheme {scheme}: registered={AgentCliLocator.Default.IsUriSchemeRegistered(scheme)}");
 
         return ToolText(sb.ToString().TrimEnd());
@@ -1884,6 +1905,10 @@ internal static partial class DebugMcpServer
                          && entryArgs.Select(node => node?.GetValue<string>())
                              .SequenceEqual(expectedArguments),
                 }
+                : target.Format == McpConfigCatalog.ConfigFormat.CordisPatch
+                ? CordisPatch.ContainsManagedServer(path, AgentCliWorkspace.McpServerName)
+                  && text.Contains(adapter.Replace("'", "''"), StringComparison.Ordinal)
+                  && expectedArguments.All(arg => text.Contains($"- '{arg.Replace("'", "''")}'", StringComparison.Ordinal))
                 : text.Contains(escapedAdapter, StringComparison.Ordinal)
                   && text.Contains(expectedTomlArgs, StringComparison.Ordinal);
 

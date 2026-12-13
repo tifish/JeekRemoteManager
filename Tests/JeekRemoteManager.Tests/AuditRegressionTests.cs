@@ -559,6 +559,7 @@ public sealed class AuditRegressionTests
                 "Antigravity",
                 "Claude",
                 "Codex",
+                "DeepSeek Harness",
                 "GitHub Copilot",
                 "Grok",
                 "OpenCode",

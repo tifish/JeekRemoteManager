@@ -1868,6 +1868,8 @@ try
                 "irm https://chatgpt.com/codex/install.ps1 | iex",
             [(AgentCliKind.Codex, AgentSurfaceKind.Desktop)] =
                 "irm https://chatgpt.com/codex/install.ps1 | iex",
+            [(AgentCliKind.DeepSeekHarness, AgentSurfaceKind.Terminal)] = "npm install -g @deepseek-ai/dsh",
+            [(AgentCliKind.DeepSeekHarness, AgentSurfaceKind.Desktop)] = "https://deepseek.com/download/",
             [(AgentCliKind.Copilot, AgentSurfaceKind.Terminal)] =
                 "winget install GitHub.Copilot",
             [(AgentCliKind.Copilot, AgentSurfaceKind.Desktop)] =
@@ -1903,6 +1905,7 @@ try
             "Antigravity",
             "Claude",
             "Codex",
+            "DeepSeek Harness",
             "GitHub Copilot",
             "Grok",
             "OpenCode",
