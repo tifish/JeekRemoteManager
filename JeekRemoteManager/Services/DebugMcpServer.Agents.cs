@@ -1167,7 +1167,17 @@ internal static partial class DebugMcpServer
                     == AgentMcpConfigCatalog.All.Count);
 
             // Global scope verification against the isolated user profile (never touches real configs).
-            string[] globalTargets = ["antigravity", "antigravity-t3", "claude-code", "codex", "deepseek-harness", "opencode"];
+            string[] globalTargets =
+            [
+                "antigravity",
+                "antigravity-t3",
+                "claude-code",
+                "claude-gamebuddy",
+                "codex",
+                "codex-gamebuddy",
+                "deepseek-harness",
+                "opencode",
+            ];
             var globalState = await OnUiAsync(() =>
             {
                 if (Desktop?.MainWindow is not Views.MainWindow main)
@@ -1610,7 +1620,9 @@ internal static partial class DebugMcpServer
                         DescribeExecutablelessSurface(descriptor.Kind, kind),
                     { CanAutoInstall: true } =>
                         DescribeAgentInstaller(surface.InstallPlan!),
-                    _ => $"not found — download page: {surface.InstallHint}",
+                    { InstallPlan.Kind: JeekTools.Agents.AgentInstallKind.DownloadPage } =>
+                        $"not found — download page: {surface.InstallHint}",
+                    _ => $"not found — manual install: {surface.InstallHint}",
                 };
                 sb.AppendLine($"{label}: {surface?.Availability} — {availability}");
             }
@@ -1646,12 +1658,13 @@ internal static partial class DebugMcpServer
                 { LauncherUri: { } uri } => uri.AbsoluteUri,
                 { Command: { } cmd } => $"{cmd.FileName} {string.Join(' ', cmd.Arguments)}",
                 { Instructions: "t3 app" } => $"t3 app in {workspace} via {info.ExecutablePath}",
+                { Instructions: "gamebuddy app" } => $"gamebuddy app in {workspace} via {info.ExecutablePath}",
                 _ => "FAIL: no launch mechanism"
             };
             sb.AppendLine($"{info.Provider.DisplayName}: launch={info.Availability} available={info.IsAvailable} -> {target}");
         }
 
-        foreach (var scheme in new[] { "claude", "codex", "dsh", "t3code" })
+        foreach (var scheme in new[] { "claude", "codex", "dsh", "gamebuddy", "t3code" })
             sb.AppendLine($"scheme {scheme}: registered={AgentCliLocator.Default.IsUriSchemeRegistered(scheme)}");
 
         return ToolText(sb.ToString().TrimEnd());
@@ -1701,6 +1714,48 @@ internal static partial class DebugMcpServer
 
         return ToolText(
             $"{(passed ? "PASS" : "FAIL")}: T3 Code launcher.\n{sb.ToString().TrimEnd()}",
+            isError: !passed);
+    }
+
+    private static async Task<JsonObject> GameBuddyOpenCheckAsync(JsonObject args)
+    {
+        var sb = new StringBuilder();
+        var passed = true;
+
+        const string sample =
+            "[20:16:51.901] ERROR (#2): DesktopAppUnreachableError: Could not reach the GameBuddy desktop app.\n"
+            + "    at catch (file:///C:/x/binCli.mjs:9489:21)\n";
+        var summary = T3CodeDesktop.SummarizeError(sample);
+        var summaryOk = summary == "Could not reach the GameBuddy desktop app.";
+        passed &= summaryOk;
+        sb.AppendLine($"{(summaryOk ? "PASS" : "FAIL")}: error summary -> {summary ?? "(null)"}");
+
+        sb.AppendLine($"cli: {AgentCliLocator.Default.FindGameBuddyCli() ?? "(none)"}");
+        sb.AppendLine($"desktop: {AgentCliLocator.Default.FindGameBuddyDesktop() ?? "(none)"}");
+
+        if (args["open"]?.GetValue<bool>() != true)
+        {
+            sb.AppendLine("open skipped (pass open=true to open the workspace in GameBuddy).");
+            return ToolText(
+                $"{(passed ? "PASS" : "FAIL")}: GameBuddy launcher.\n{sb.ToString().TrimEnd()}",
+                isError: !passed);
+        }
+
+        var workspace = args["workspace"]?.GetValue<string>() is { Length: > 0 } requested
+            ? requested
+            : Path.Combine(AgentCliWorkspace.RootPath, "_application");
+        Directory.CreateDirectory(workspace);
+
+        var watch = Stopwatch.StartNew();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+        var result = await T3CodeDesktop.OpenGameBuddyWorkspaceAsync(workspace, cts.Token).ConfigureAwait(false);
+        passed &= result.Success;
+        sb.AppendLine(
+            $"{(result.Success ? "PASS" : "FAIL")}: open {workspace} in {watch.ElapsedMilliseconds} ms"
+            + (result.Detail is { Length: > 0 } detail ? $" — {detail}" : ""));
+
+        return ToolText(
+            $"{(passed ? "PASS" : "FAIL")}: GameBuddy launcher.\n{sb.ToString().TrimEnd()}",
             isError: !passed);
     }
 

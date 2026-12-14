@@ -193,6 +193,7 @@ public sealed partial class AgentCliPanelViewModel : ViewModelBase, IAsyncDispos
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowInstallPrompt))]
+    [NotifyPropertyChangedFor(nameof(ShowInstallActionButton))]
     [NotifyPropertyChangedFor(nameof(ShowStartButton))]
     [NotifyPropertyChangedFor(nameof(ShowEmbeddedTerminal))]
     [NotifyPropertyChangedFor(nameof(ShowExternalHint))]
@@ -210,6 +211,11 @@ public sealed partial class AgentCliPanelViewModel : ViewModelBase, IAsyncDispos
         !IsRunning
         && !IsInstalling
         && SelectedSurface?.IsAvailable != true;
+
+    /// <summary>True when the missing surface has an executable install command or a download page.</summary>
+    public bool ShowInstallActionButton =>
+        ShowInstallPrompt
+        && SelectedSurface?.InstallPlan?.Kind is AgentInstallKind.Command or AgentInstallKind.DownloadPage;
 
     /// <summary>
     /// The program behind the current provider and mode. Agents that ship several — Antigravity's
@@ -248,10 +254,10 @@ public sealed partial class AgentCliPanelViewModel : ViewModelBase, IAsyncDispos
     public bool ShowHideSshTerminalOption => ShowConnectionOptions && !IsCompact;
 
     /// <summary>Header install icon; the compact bar shows a labelled button instead.</summary>
-    public bool ShowHeaderInstallIcon => ShowInstallPrompt && !IsCompact;
+    public bool ShowHeaderInstallIcon => ShowInstallActionButton && !IsCompact;
 
     /// <summary>Labelled install button in the compact bar, which has no body for the prompt.</summary>
-    public bool ShowCompactInstallButton => ShowInstallPrompt && IsCompact;
+    public bool ShowCompactInstallButton => ShowInstallActionButton && IsCompact;
 
     /// <summary>The compact bar has no body, so the external hint rides on the status tooltip.</summary>
     public string StatusToolTip => IsCompact && ShowExternalHint
@@ -324,6 +330,7 @@ public sealed partial class AgentCliPanelViewModel : ViewModelBase, IAsyncDispos
     private void NotifyLayoutFlags()
     {
         OnPropertyChanged(nameof(ShowInstallPrompt));
+        OnPropertyChanged(nameof(ShowInstallActionButton));
         OnPropertyChanged(nameof(ShowStartButton));
         OnPropertyChanged(nameof(ShowEmbeddedTerminal));
         OnPropertyChanged(nameof(ShowExternalHint));
@@ -428,12 +435,27 @@ public sealed partial class AgentCliPanelViewModel : ViewModelBase, IAsyncDispos
         }
 
         // Languages.tab uses {2} for newlines so the hint stays readable. Agents we cannot
-        // install for the user show a download page, which is not a command to run.
-        StatusText = string.Format(
-            L(SelectedSurface?.CanAutoInstall == true ? "AiCliNotInstalled" : "AiCliNotInstalledDownload"),
-            SelectedProvider.Label,
-            SelectedSurface?.InstallHint ?? "",
-            Environment.NewLine);
+        // install for the user show a download page or manual install instructions.
+        StatusText = SelectedSurface?.InstallPlan?.Kind switch
+        {
+            AgentInstallKind.Command => string.Format(
+                L("AiCliNotInstalled"),
+                SelectedProvider.Label,
+                SelectedSurface.InstallHint,
+                Environment.NewLine),
+            AgentInstallKind.DownloadPage => string.Format(
+                L("AiCliNotInstalledDownload"),
+                SelectedProvider.Label,
+                SelectedSurface.InstallHint,
+                Environment.NewLine),
+            _ => string.IsNullOrWhiteSpace(SelectedSurface?.InstallHint)
+                ? L("AiCliNotInstalledManual", SelectedProvider.Label)
+                : string.Format(
+                    L("AiCliNotInstalledInstructions"),
+                    SelectedProvider.Label,
+                    SelectedSurface!.InstallHint,
+                    Environment.NewLine),
+        };
     }
 
     /// <summary>
@@ -469,7 +491,8 @@ public sealed partial class AgentCliPanelViewModel : ViewModelBase, IAsyncDispos
     private bool CanInstall() =>
         !IsInstalling
         && !IsRunning
-        && SelectedSurface is { IsAvailable: false, InstallHint.Length: > 0 };
+        && SelectedSurface is { IsAvailable: false, InstallHint.Length: > 0 }
+        && SelectedSurface.InstallPlan?.Kind is AgentInstallKind.Command or AgentInstallKind.DownloadPage;
 
     [RelayCommand(CanExecute = nameof(CanInstall))]
     private async Task InstallAsync()
@@ -696,7 +719,8 @@ public sealed partial class AgentCliPanelViewModel : ViewModelBase, IAsyncDispos
                 StatusText = FormatProcessExitStatus(SelectedProvider.Label, code!.Value, detail);
             else if (reason == AgentStopReason.UserStopped && CanStartSelectedProvider())
                 StatusText = L("AiCliStopped", SelectedProvider.Label);
-            else if (reason == AgentStopReason.Replaced && SelectedProvider.Kind == AgentCliKind.T3Code
+            else if (reason == AgentStopReason.Replaced
+                     && SelectedProvider.Kind is AgentCliKind.T3Code or AgentCliKind.GameBuddy
                      && CanStartSelectedProvider())
                 StatusText = L("AiCliOpeningDesktop", SelectedProvider.Label);
             else if (reason != AgentStopReason.Disposed)

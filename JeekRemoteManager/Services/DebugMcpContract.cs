@@ -209,13 +209,20 @@ public static class DebugMcpContract
             "Report every AI panel surface as installed, reachable through a registered protocol or an official web launcher, installable in a visible external console, or downloadable from a website; optionally resolve one path through the locator's link resolution.",
             new() { ["path"] = Prop("string", "Optional file path to run through ResolveRealPath.") }),
         Tool("agent_desktop_launch_check",
-            "Report Windows AgentRuntime desktop availability and plans (URI, executable, installer or T3 Code) without opening windows, plus registered schemes.",
+            "Report Windows AgentRuntime desktop availability and plans (URI, executable, installer, T3 Code, or GameBuddy) without opening windows, plus registered schemes.",
             new() { ["workspace"] = Prop("string", "Workspace folder to plan for (default the global agent workspace).") }),
         Tool("t3code_open_check",
             "Locate the T3 Code launcher and desktop app and verify the t3 CLI error summary. With open=true, open a workspace in T3 Code through the AI panel's real path, starting the app and waiting for it when it is not running.",
             new()
             {
                 ["open"] = Prop("boolean", "Actually open the workspace in T3 Code (default false)."),
+                ["workspace"] = Prop("string", "Workspace folder to open (default the global agent workspace)."),
+            }),
+        Tool("gamebuddy_open_check",
+            "Locate the GameBuddy launcher and desktop app and verify the GameBuddy CLI error summary. With open=true, open a workspace in GameBuddy through the AI panel's real path, starting the app and waiting for it when it is not running.",
+            new()
+            {
+                ["open"] = Prop("boolean", "Actually open the workspace in GameBuddy (default false)."),
                 ["workspace"] = Prop("string", "Workspace folder to open (default the global agent workspace)."),
             }),
         Tool("agent_discovery_cache_check",

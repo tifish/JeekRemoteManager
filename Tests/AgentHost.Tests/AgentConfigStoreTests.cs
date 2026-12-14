@@ -28,8 +28,8 @@ public class AgentConfigStoreTests
                 GlobalTargets = [new("demo", Path: "%APPDATA%/demo.json")]
             });
             var runtime = WindowsAgents.Create(new IsolatedProbe { Paths = [@"C:\Path\demo.exe"] }, store: store);
-            Assert.Equal(10, runtime.Catalog.Providers.Count());
-            Assert.Equal(12, runtime.Targets.Globals.Count);
+            Assert.Equal(11, runtime.Catalog.Providers.Count());
+            Assert.Equal(14, runtime.Targets.Globals.Count);
             var plan = await runtime.PlanAsync(new("demo", AgentLaunchMode.ExternalTerminal, root.FullName));
             Assert.Equal(@"C:\Path\demo.exe", plan?.Command?.FileName);
             Assert.Single(store.Load().Providers);

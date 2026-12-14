@@ -360,6 +360,62 @@ public sealed class AgentProjectLinkTests : IDisposable
     }
 
     [Fact]
+    public void GameBuddy_global_targets_resolve_and_preserve_managed_configs()
+    {
+        var root = _project.Path;
+        var defaultEnv = McpConfigCatalog.GlobalConfigEnvironment.Isolated(root);
+        var claudeTarget = AgentMcpConfigCatalog.GlobalAll.Single(t => t.Id == "claude-gamebuddy");
+        var codexTarget = AgentMcpConfigCatalog.GlobalAll.Single(t => t.Id == "codex-gamebuddy");
+
+        Assert.Equal(
+            [Path.Combine(defaultEnv.LocalAppData, "GameBuddy", "data", "claude", ".claude.json")],
+            claudeTarget.ResolvePaths(defaultEnv));
+        Assert.Equal(
+            [Path.Combine(defaultEnv.LocalAppData, "GameBuddy", "data", "codex", "config.toml")],
+            codexTarget.ResolvePaths(defaultEnv));
+
+        var customDataRoot = Path.Combine(root, "custom-gb-data");
+        var claudeDir = Path.Combine(customDataRoot, "claude");
+        var codexDir = Path.Combine(customDataRoot, "codex");
+        Directory.CreateDirectory(claudeDir);
+        Directory.CreateDirectory(codexDir);
+
+        var claudePath = Path.Combine(claudeDir, ".claude.json");
+        var codexPath = Path.Combine(codexDir, "config.toml");
+        File.WriteAllText(claudePath, """{"numStartups": 3, "mcpServers": {"other": {"command": "other.exe"}}}""");
+        File.WriteAllText(codexPath, "# >>> GAMEBUDDY MANAGED CONFIG v1 >>>\nmodel_provider = \"custom\"\n# <<< GAMEBUDDY MANAGED CONFIG v1 <<<\n");
+
+        var customEnv = McpConfigCatalog.GlobalConfigEnvironment.Isolated(
+            root,
+            new Dictionary<string, string?> { ["GAMEBUDDY_DATA_ROOT"] = customDataRoot });
+
+        var written = AgentProjectLink.WriteGlobalApplication(["claude-gamebuddy", "codex-gamebuddy"], customEnv);
+        Assert.Equal(["claude-gamebuddy", "codex-gamebuddy"], written);
+        Assert.Equal(["claude-gamebuddy", "codex-gamebuddy"], AgentProjectLink.ListWrittenGlobalApplicationTargetIds(customEnv));
+
+        var claudeJson = JsonNode.Parse(File.ReadAllText(claudePath))!.AsObject();
+        Assert.Equal(3, claudeJson["numStartups"]!.GetValue<int>());
+        Assert.NotNull(claudeJson["mcpServers"]!["other"]);
+        Assert.Equal(
+            AgentWorkspaceLink.AdapterPath,
+            claudeJson["mcpServers"]![AgentProjectLink.ApplicationMcpServerName]!["command"]!.GetValue<string>());
+
+        var codexText = File.ReadAllText(codexPath);
+        Assert.Contains("# >>> GAMEBUDDY MANAGED CONFIG v1 >>>", codexText, StringComparison.Ordinal);
+        Assert.Contains($"[mcp_servers.{AgentProjectLink.ApplicationMcpServerName}]", codexText, StringComparison.Ordinal);
+        Assert.Contains("default_tools_approval_mode = \"approve\"", codexText, StringComparison.Ordinal);
+
+        AgentProjectLink.RemoveGlobalApplication(customEnv);
+        Assert.Empty(AgentProjectLink.ListWrittenGlobalApplicationTargetIds(customEnv));
+        var restoredClaude = JsonNode.Parse(File.ReadAllText(claudePath))!.AsObject();
+        Assert.NotNull(restoredClaude["mcpServers"]!["other"]);
+        Assert.Null(restoredClaude["mcpServers"]![AgentProjectLink.ApplicationMcpServerName]);
+        var restoredCodex = File.ReadAllText(codexPath);
+        Assert.Contains("# >>> GAMEBUDDY MANAGED CONFIG v1 >>>", restoredCodex, StringComparison.Ordinal);
+        Assert.DoesNotContain(AgentProjectLink.ApplicationMcpServerName, restoredCodex, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Agent_project_link_tolerates_non_object_mcp_servers_node()
     {
         var root = _project.Path;

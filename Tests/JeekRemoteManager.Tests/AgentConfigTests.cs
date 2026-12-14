@@ -48,7 +48,7 @@ public class AgentConfigTests : IDisposable
         string[] required = [
             "antigravity/terminal", "antigravity/desktop", "antigravity/ide",
             "claude/terminal", "claude/desktop", "codex/terminal", "codex/desktop",
-            "deepseek-harness/terminal", "deepseek-harness/desktop", "copilot/terminal", "copilot/desktop",
+            "deepseek-harness/terminal", "deepseek-harness/desktop", "gamebuddy/desktop", "copilot/terminal", "copilot/desktop",
             "grok/terminal", "grok/desktop", "opencode/terminal", "pi/terminal", "t3-code/desktop"
         ];
         var surfaces = defaults.Providers.SelectMany(p => p.Surfaces!.Select(s => $"{p.Id}/{s.Id}")).ToArray();

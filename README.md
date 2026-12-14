@@ -19,7 +19,7 @@ A **Windows remote connection & AI-native ops workstation**: manage SSH, RDP, VN
 - **Parameterized Remote Scripts**: Define reusable shell scripts with typed parameters and run them across connections in one click.
 
 ### Deep AI Agent & Native MCP Integration
-- **Operate Terminals & Fleet with Your Favorite AI**: Integrates directly with **Antigravity, Claude, Codex, GitHub Copilot, Grok, OpenCode, Pi, and T3 Code** — operate the active SSH terminal or launch a global AI Agent across multiple connections, opening prepared workspaces straight in supported desktop apps and IDEs.
+- **Operate Terminals & Fleet with Your Favorite AI**: Integrates directly with **Antigravity, Claude, Codex, DeepSeek Harness, GameBuddy, GitHub Copilot, Grok, OpenCode, Pi, and T3 Code** — operate the active SSH terminal or launch a global AI Agent across multiple connections, opening prepared workspaces straight in supported desktop apps and IDEs.
 - **Built-in Product MCP Surface**: Ships with `JeekRemoteManagerMcp.exe` over Windows named pipes with strict secret isolation (passwords and keys are write-only, never exposed to agents).
 
 ### Security, Portable AOT & Dual-Mirror Updates

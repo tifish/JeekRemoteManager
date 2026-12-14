@@ -1675,15 +1675,17 @@ try
           && codexDesktopArgs.SequenceEqual(["app", desktopPath])
           && antigravityDesktopArgs.SequenceEqual([desktopPath])
           && grokDesktopArgs.SequenceEqual([desktopPath])
-          // T3 Code's links cannot carry a folder; its `t3 app` command opens it instead.
+          // T3 Code and GameBuddy links cannot carry a folder; their `app` commands open it instead.
           && AgentCliCatalog.RunModesFor(AgentCliKind.T3Code).SequenceEqual([AgentCliRunMode.Desktop])
           && WindowsAgents.BuildDesktopProtocolUri(AgentCliKind.T3Code, desktopPath) is null
+          && AgentCliCatalog.RunModesFor(AgentCliKind.GameBuddy).SequenceEqual([AgentCliRunMode.Desktop])
+          && WindowsAgents.BuildDesktopProtocolUri(AgentCliKind.GameBuddy, desktopPath) is null
           && T3CodeDesktop.SummarizeError(
                  "[11:52:50.223] ERROR (#11): DesktopAppUnreachableError: Could not reach the app.\n"
                  + "    at catch (file:///x.mjs:1:1)\n")
              == "Could not reach the app.",
           "Desktop mode hands Claude/Codex a folder-aware URI, Copilot its launcher, "
-          + "Antigravity/Grok executable arguments, and T3 Code its open command");
+          + "Antigravity/Grok executable arguments, and T3 Code/GameBuddy their open command");
 
     var providers = AgentCliCatalog.Discover();
     var allMissingSurfacesHaveAction = providers.All(provider =>
@@ -1697,7 +1699,8 @@ try
                        && (surface.IsAvailable
                            || (surface.InstallHint.Length > 0
                                && (surface.CanAutoInstall
-                                   || AgentCliInstaller.IsDownloadPage(surface.InstallHint))));
+                                   || AgentCliInstaller.IsDownloadPage(surface.InstallHint)
+                                   || surface.InstallPlan?.Kind == JeekTools.Agents.AgentInstallKind.Instructions)));
             }));
     var claudeDesktop = providers.First(p => p.Kind == AgentCliKind.Claude)
         .Surfaces[AgentSurfaceKind.Desktop];
@@ -1728,6 +1731,7 @@ try
                 "irm https://chatgpt.com/codex/install.ps1 | iex",
             [(AgentCliKind.DeepSeekHarness, AgentSurfaceKind.Terminal)] = "npm install -g @deepseek-ai/dsh",
             [(AgentCliKind.DeepSeekHarness, AgentSurfaceKind.Desktop)] = "https://deepseek.com/download/",
+            [(AgentCliKind.GameBuddy, AgentSurfaceKind.Desktop)] = "Install the GameBuddy desktop app.",
             [(AgentCliKind.Copilot, AgentSurfaceKind.Terminal)] =
                 "winget install GitHub.Copilot",
             [(AgentCliKind.Copilot, AgentSurfaceKind.Desktop)] =
@@ -1744,7 +1748,7 @@ try
                 "https://t3.codes/download",
         };
     var commandInstallersUseExternalConsole = preferredAgentInstallActions
-        .Where(pair => !AgentCliInstaller.IsDownloadPage(pair.Value))
+        .Where(pair => AgentCliInstaller.Plan(pair.Key.Kind, pair.Key.Surface).Kind == JeekTools.Agents.AgentInstallKind.Command)
         .All(pair =>
         {
             var startInfo = AgentCliInstaller.CreateInstallProcessStartInfo(
@@ -1764,6 +1768,7 @@ try
             "Claude",
             "Codex",
             "DeepSeek Harness",
+            "GameBuddy",
             "GitHub Copilot",
             "Grok",
             "OpenCode",

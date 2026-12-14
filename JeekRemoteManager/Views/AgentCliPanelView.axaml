@@ -149,10 +149,12 @@
                                FontWeight="SemiBold" />
                     <Button Content="{Binding InstallActionText}"
                             Command="{Binding InstallCommand}"
+                            IsVisible="{Binding ShowInstallActionButton}"
                             HorizontalAlignment="Center"
                             Padding="16,4"
                             Classes="accent" />
                     <TextBlock Text="{Binding InstallHelpText}"
+                               IsVisible="{Binding ShowInstallActionButton}"
                                TextWrapping="Wrap"
                                TextAlignment="Center"
                                FontSize="12"

@@ -85,12 +85,12 @@ public class WindowsAgentTests
     [Fact]
     public async Task CacheAndAvailabilityAreScopedToTheEnvironment()
     {
-        var probe = new IsolatedProbe { Paths = [@"C:\Path\codex.exe", @"C:\Path\t3.cmd"], Protocols = ["claude"] };
+        var probe = new IsolatedProbe { Paths = [@"C:\Path\codex.exe", @"C:\Path\t3.cmd", @"C:\Path\gamebuddy.cmd"], Protocols = ["claude"] };
         var clock = new Clock();
         var runtime = WindowsAgents.Create(probe, clock: clock);
         var first = await runtime.DiscoverAsync();
-        Assert.Equal(9, runtime.Catalog.Providers.Count());
-        Assert.Equal(16, first.Count);
+        Assert.Equal(10, runtime.Catalog.Providers.Count());
+        Assert.Equal(17, first.Count);
         AgentProviderInfo Desktop(string id) => first.Single(i => i.Provider.Id == id && i.Surface.Surface == AgentSurface.Desktop);
         Assert.Equal(AgentAvailability.ProtocolRegistered, Desktop("claude").Availability);
         Assert.Null(Desktop("claude").ExecutablePath);
@@ -98,6 +98,7 @@ public class WindowsAgentTests
         Assert.False(Desktop("copilot").Surface.Capabilities.SupportsWorkspace);
         Assert.Equal(AgentAvailability.Missing, Desktop("grok").Availability);
         Assert.Equal(AgentAvailability.Missing, Desktop("t3-code").Availability);
+        Assert.Equal(AgentAvailability.Missing, Desktop("gamebuddy").Availability);
         Assert.Equal(AgentAvailability.InstallerAvailable, Desktop("codex").Availability);
         Assert.Equal(@"C:\Path\codex.exe", Desktop("codex").ExecutablePath);
         var request = new AgentLaunchRequest("codex", AgentLaunchMode.Desktop, @"C:\Demo & 100%");
@@ -125,7 +126,7 @@ public class WindowsAgentTests
         {
             var plan = await runtime.PlanAsync(new(info.Provider.Id, mode, @"C:\Demo", server));
             Assert.NotNull(plan);
-            Assert.True(plan.Command != null || plan.LauncherUri != null || plan.Instructions == "t3 app");
+            Assert.True(plan.Command != null || plan.LauncherUri != null || plan.Instructions is "t3 app" or "gamebuddy app");
             if (info.Surface.Surface != AgentSurface.Terminal) continue;
             var args = plan.Command!.Arguments;
             switch (info.Provider.Id)
@@ -144,17 +145,37 @@ public class WindowsAgentTests
             new("demo", new("adapter", []), new(McpApprovalMode.AllowSelectedTools, ["hello"])), null));
     }
 
-    private sealed class T3 : T3CodeDesktop
+    private sealed class T3(T3CodeDesktop.DesktopProfile? profile = null)
+        : T3CodeDesktop(profile ?? T3CodeProfile)
     {
         public int Attempts, Starts;
+        public string? LastCli, LastApp;
         protected override bool TryStartApp(string exePath, out string? error)
         {
             Starts++;
+            LastApp = exePath;
             error = null;
             return true;
         }
-        protected override Task<OpenResult> RunAppCommandAsync(string cliPath, string workspace, CancellationToken token) =>
-            Task.FromResult(new OpenResult(++Attempts == 2, null));
+        protected override Task<OpenResult> RunAppCommandAsync(string cliPath, string workspace, CancellationToken token)
+        {
+            LastCli = cliPath;
+            return Task.FromResult(new OpenResult(++Attempts == 2, null));
+        }
+    }
+
+    private sealed class GameBuddyProbe : AgentProbeEnvironment
+    {
+        public string? DataRoot { get; init; }
+        public HashSet<string> Paths { get; init; } = [];
+        public string? Handler { get; init; }
+        public override string Folder(Environment.SpecialFolder folder) => @"C:\Demo";
+        public override string? Variable(string name) => name == "GAMEBUDDY_DATA_ROOT" ? DataRoot : null;
+        public override bool Exists(string path) => Paths.Contains(path);
+        public override IEnumerable<string> Files(string directory, string pattern) => [];
+        public override string? LinkTarget(string path, bool directory) => null;
+        public override string? FindProtocolHandler(string scheme) => scheme == "gamebuddy" ? Handler : null;
+        public override bool IsUriSchemeRegistered(string scheme) => scheme == "gamebuddy" && Handler != null;
     }
 
     [Fact]
@@ -168,6 +189,40 @@ public class WindowsAgentTests
         var pending = new T3().OpenAsync(".", locator, cancel.Token);
         cancel.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
+    }
+
+    [Fact]
+    public async Task GameBuddyLocatesDataRootProtocolAndColdStarts()
+    {
+        var defaultProbe = new GameBuddyProbe
+        {
+            Paths = [@"C:\Demo\GameBuddy\data\t3\bin\gamebuddy.cmd", @"C:\Demo\Programs\GameBuddy\GameBuddy.exe"],
+        };
+        var defaultLocator = new AgentCliLocator(defaultProbe);
+        Assert.Equal(@"C:\Demo\GameBuddy\data\t3\bin\gamebuddy.cmd", defaultLocator.FindGameBuddyCli());
+        Assert.Equal(@"C:\Demo\Programs\GameBuddy\GameBuddy.exe", defaultLocator.FindGameBuddyDesktop());
+
+        var customProbe = new GameBuddyProbe
+        {
+            DataRoot = @"D:\CustomGB",
+            Paths = [@"D:\CustomGB\t3\bin\gamebuddy.cmd", @"D:\Apps\GameBuddy\GameBuddy.exe"],
+            Handler = @"""D:\Apps\GameBuddy\GameBuddy.exe"" ""%1""",
+        };
+        var customLocator = new AgentCliLocator(customProbe);
+        Assert.Equal(@"D:\CustomGB\t3\bin\gamebuddy.cmd", customLocator.FindGameBuddyCli());
+        Assert.Equal(@"D:\Apps\GameBuddy\GameBuddy.exe", customLocator.FindGameBuddyDesktop());
+
+        var gb = new T3(T3CodeDesktop.GameBuddyProfile);
+        Assert.True((await gb.OpenAsync(".", customLocator, default)).Success);
+        Assert.Equal((2, 1), (gb.Attempts, gb.Starts));
+        Assert.Equal(@"D:\CustomGB\t3\bin\gamebuddy.cmd", gb.LastCli);
+        Assert.Equal(@"D:\Apps\GameBuddy\GameBuddy.exe", gb.LastApp);
+
+        var runtime = WindowsAgents.Create(customProbe);
+        var plan = await runtime.PlanAsync(new("gamebuddy", AgentLaunchMode.Desktop, @"C:\Demo"));
+        Assert.NotNull(plan);
+        Assert.Equal("gamebuddy app", plan.Instructions);
+        Assert.Equal(@"D:\CustomGB\t3\bin\gamebuddy.cmd", plan.Provider.ExecutablePath);
     }
 
     private sealed class Launcher : IAgentLauncher

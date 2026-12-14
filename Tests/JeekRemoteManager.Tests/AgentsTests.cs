@@ -301,7 +301,7 @@ public sealed class AgentsTests : IDisposable
     [Fact]
     public void GlobalTargetsRespectIsolatedHomesAndEveryT3Instance()
     {
-        var homes = new[] { "T3CODE_HOME", "CODEX_HOME", "COPILOT_HOME", "GROK_HOME", "PI_CODING_AGENT_DIR" }
+        var homes = new[] { "T3CODE_HOME", "GAMEBUDDY_DATA_ROOT", "CODEX_HOME", "COPILOT_HOME", "GROK_HOME", "PI_CODING_AGENT_DIR" }
             .ToDictionary(k => k, k => (string?)Path.Combine(root, k));
         var env = GlobalConfigEnvironment.Isolated(root, homes);
         var user = Directory.CreateDirectory(Path.Combine(root, "T3CODE_HOME/userdata"));
