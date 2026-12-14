@@ -1762,8 +1762,9 @@ try
                    && startInfo.WindowStyle == ProcessWindowStyle.Normal
                    && startInfo.ArgumentList.Last() == pair.Value;
         });
-    Check(
-        providers.Select(provider => provider.Label).SequenceEqual([
+    var hasGameBuddy = (AgentCliLocator.Default.FindGameBuddyCli() ?? AgentCliLocator.Default.FindGameBuddyDesktop()) is not null;
+    string[] expectedProviderLabels = hasGameBuddy
+        ? [
             "Antigravity",
             "Claude",
             "Codex",
@@ -1774,7 +1775,20 @@ try
             "OpenCode",
             "Pi",
             "T3 Code",
-        ])
+        ]
+        : [
+            "Antigravity",
+            "Claude",
+            "Codex",
+            "DeepSeek Harness",
+            "GitHub Copilot",
+            "Grok",
+            "OpenCode",
+            "Pi",
+            "T3 Code",
+        ];
+    Check(
+        providers.Select(provider => provider.Label).SequenceEqual(expectedProviderLabels)
         && AgentMcpConfigCatalog.All.Select(target => target.Label).SequenceEqual(
             AgentMcpConfigCatalog.All.Select(target => target.Label)
                 .OrderBy(label => label, StringComparer.OrdinalIgnoreCase))

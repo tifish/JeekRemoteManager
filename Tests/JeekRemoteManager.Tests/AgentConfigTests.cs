@@ -189,4 +189,44 @@ public class AgentConfigTests : IDisposable
         Assert.Equal(AgentCliRunMode.Cli, service.Settings.AiRunMode);
         Assert.Equal(AgentCliRunMode.Cli, service.Settings.AiGrokRunMode);
     }
+
+    private sealed class GameBuddyVisibilityProbe(bool installed) : AgentProbeEnvironment
+    {
+        public override string Folder(Environment.SpecialFolder folder) => @"C:\Demo";
+        public override string? Variable(string name) => null;
+        public override bool Exists(string path) => installed && path == @"C:\Demo\Programs\GameBuddy\GameBuddy.exe";
+        public override IEnumerable<string> Files(string directory, string pattern) => [];
+        public override string? LinkTarget(string path, bool directory) => null;
+        public override string? FindProtocolHandler(string scheme) => null;
+        public override bool IsUriSchemeRegistered(string scheme) => false;
+    }
+
+    [Fact]
+    public void GameBuddy_is_hidden_when_unavailable_and_shown_when_detected()
+    {
+        var env = McpConfigCatalog.GlobalConfigEnvironment.Isolated(_root.FullName);
+
+        var missingRuntime = WindowsAgents.Create(new GameBuddyVisibilityProbe(false));
+        var missingProviders = AgentCliCatalog.Discover(runtime: missingRuntime);
+        Assert.DoesNotContain(missingProviders, p => p.Id == "gamebuddy");
+        var missingGlobals = AgentMcpConfigCatalog.VisibleGlobalTargets(env, missingRuntime);
+        Assert.DoesNotContain(missingGlobals, t => t.Id is "claude-gamebuddy" or "codex-gamebuddy");
+
+        // An already-written global target stays visible so the user can still remove it.
+        var manager = new McpConfigManager("JeekRemoteManager", targets: missingRuntime.Targets);
+        manager.WriteGlobal(
+            new McpServerDefinition(AgentProjectLink.ApplicationMcpServerName, new("adapter", [])),
+            ["codex-gamebuddy"],
+            env);
+        var withWrittenGlobals = AgentMcpConfigCatalog.VisibleGlobalTargets(env, missingRuntime);
+        Assert.Contains(withWrittenGlobals, t => t.Id == "codex-gamebuddy");
+        Assert.DoesNotContain(withWrittenGlobals, t => t.Id == "claude-gamebuddy");
+
+        var installedRuntime = WindowsAgents.Create(new GameBuddyVisibilityProbe(true));
+        var installedProviders = AgentCliCatalog.Discover(runtime: installedRuntime);
+        Assert.Contains(installedProviders, p => p.Id == "gamebuddy" && p.IsAvailable);
+        var installedGlobals = AgentMcpConfigCatalog.VisibleGlobalTargets(env, installedRuntime);
+        Assert.Contains(installedGlobals, t => t.Id == "claude-gamebuddy");
+        Assert.Contains(installedGlobals, t => t.Id == "codex-gamebuddy");
+    }
 }

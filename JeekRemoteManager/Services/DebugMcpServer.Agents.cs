@@ -1167,8 +1167,10 @@ internal static partial class DebugMcpServer
                     == AgentMcpConfigCatalog.All.Count);
 
             // Global scope verification against the isolated user profile (never touches real configs).
-            string[] globalTargets =
-            [
+            var visibleGlobals = AgentMcpConfigCatalog.VisibleGlobalTargets(globalEnv);
+            var visibleGlobalIds = visibleGlobals.Select(t => t.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            string[] globalTargets = new[]
+            {
                 "antigravity",
                 "antigravity-t3",
                 "claude-code",
@@ -1177,7 +1179,7 @@ internal static partial class DebugMcpServer
                 "codex-gamebuddy",
                 "deepseek-harness",
                 "opencode",
-            ];
+            }.Where(visibleGlobalIds.Contains).ToArray();
             var globalState = await OnUiAsync(() =>
             {
                 if (Desktop?.MainWindow is not Views.MainWindow main)
@@ -1247,7 +1249,7 @@ internal static partial class DebugMcpServer
             Check(
                 "Global scope lists all global agents alphabetically with isolated paths",
                 globalState.labels.SequenceEqual(
-                    AgentMcpConfigCatalog.GlobalAll.Select(t => t.Label))
+                    visibleGlobals.Select(t => t.Label))
                 && globalState.paths.All(p =>
                     p.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
                         .All(line => line.StartsWith(isolatedGlobalRoot, StringComparison.OrdinalIgnoreCase))));
@@ -1717,6 +1719,17 @@ internal static partial class DebugMcpServer
             isError: !passed);
     }
 
+    private sealed class GameBuddyDebugProbe(bool installed) : JeekTools.Agents.Windows.AgentProbeEnvironment
+    {
+        public override string Folder(Environment.SpecialFolder folder) => @"C:\Demo";
+        public override string? Variable(string name) => null;
+        public override bool Exists(string path) => installed && path == @"C:\Demo\Programs\GameBuddy\GameBuddy.exe";
+        public override IEnumerable<string> Files(string directory, string pattern) => [];
+        public override string? LinkTarget(string path, bool directory) => null;
+        public override string? FindProtocolHandler(string scheme) => null;
+        public override bool IsUriSchemeRegistered(string scheme) => false;
+    }
+
     private static async Task<JsonObject> GameBuddyOpenCheckAsync(JsonObject args)
     {
         var sb = new StringBuilder();
@@ -1729,6 +1742,30 @@ internal static partial class DebugMcpServer
         var summaryOk = summary == "Could not reach the GameBuddy desktop app.";
         passed &= summaryOk;
         sb.AppendLine($"{(summaryOk ? "PASS" : "FAIL")}: error summary -> {summary ?? "(null)"}");
+
+        var probeRoot = Directory.CreateTempSubdirectory("jrm-gb-vis-");
+        try
+        {
+            var probeEnv = McpConfigCatalog.GlobalConfigEnvironment.Isolated(probeRoot.FullName);
+            var missingRuntime = WindowsAgents.Create(new GameBuddyDebugProbe(false));
+            var hiddenWhenMissing =
+                AgentCliCatalog.Discover(runtime: missingRuntime).All(p => p.Id != "gamebuddy")
+                && AgentMcpConfigCatalog.VisibleGlobalTargets(probeEnv, missingRuntime)
+                    .All(t => t.Id is not ("claude-gamebuddy" or "codex-gamebuddy"));
+            var installedRuntime = WindowsAgents.Create(new GameBuddyDebugProbe(true));
+            var shownWhenInstalled =
+                AgentCliCatalog.Discover(runtime: installedRuntime).Any(p => p.Id == "gamebuddy" && p.IsAvailable)
+                && AgentMcpConfigCatalog.VisibleGlobalTargets(probeEnv, installedRuntime)
+                    .Count(t => t.Id is "claude-gamebuddy" or "codex-gamebuddy") == 2;
+            var visibilityOk = hiddenWhenMissing && shownWhenInstalled;
+            passed &= visibilityOk;
+            sb.AppendLine($"{(visibilityOk ? "PASS" : "FAIL")}: visibility hiddenWhenMissing={hiddenWhenMissing} shownWhenInstalled={shownWhenInstalled}");
+        }
+        finally
+        {
+            try { probeRoot.Delete(true); }
+            catch { /* best-effort cleanup */ }
+        }
 
         sb.AppendLine($"cli: {AgentCliLocator.Default.FindGameBuddyCli() ?? "(none)"}");
         sb.AppendLine($"desktop: {AgentCliLocator.Default.FindGameBuddyDesktop() ?? "(none)"}");

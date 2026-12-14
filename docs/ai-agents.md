@@ -162,7 +162,7 @@ T3 Code（Electron，`%LOCALAPPDATA%\Programs\t3code\T3 Code (<渠道>).exe`）�
 GameBuddy 是基于 T3 Code 改造的桌面应用（`%LOCALAPPDATA%\Programs\GameBuddy\GameBuddy.exe`，协议处理器 `gamebuddy:`），同样只有 Desktop 一个 surface，复用 `T3CodeDesktop` 的启动与重试流程（`T3CodeDesktop.GameBuddyProfile`）：
 
 - 私有 CLI 启动器位于 `%GAMEBUDDY_DATA_ROOT%\t3\bin\gamebuddy.cmd`（默认 `%LOCALAPPDATA%\GameBuddy\data\t3\bin\gamebuddy.cmd`），与 `t3 app` 一样通过 `gamebuddy app` 以当前目录打开工作区；只探测该位置，不认 PATH 上的同名命令。
-- 缺失安装时无公开下载页，配置为 `Instructions` 安装提示；面板隐藏安装/下载按钮，仅展示未安装提示。
+- Provider 配置 `HideWhenUnavailable: true`，未检测到 GameBuddy 时不在 AI 面板列表中显示；两个全局 MCP 目标配置 `RequiresProvider: "gamebuddy"`，未检测到 GameBuddy 时也不在全局 MCP 对话框中显示（已写入过配置的条目仍会显示以便摘除）。
 - GameBuddy 为内置 Claude Code 和 Codex 维护独立目录（`%GAMEBUDDY_DATA_ROOT%\claude\.claude.json` 与 `%GAMEBUDDY_DATA_ROOT%\codex\config.toml`），因此在全局 MCP 目录中提供 `Claude Code (GameBuddy)` 与 `Codex (GameBuddy)` 两个目标。
 - Debug MCP 提供 `gamebuddy_open_check`（默认只探测与验证错误摘要，`open=true` 时实际打开工作区）。
 

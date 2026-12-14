@@ -1,5 +1,7 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Text.Json.Nodes;
 using JeekTools.Agents;
@@ -10,6 +12,37 @@ public static class AgentMcpConfigCatalog
 {
     public static IReadOnlyList<McpConfigCatalog.Target> All => AgentCliCatalog.Runtime.Targets.Projects;
     public static IReadOnlyList<McpConfigCatalog.GlobalTarget> GlobalAll => AgentCliCatalog.Runtime.Targets.Globals;
+
+    /// <summary>
+    /// Global targets to show in the UI: targets that declare <c>RequiresProvider</c> stay hidden
+    /// when that provider is not detected on this machine, unless the target already contains our
+    /// MCP entry (so the user can still see and remove it).
+    /// </summary>
+    public static IReadOnlyList<McpConfigCatalog.GlobalTarget> VisibleGlobalTargets(
+        McpConfigCatalog.GlobalConfigEnvironment? environment = null,
+        AgentRuntime? runtime = null)
+    {
+        runtime ??= AgentCliCatalog.Runtime;
+        var globals = runtime.Targets.Globals;
+        if (!globals.Any(t => !string.IsNullOrWhiteSpace(t.RequiresProvider)))
+            return globals;
+
+        var availableProviders = AgentCliCatalog.Discover(runtime: runtime)
+            .Where(p => p.IsAvailable)
+            .Select(p => p.Id)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        HashSet<string>? writtenIds = null;
+        return globals.Where(target =>
+        {
+            if (string.IsNullOrWhiteSpace(target.RequiresProvider)
+                || availableProviders.Contains(target.RequiresProvider))
+                return true;
+            writtenIds ??= McpConfigManager.ListGlobalTargets(
+                    AgentProjectLink.ApplicationMcpServerName, environment, globals)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            return writtenIds.Contains(target.Id);
+        }).ToArray();
+    }
     public static IReadOnlyList<string> ContextIncludeFiles => McpConfigCatalog.ContextIncludeFiles;
     public const string ContextIncludeBody = McpConfigCatalog.ContextIncludeBody;
     public static string DefaultT3AntigravityInstanceHash => McpConfigCatalog.DefaultT3AntigravityInstanceHash;

@@ -654,7 +654,7 @@ public sealed class McpProjectLinkDialog : Window
 
         if (_isGlobalScope && _globalOptions is not null)
         {
-            foreach (var target in AgentMcpConfigCatalog.GlobalAll
+            foreach (var target in AgentMcpConfigCatalog.VisibleGlobalTargets(_globalOptions.Environment)
                          .OrderBy(item => item.Label, StringComparer.OrdinalIgnoreCase))
             {
                 var displayPath = string.Join(

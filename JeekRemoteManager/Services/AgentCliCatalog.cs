@@ -113,9 +113,14 @@ public static class AgentCliCatalog
     {
         runtime ??= Runtime;
         var snapshot = runtime.DiscoverAsync(refresh).GetAwaiter().GetResult();
-        return runtime.Catalog.Providers.Cast<WindowsAgentProvider>().Select(provider =>
-            new AgentCliDescriptor(provider.Kind, provider.Descriptor.DisplayName,
-                snapshot.Where(info => info.Provider == provider.Descriptor).ToDictionary(i => i.Surface.Surface))).ToArray();
+        return runtime.Catalog.Providers.Cast<WindowsAgentProvider>()
+            .Select(provider => (
+                Provider: provider.Descriptor,
+                Descriptor: new AgentCliDescriptor(provider.Kind, provider.Descriptor.DisplayName,
+                    snapshot.Where(info => info.Provider == provider.Descriptor).ToDictionary(i => i.Surface.Surface))))
+            .Where(item => !item.Provider.HideWhenUnavailable || item.Descriptor.IsAvailable)
+            .Select(item => item.Descriptor)
+            .ToArray();
     }
 
     public static AgentLaunchMode Mode(AgentCliRunMode mode) => mode switch
