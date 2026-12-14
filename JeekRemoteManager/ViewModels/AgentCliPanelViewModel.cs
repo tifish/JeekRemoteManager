@@ -720,7 +720,7 @@ public sealed partial class AgentCliPanelViewModel : ViewModelBase, IAsyncDispos
             else if (reason == AgentStopReason.UserStopped && CanStartSelectedProvider())
                 StatusText = L("AiCliStopped", SelectedProvider.Label);
             else if (reason == AgentStopReason.Replaced
-                     && SelectedProvider.Kind is AgentCliKind.T3Code or AgentCliKind.GameBuddy
+                     && AgentCliCatalog.UsesAsyncDesktopLauncher(SelectedProvider, _runtime)
                      && CanStartSelectedProvider())
                 StatusText = L("AiCliOpeningDesktop", SelectedProvider.Label);
             else if (reason != AgentStopReason.Disposed)

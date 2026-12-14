@@ -6,7 +6,7 @@
 
 - `JeekTools.Agents`（net10.0）定义工作区、MCP 配置、显式注册的 `AgentCatalog`、`AgentRuntime` 和无 UI 的 `AgentSessionController`。宿主通过 `DiscoverAsync(forceRefresh)`、`GetInstallPlanAsync`、`PlanAsync` 和 `OpenAsync` 分开探测、预览和启动。
 - `JeekTools.Agents.Windows`（net10.0-windows）只依赖 Agents。`WindowsAgents.Create` 按配置注册 Provider，可注入 `AgentProbeEnvironment`。每个目录独立缓存 5 秒。每个 surface 分别返回 Installed、ProtocolRegistered、WebLauncher、InstallerAvailable（Codex CLI 可打开桌面安装器）或 Missing。缺失时仍可查询命令或下载页。
-- `WindowsAgentLauncher` 支持嵌入终端、外部终端、桌面和 IDE。T3 Code 与 GameBuddy 使用 Desktop 模式。资源管理器和复制路径分别使用 `OpenFolder` 和 `WorkspacePath`，剪贴板由 UI 写入。
+- `WindowsAgentLauncher` 支持嵌入终端、外部终端、桌面和 IDE。T3 Code 及其兼容桌面宿主使用 Desktop 模式。资源管理器和复制路径分别使用 `OpenFolder` 和 `WorkspacePath`，剪贴板由 UI 写入。
 - JRM 的 `AgentCliCatalog` 映射持久化模式和工具许可，`IAgentRemoteTools` 保留远程业务接口。面板负责本地化、工作区刷新、诊断录制和终端绑定。WSL、本地终端与嵌入式 CLI 共用 `JeekTools.Agents.Windows.Terminal.ConPtySession`。
 
 ## 配置与扩展
@@ -156,15 +156,7 @@ T3 Code（Electron，`%LOCALAPPDATA%\Programs\t3code\T3 Code (<渠道>).exe`）�
 - 冷启动可能要等十几秒。切换 agent、停止或关闭面板时，`AgentSessionController` 的 `StartAsync`、`StopAsync` 和 `DisposeAsync` 都会在等待进入串行区之前通过 `Advance` **取消待决启动**，避免等到冷启动超时。
 - T3 Code 不会给 Claude 传 `--allowedTools`，所以工作区的 `.claude/settings.local.json` 里同时写了 `permissions.allow: ["mcp__jrm-remote"]`——只放行我们这一个服务器，Claude Desktop 同样受益。
 - T3 Code 启动 Antigravity 时会按 provider 实例单独设置 `GEMINI_HOME` 到 `%T3CODE_HOME%\userdata\providers\antigravity\<sha256(instanceId)>`，不读 `~/.gemini/config/mcp_config.json`；因此在全局 MCP 目录中单独提供 `Antigravity (T3 Code)` 目标，支持多实例目录同步写入与摘除。
-
-### GameBuddy
-
-GameBuddy 是基于 T3 Code 改造的桌面应用（`%LOCALAPPDATA%\Programs\GameBuddy\GameBuddy.exe`，协议处理器 `gamebuddy:`），同样只有 Desktop 一个 surface，复用 `T3CodeDesktop` 的启动与重试流程（`T3CodeDesktop.GameBuddyProfile`）：
-
-- 私有 CLI 启动器位于 `%GAMEBUDDY_DATA_ROOT%\t3\bin\gamebuddy.cmd`（默认 `%LOCALAPPDATA%\GameBuddy\data\t3\bin\gamebuddy.cmd`），与 `t3 app` 一样通过 `gamebuddy app` 以当前目录打开工作区；只探测该位置，不认 PATH 上的同名命令。
-- Provider 配置 `HideWhenUnavailable: true`，未检测到 GameBuddy 时不在 AI 面板列表中显示；两个全局 MCP 目标配置 `RequiresProvider: "gamebuddy"`，未检测到 GameBuddy 时也不在全局 MCP 对话框中显示（已写入过配置的条目仍会显示以便摘除）。
-- GameBuddy 为内置 Claude Code 和 Codex 维护独立目录（`%GAMEBUDDY_DATA_ROOT%\claude\.claude.json` 与 `%GAMEBUDDY_DATA_ROOT%\codex\config.toml`），因此在全局 MCP 目录中提供 `Claude Code (GameBuddy)` 与 `Codex (GameBuddy)` 两个目标。
-- Debug MCP 提供 `gamebuddy_open_check`（默认只探测与验证错误摘要，`open=true` 时实际打开工作区）。
+- **T3 Code 兼容衍生宿主与可选 Provider 隐藏**：其他基于 T3 Code 改造的桌面宿主只需在配置中声明 `Probe.Strategy: "t3-code-app"`（`Paths` 中列出私有 `.cmd` 启动器和桌面 `.exe`，`Schemes` 提供协议回退）与 `Launch.Strategy: "t3-code-app"`，即可复用 `T3CodeDesktop` 的冷启动与重试流程，并通过 `t3code_open_check` 的 `provider` 参数验证。私有或可选 Provider 可配置 `HideWhenUnavailable: true`，未检测到时不在 AI 面板显示；关联的全局 MCP 目标可配置 `RequiresProvider`，未检测到对应 Provider 时不在全局 MCP 对话框中显示（已写入过配置的条目仍会显示以便摘除）。
 
 ## 远程命令执行
 

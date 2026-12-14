@@ -19,7 +19,7 @@
 - **参数化远程脚本**：定义带参数的可复用脚本，在目标连接上一键批量执行。
 
 ### 深度集成主流 AI Agent 与原生 MCP
-- **让 AI 直接协助运维**：内置接入 **Antigravity、Claude、Codex、DeepSeek Harness、GameBuddy、GitHub Copilot、Grok、OpenCode、Pi、T3 Code**，既可操作当前 SSH 终端，也可通过全局 AI Agent 管理软件并跨多个连接协同作业；支持直接拉起桌面应用或 IDE 打开准备好的工作区。
+- **让 AI 直接协助运维**：内置接入 **Antigravity、Claude、Codex、DeepSeek Harness、GitHub Copilot、Grok、OpenCode、Pi、T3 Code**，既可操作当前 SSH 终端，也可通过全局 AI Agent 管理软件并跨多个连接协同作业；支持直接拉起桌面应用或 IDE 打开准备好的工作区。
 - **安全隔离的 MCP 接口**：随包提供 `JeekRemoteManagerMcp.exe`（命名管道通信），严格遵循凭据只写原则，绝不向 Agent 暴露密码或私钥。
 
 ### 本地加密、Native AOT 与自动更新

@@ -27,7 +27,7 @@ public sealed class DebugMcpContractTests
             "connection_tree_rename_check", "connection_tree_virtualization_check",
             "connection_write_watcher_check", "conpty_environment_check", "conpty_teardown_race_check",
             "describe", "editor_reload_focus_check", "file_browser_download_check",
-            "file_browser_session_lifecycle_check", "gamebuddy_open_check", "global_agent_check", "host_key_trust_check",
+            "file_browser_session_lifecycle_check", "global_agent_check", "host_key_trust_check",
             "jump_host_editor_check", "login_command_completion_check", "login_command_flow_check",
             "login_command_variable_check", "login_menu_select_check", "login_menu_select_probe",
             "mcp_adapter_offline_check", "mcp_concurrency_check", "mcp_reconnect_check", "mcp_transport_check",

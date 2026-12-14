@@ -1675,17 +1675,15 @@ try
           && codexDesktopArgs.SequenceEqual(["app", desktopPath])
           && antigravityDesktopArgs.SequenceEqual([desktopPath])
           && grokDesktopArgs.SequenceEqual([desktopPath])
-          // T3 Code and GameBuddy links cannot carry a folder; their `app` commands open it instead.
+          // T3 Code's links cannot carry a folder; its `t3 app` command opens it instead.
           && AgentCliCatalog.RunModesFor(AgentCliKind.T3Code).SequenceEqual([AgentCliRunMode.Desktop])
           && WindowsAgents.BuildDesktopProtocolUri(AgentCliKind.T3Code, desktopPath) is null
-          && AgentCliCatalog.RunModesFor(AgentCliKind.GameBuddy).SequenceEqual([AgentCliRunMode.Desktop])
-          && WindowsAgents.BuildDesktopProtocolUri(AgentCliKind.GameBuddy, desktopPath) is null
           && T3CodeDesktop.SummarizeError(
                  "[11:52:50.223] ERROR (#11): DesktopAppUnreachableError: Could not reach the app.\n"
                  + "    at catch (file:///x.mjs:1:1)\n")
              == "Could not reach the app.",
           "Desktop mode hands Claude/Codex a folder-aware URI, Copilot its launcher, "
-          + "Antigravity/Grok executable arguments, and T3 Code/GameBuddy their open command");
+          + "Antigravity/Grok executable arguments, and T3 Code its open command");
 
     var providers = AgentCliCatalog.Discover();
     var allMissingSurfacesHaveAction = providers.All(provider =>
@@ -1731,7 +1729,6 @@ try
                 "irm https://chatgpt.com/codex/install.ps1 | iex",
             [(AgentCliKind.DeepSeekHarness, AgentSurfaceKind.Terminal)] = "npm install -g @deepseek-ai/dsh",
             [(AgentCliKind.DeepSeekHarness, AgentSurfaceKind.Desktop)] = "https://deepseek.com/download/",
-            [(AgentCliKind.GameBuddy, AgentSurfaceKind.Desktop)] = "Install the GameBuddy desktop app.",
             [(AgentCliKind.Copilot, AgentSurfaceKind.Terminal)] =
                 "winget install GitHub.Copilot",
             [(AgentCliKind.Copilot, AgentSurfaceKind.Desktop)] =
@@ -1762,33 +1759,23 @@ try
                    && startInfo.WindowStyle == ProcessWindowStyle.Normal
                    && startInfo.ArgumentList.Last() == pair.Value;
         });
-    var hasGameBuddy = (AgentCliLocator.Default.FindGameBuddyCli() ?? AgentCliLocator.Default.FindGameBuddyDesktop()) is not null;
-    string[] expectedProviderLabels = hasGameBuddy
-        ? [
-            "Antigravity",
-            "Claude",
-            "Codex",
-            "DeepSeek Harness",
-            "GameBuddy",
-            "GitHub Copilot",
-            "Grok",
-            "OpenCode",
-            "Pi",
-            "T3 Code",
-        ]
-        : [
-            "Antigravity",
-            "Claude",
-            "Codex",
-            "DeepSeek Harness",
-            "GitHub Copilot",
-            "Grok",
-            "OpenCode",
-            "Pi",
-            "T3 Code",
-        ];
     Check(
-        providers.Select(provider => provider.Label).SequenceEqual(expectedProviderLabels)
+        providers.Select(provider => provider.Label).SequenceEqual(
+            providers.Select(provider => provider.Label)
+                .OrderBy(label => label, StringComparer.OrdinalIgnoreCase))
+        && providers.Where(provider => provider.Kind != AgentCliKind.Custom)
+            .Select(provider => provider.Label)
+            .SequenceEqual([
+                "Antigravity",
+                "Claude",
+                "Codex",
+                "DeepSeek Harness",
+                "GitHub Copilot",
+                "Grok",
+                "OpenCode",
+                "Pi",
+                "T3 Code",
+            ])
         && AgentMcpConfigCatalog.All.Select(target => target.Label).SequenceEqual(
             AgentMcpConfigCatalog.All.Select(target => target.Label)
                 .OrderBy(label => label, StringComparer.OrdinalIgnoreCase))

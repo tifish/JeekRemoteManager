@@ -158,4 +158,9 @@ public static class AgentCliCatalog
 
     public static bool SupportsDesktop(AgentCliDescriptor provider) => RunModesFor(provider).Contains(AgentCliRunMode.Desktop);
     public static bool SupportsDesktop(AgentCliKind kind) => RunModesFor(kind).Contains(AgentCliRunMode.Desktop);
+
+    public static bool UsesAsyncDesktopLauncher(AgentCliDescriptor provider, AgentRuntime? runtime = null) =>
+        (runtime ?? Runtime).Catalog.Providers.OfType<WindowsAgentProvider>()
+            .FirstOrDefault(p => p.Descriptor.Id.Equals(provider.Id, StringComparison.OrdinalIgnoreCase))
+            ?.DesktopAppProfile is not null;
 }

@@ -127,7 +127,6 @@ internal static partial class DebugMcpServer
         host.AddTool("agent_cli_locate_check", AgentCliLocateCheckAsync);
         host.AddTool("agent_desktop_launch_check", AgentDesktopLaunchCheckAsync);
         host.AddTool("t3code_open_check", T3CodeOpenCheckAsync);
-        host.AddTool("gamebuddy_open_check", GameBuddyOpenCheckAsync);
         host.AddTool("agent_discovery_cache_check", _ => AgentDiscoveryCacheCheckAsync());
         host.AddTool("agent_cli_mcp_config_check", AgentCliMcpConfigCheckAsync);
         host.AddTool("login_menu_select_check", LoginMenuSelectCheckAsync);

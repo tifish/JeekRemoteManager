@@ -48,7 +48,7 @@ public class AgentConfigTests : IDisposable
         string[] required = [
             "antigravity/terminal", "antigravity/desktop", "antigravity/ide",
             "claude/terminal", "claude/desktop", "codex/terminal", "codex/desktop",
-            "deepseek-harness/terminal", "deepseek-harness/desktop", "gamebuddy/desktop", "copilot/terminal", "copilot/desktop",
+            "deepseek-harness/terminal", "deepseek-harness/desktop", "copilot/terminal", "copilot/desktop",
             "grok/terminal", "grok/desktop", "opencode/terminal", "pi/terminal", "t3-code/desktop"
         ];
         var surfaces = defaults.Providers.SelectMany(p => p.Surfaces!.Select(s => $"{p.Id}/{s.Id}")).ToArray();
@@ -190,11 +190,11 @@ public class AgentConfigTests : IDisposable
         Assert.Equal(AgentCliRunMode.Cli, service.Settings.AiGrokRunMode);
     }
 
-    private sealed class GameBuddyVisibilityProbe(bool installed) : AgentProbeEnvironment
+    private sealed class OptionalProviderProbe(bool installed) : AgentProbeEnvironment
     {
         public override string Folder(Environment.SpecialFolder folder) => @"C:\Demo";
         public override string? Variable(string name) => null;
-        public override bool Exists(string path) => installed && path == @"C:\Demo\Programs\GameBuddy\GameBuddy.exe";
+        public override bool Exists(string path) => installed && path == @"C:\Demo\Programs\PrivateHost\PrivateHost.exe";
         public override IEnumerable<string> Files(string directory, string pattern) => [];
         public override string? LinkTarget(string path, bool directory) => null;
         public override string? FindProtocolHandler(string scheme) => null;
@@ -202,31 +202,51 @@ public class AgentConfigTests : IDisposable
     }
 
     [Fact]
-    public void GameBuddy_is_hidden_when_unavailable_and_shown_when_detected()
+    public void Optional_provider_and_global_targets_hide_when_unavailable()
     {
         var env = McpConfigCatalog.GlobalConfigEnvironment.Isolated(_root.FullName);
+        var overlay = AgentRegistryConfig.Parse("""
+            {
+              "Providers": [{
+                "Id": "private-host",
+                "DisplayName": "Private Host",
+                "HideWhenUnavailable": true,
+                "Surfaces": [{
+                  "Id": "desktop",
+                  "Probe": { "Paths": ["%LOCALAPPDATA%/Programs/PrivateHost/PrivateHost.exe"] },
+                  "Launch": { "Strategy": "t3-code-app" }
+                }]
+              }],
+              "GlobalTargets": [
+                { "Id": "claude-private", "Label": "Claude Code (Private)", "Path": "%LOCALAPPDATA%/PrivateHost/claude.json", "RequiresProvider": "private-host" },
+                { "Id": "codex-private", "Label": "Codex (Private)", "Format": "Toml", "Path": "%LOCALAPPDATA%/PrivateHost/config.toml", "SupportsApprovalMode": true, "RequiresProvider": "private-host" }
+              ]
+            }
+            """);
 
-        var missingRuntime = WindowsAgents.Create(new GameBuddyVisibilityProbe(false));
+        var missingRuntime = WindowsAgents.Create(new OptionalProviderProbe(false), config: overlay);
         var missingProviders = AgentCliCatalog.Discover(runtime: missingRuntime);
-        Assert.DoesNotContain(missingProviders, p => p.Id == "gamebuddy");
+        Assert.DoesNotContain(missingProviders, p => p.Id == "private-host");
         var missingGlobals = AgentMcpConfigCatalog.VisibleGlobalTargets(env, missingRuntime);
-        Assert.DoesNotContain(missingGlobals, t => t.Id is "claude-gamebuddy" or "codex-gamebuddy");
+        Assert.DoesNotContain(missingGlobals, t => t.Id is "claude-private" or "codex-private");
 
         // An already-written global target stays visible so the user can still remove it.
         var manager = new McpConfigManager("JeekRemoteManager", targets: missingRuntime.Targets);
         manager.WriteGlobal(
             new McpServerDefinition(AgentProjectLink.ApplicationMcpServerName, new("adapter", [])),
-            ["codex-gamebuddy"],
+            ["codex-private"],
             env);
         var withWrittenGlobals = AgentMcpConfigCatalog.VisibleGlobalTargets(env, missingRuntime);
-        Assert.Contains(withWrittenGlobals, t => t.Id == "codex-gamebuddy");
-        Assert.DoesNotContain(withWrittenGlobals, t => t.Id == "claude-gamebuddy");
+        Assert.Contains(withWrittenGlobals, t => t.Id == "codex-private");
+        Assert.DoesNotContain(withWrittenGlobals, t => t.Id == "claude-private");
 
-        var installedRuntime = WindowsAgents.Create(new GameBuddyVisibilityProbe(true));
+        var installedRuntime = WindowsAgents.Create(new OptionalProviderProbe(true), config: overlay);
         var installedProviders = AgentCliCatalog.Discover(runtime: installedRuntime);
-        Assert.Contains(installedProviders, p => p.Id == "gamebuddy" && p.IsAvailable);
+        Assert.Contains(installedProviders, p => p.Id == "private-host" && p.IsAvailable);
+        Assert.True(AgentCliCatalog.UsesAsyncDesktopLauncher(
+            installedProviders.Single(p => p.Id == "private-host"), installedRuntime));
         var installedGlobals = AgentMcpConfigCatalog.VisibleGlobalTargets(env, installedRuntime);
-        Assert.Contains(installedGlobals, t => t.Id == "claude-gamebuddy");
-        Assert.Contains(installedGlobals, t => t.Id == "codex-gamebuddy");
+        Assert.Contains(installedGlobals, t => t.Id == "claude-private");
+        Assert.Contains(installedGlobals, t => t.Id == "codex-private");
     }
 }

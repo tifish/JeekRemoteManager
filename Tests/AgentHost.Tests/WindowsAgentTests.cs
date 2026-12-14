@@ -85,7 +85,7 @@ public class WindowsAgentTests
     [Fact]
     public async Task CacheAndAvailabilityAreScopedToTheEnvironment()
     {
-        var probe = new IsolatedProbe { Paths = [@"C:\Path\codex.exe", @"C:\Path\t3.cmd", @"C:\Path\gamebuddy.cmd"], Protocols = ["claude"] };
+        var probe = new IsolatedProbe { Paths = [@"C:\Path\codex.exe", @"C:\Path\t3.cmd"], Protocols = ["claude"] };
         var clock = new Clock();
         var runtime = WindowsAgents.Create(probe, clock: clock);
         var first = await runtime.DiscoverAsync();
@@ -98,7 +98,6 @@ public class WindowsAgentTests
         Assert.False(Desktop("copilot").Surface.Capabilities.SupportsWorkspace);
         Assert.Equal(AgentAvailability.Missing, Desktop("grok").Availability);
         Assert.Equal(AgentAvailability.Missing, Desktop("t3-code").Availability);
-        Assert.Equal(AgentAvailability.Missing, Desktop("gamebuddy").Availability);
         Assert.Equal(AgentAvailability.InstallerAvailable, Desktop("codex").Availability);
         Assert.Equal(@"C:\Path\codex.exe", Desktop("codex").ExecutablePath);
         var request = new AgentLaunchRequest("codex", AgentLaunchMode.Desktop, @"C:\Demo & 100%");
@@ -126,7 +125,7 @@ public class WindowsAgentTests
         {
             var plan = await runtime.PlanAsync(new(info.Provider.Id, mode, @"C:\Demo", server));
             Assert.NotNull(plan);
-            Assert.True(plan.Command != null || plan.LauncherUri != null || plan.Instructions is "t3 app" or "gamebuddy app");
+            Assert.True(plan.Command != null || plan.LauncherUri != null || plan.Instructions == "t3 app");
             if (info.Surface.Surface != AgentSurface.Terminal) continue;
             var args = plan.Command!.Arguments;
             switch (info.Provider.Id)
@@ -164,18 +163,19 @@ public class WindowsAgentTests
         }
     }
 
-    private sealed class GameBuddyProbe : AgentProbeEnvironment
+    private sealed class T3DerivativeProbe : AgentProbeEnvironment
     {
         public string? DataRoot { get; init; }
         public HashSet<string> Paths { get; init; } = [];
+        public string? Scheme { get; init; }
         public string? Handler { get; init; }
         public override string Folder(Environment.SpecialFolder folder) => @"C:\Demo";
-        public override string? Variable(string name) => name == "GAMEBUDDY_DATA_ROOT" ? DataRoot : null;
+        public override string? Variable(string name) => name == "CUSTOM_T3_ROOT" ? DataRoot : null;
         public override bool Exists(string path) => Paths.Contains(path);
         public override IEnumerable<string> Files(string directory, string pattern) => [];
         public override string? LinkTarget(string path, bool directory) => null;
-        public override string? FindProtocolHandler(string scheme) => scheme == "gamebuddy" ? Handler : null;
-        public override bool IsUriSchemeRegistered(string scheme) => scheme == "gamebuddy" && Handler != null;
+        public override string? FindProtocolHandler(string scheme) => scheme == Scheme ? Handler : null;
+        public override bool IsUriSchemeRegistered(string scheme) => scheme == Scheme && Handler != null;
     }
 
     [Fact]
@@ -192,37 +192,50 @@ public class WindowsAgentTests
     }
 
     [Fact]
-    public async Task GameBuddyLocatesDataRootProtocolAndColdStarts()
+    public async Task T3CodeCompatibleDesktopAppLocatesCliProtocolAndColdStarts()
     {
-        var defaultProbe = new GameBuddyProbe
+        var probeConfig = new AgentProbeConfig(
+            Paths: ["%CUSTOM_T3_ROOT%/t3/bin/fork.cmd", "%LOCALAPPDATA%/Fork/data/t3/bin/fork.cmd", "%LOCALAPPDATA%/Programs/Fork/Fork.exe"],
+            Schemes: ["fork"],
+            Strategy: "t3-code-app");
+
+        var defaultProbe = new T3DerivativeProbe
         {
-            Paths = [@"C:\Demo\GameBuddy\data\t3\bin\gamebuddy.cmd", @"C:\Demo\Programs\GameBuddy\GameBuddy.exe"],
+            Paths = [@"C:\Demo\Fork\data\t3\bin\fork.cmd", @"C:\Demo\Programs\Fork\Fork.exe"],
         };
         var defaultLocator = new AgentCliLocator(defaultProbe);
-        Assert.Equal(@"C:\Demo\GameBuddy\data\t3\bin\gamebuddy.cmd", defaultLocator.FindGameBuddyCli());
-        Assert.Equal(@"C:\Demo\Programs\GameBuddy\GameBuddy.exe", defaultLocator.FindGameBuddyDesktop());
+        Assert.Equal(@"C:\Demo\Fork\data\t3\bin\fork.cmd", defaultLocator.FindT3AppCli(probeConfig));
+        Assert.Equal(@"C:\Demo\Programs\Fork\Fork.exe", defaultLocator.FindT3AppDesktop(probeConfig));
 
-        var customProbe = new GameBuddyProbe
+        var customProbe = new T3DerivativeProbe
         {
-            DataRoot = @"D:\CustomGB",
-            Paths = [@"D:\CustomGB\t3\bin\gamebuddy.cmd", @"D:\Apps\GameBuddy\GameBuddy.exe"],
-            Handler = @"""D:\Apps\GameBuddy\GameBuddy.exe"" ""%1""",
+            DataRoot = @"D:\CustomRoot",
+            Paths = [@"D:\CustomRoot\t3\bin\fork.cmd", @"D:\Apps\Fork\Fork.exe"],
+            Scheme = "fork",
+            Handler = @"""D:\Apps\Fork\Fork.exe"" ""%1""",
         };
         var customLocator = new AgentCliLocator(customProbe);
-        Assert.Equal(@"D:\CustomGB\t3\bin\gamebuddy.cmd", customLocator.FindGameBuddyCli());
-        Assert.Equal(@"D:\Apps\GameBuddy\GameBuddy.exe", customLocator.FindGameBuddyDesktop());
+        var profile = T3CodeDesktop.FromSurface("Fork", probeConfig);
+        Assert.Equal("fork app", profile.CommandName);
+        Assert.Equal(@"D:\CustomRoot\t3\bin\fork.cmd", profile.FindCli(customLocator));
+        Assert.Equal(@"D:\Apps\Fork\Fork.exe", profile.FindDesktop(customLocator));
 
-        var gb = new T3(T3CodeDesktop.GameBuddyProfile);
-        Assert.True((await gb.OpenAsync(".", customLocator, default)).Success);
-        Assert.Equal((2, 1), (gb.Attempts, gb.Starts));
-        Assert.Equal(@"D:\CustomGB\t3\bin\gamebuddy.cmd", gb.LastCli);
-        Assert.Equal(@"D:\Apps\GameBuddy\GameBuddy.exe", gb.LastApp);
+        var runner = new T3(profile);
+        Assert.True((await runner.OpenAsync(".", customLocator, default)).Success);
+        Assert.Equal((2, 1), (runner.Attempts, runner.Starts));
+        Assert.Equal(@"D:\CustomRoot\t3\bin\fork.cmd", runner.LastCli);
+        Assert.Equal(@"D:\Apps\Fork\Fork.exe", runner.LastApp);
 
-        var runtime = WindowsAgents.Create(customProbe);
-        var plan = await runtime.PlanAsync(new("gamebuddy", AgentLaunchMode.Desktop, @"C:\Demo"));
+        var config = new AgentRegistryConfig
+        {
+            Providers = [new("fork", "Fork", [new("desktop", AgentSurface.Desktop, "Desktop", [AgentLaunchMode.Desktop],
+                probeConfig, new(Strategy: "t3-code-app"))], HideWhenUnavailable: true)]
+        };
+        var runtime = WindowsAgents.Create(customProbe, config: config);
+        var plan = await runtime.PlanAsync(new("fork", AgentLaunchMode.Desktop, @"C:\Demo"));
         Assert.NotNull(plan);
-        Assert.Equal("gamebuddy app", plan.Instructions);
-        Assert.Equal(@"D:\CustomGB\t3\bin\gamebuddy.cmd", plan.Provider.ExecutablePath);
+        Assert.Equal("t3 app", plan.Instructions);
+        Assert.Equal(@"D:\CustomRoot\t3\bin\fork.cmd", plan.Provider.ExecutablePath);
     }
 
     private sealed class Launcher : IAgentLauncher

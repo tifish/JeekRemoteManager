@@ -50,21 +50,28 @@ internal static partial class DebugMcpServer
                     new("deepseek-harness", Surfaces: [new("terminal", Probe: new(Paths: [Environment.ProcessPath!]))]),
                     new("codex", "Override"), new("pi", Enabled: false),
                     new("probe", "Probe", [new("terminal", Probe: new(Paths: [Environment.ProcessPath!]),
-                        Launch: new(Arguments: ["{workspace}"]))])
+                        Launch: new(Arguments: ["{workspace}"]))]),
+                    new("hidden-probe", "Hidden Probe", [new("desktop", Probe: new(Paths: [Path.Combine(root.FullName, "missing.exe")]))],
+                        HideWhenUnavailable: true)
                 ],
                 ProjectTargets = [new("probe", Path: ".probe/mcp.json"), new("deepseek-harness", Path: ".probe/patch.yml")],
-                GlobalTargets = [new("probe", Path: "%USERPROFILE%/probe.toml", Format: McpConfigCatalog.ConfigFormat.Toml)]
+                GlobalTargets = [
+                    new("probe", Path: "%USERPROFILE%/probe.toml", Format: McpConfigCatalog.ConfigFormat.Toml),
+                    new("hidden-probe", Path: "%USERPROFILE%/hidden-probe.json", RequiresProvider: "hidden-probe")
+                ]
             });
             var errors = 0;
             var runtime = AgentCliCatalog.LoadRuntime(store.FilePath, _ => errors++);
             var panel = AgentCliCatalog.Discover(runtime: runtime);
             var probe = panel.Single(p => p.Id == "probe");
             var plan = await runtime.PlanAsync(new(probe.Id, AgentLaunchMode.EmbeddedTerminal, root.FullName));
+            var env = McpConfigCatalog.GlobalConfigEnvironment.Isolated(root.FullName);
             var merged = errors == 0 && panel.Any(p => p.Id == "codex" && p.Label == "Override")
-                && panel.All(p => p.Id != "pi") && AgentCliCatalog.RunModesFor(probe).Count == 2
+                && panel.All(p => p.Id != "pi") && panel.All(p => p.Id != "hidden-probe")
+                && AgentMcpConfigCatalog.VisibleGlobalTargets(env, runtime).All(t => t.Id != "hidden-probe")
+                && AgentCliCatalog.RunModesFor(probe).Count == 2
                 && plan?.Command?.Arguments.Single() == root.FullName;
             var manager = new McpConfigManager("Probe", targets: runtime.Targets);
-            var env = McpConfigCatalog.GlobalConfigEnvironment.Isolated(root.FullName);
             var server = new McpServerDefinition("probe", new("adapter", []));
             manager.WriteProject(root.FullName, server, "probe", [".probe/mcp.json"]);
             manager.WriteGlobal(server, ["probe"], env);
@@ -1168,18 +1175,7 @@ internal static partial class DebugMcpServer
 
             // Global scope verification against the isolated user profile (never touches real configs).
             var visibleGlobals = AgentMcpConfigCatalog.VisibleGlobalTargets(globalEnv);
-            var visibleGlobalIds = visibleGlobals.Select(t => t.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            string[] globalTargets = new[]
-            {
-                "antigravity",
-                "antigravity-t3",
-                "claude-code",
-                "claude-gamebuddy",
-                "codex",
-                "codex-gamebuddy",
-                "deepseek-harness",
-                "opencode",
-            }.Where(visibleGlobalIds.Contains).ToArray();
+            string[] globalTargets = ["antigravity", "antigravity-t3", "claude-code", "codex", "deepseek-harness", "opencode"];
             var globalState = await OnUiAsync(() =>
             {
                 if (Desktop?.MainWindow is not Views.MainWindow main)
@@ -1653,51 +1649,63 @@ internal static partial class DebugMcpServer
         foreach (var info in await runtime.DiscoverAsync(forceRefresh: true))
         {
             if (info.Surface.Surface != AgentSurfaceKind.Desktop) continue;
+            if (info.Provider.HideWhenUnavailable && !info.IsAvailable) continue;
             var plan = await runtime.PlanAsync(new(info.Provider.Id, JeekTools.Agents.AgentLaunchMode.Desktop, workspace));
+            var profile = runtime.Catalog.Providers.OfType<WindowsAgentProvider>()
+                .FirstOrDefault(p => p.Descriptor.Id.Equals(info.Provider.Id, StringComparison.OrdinalIgnoreCase))
+                ?.DesktopAppProfile;
             var target = plan switch
             {
                 null => "not installed",
                 { LauncherUri: { } uri } => uri.AbsoluteUri,
                 { Command: { } cmd } => $"{cmd.FileName} {string.Join(' ', cmd.Arguments)}",
-                { Instructions: "t3 app" } => $"t3 app in {workspace} via {info.ExecutablePath}",
-                { Instructions: "gamebuddy app" } => $"gamebuddy app in {workspace} via {info.ExecutablePath}",
+                { Instructions: "t3 app" } => $"{profile?.CommandName ?? "t3 app"} in {workspace} via {info.ExecutablePath}",
                 _ => "FAIL: no launch mechanism"
             };
             sb.AppendLine($"{info.Provider.DisplayName}: launch={info.Availability} available={info.IsAvailable} -> {target}");
         }
 
-        foreach (var scheme in new[] { "claude", "codex", "dsh", "gamebuddy", "t3code" })
+        foreach (var scheme in new[] { "claude", "codex", "dsh", "t3code" })
             sb.AppendLine($"scheme {scheme}: registered={AgentCliLocator.Default.IsUriSchemeRegistered(scheme)}");
 
         return ToolText(sb.ToString().TrimEnd());
     }
 
     /// <summary>
-    /// Opens a workspace in T3 Code for real, through the same path the AI panel takes —
-    /// including starting the desktop app and waiting for it when it is not running — and
-    /// checks the CLI error summarizer against the shape <c>t3 app</c> prints.
+    /// Opens a workspace in a T3 Code-compatible desktop host for real, through the same path
+    /// the AI panel takes — including starting the desktop app and waiting for it when it is not
+    /// running — and checks the CLI error summarizer against the shape <c>app</c> prints.
     /// </summary>
     private static async Task<JsonObject> T3CodeOpenCheckAsync(JsonObject args)
     {
+        var providerId = args["provider"]?.GetValue<string>() is { Length: > 0 } requestedProvider
+            ? requestedProvider.Trim()
+            : "t3-code";
+        var provider = AgentCliCatalog.Runtime.Catalog.Providers.OfType<WindowsAgentProvider>()
+            .FirstOrDefault(p => p.Descriptor.Id.Equals(providerId, StringComparison.OrdinalIgnoreCase));
+        if (provider?.DesktopAppProfile is not { } profile)
+            return ToolText($"FAIL: provider '{providerId}' does not use the t3-code-app desktop launcher.", isError: true);
+
         var sb = new StringBuilder();
         var passed = true;
 
-        const string sample =
-            "[11:52:50.223] ERROR (#11): DesktopAppUnreachableError: Could not reach the T3 Code desktop app.\n"
+        var sample =
+            $"[11:52:50.223] ERROR (#11): DesktopAppUnreachableError: Could not reach the {profile.DisplayName} desktop app.\n"
             + "    at catch (file:///C:/x/binCli.mjs:71660:21)\n";
         var summary = T3CodeDesktop.SummarizeError(sample);
-        var summaryOk = summary == "Could not reach the T3 Code desktop app.";
+        var summaryOk = summary == $"Could not reach the {profile.DisplayName} desktop app.";
         passed &= summaryOk;
         sb.AppendLine($"{(summaryOk ? "PASS" : "FAIL")}: error summary -> {summary ?? "(null)"}");
 
-        sb.AppendLine($"cli: {AgentCliLocator.Default.FindT3CodeCli() ?? "(none)"}");
-        sb.AppendLine($"desktop: {AgentCliLocator.Default.FindT3CodeDesktop() ?? "(none)"}");
+        sb.AppendLine($"provider: {provider.Descriptor.Id} ({profile.DisplayName})");
+        sb.AppendLine($"cli: {profile.FindCli(AgentCliLocator.Default) ?? "(none)"}");
+        sb.AppendLine($"desktop: {profile.FindDesktop(AgentCliLocator.Default) ?? "(none)"}");
 
         if (args["open"]?.GetValue<bool>() != true)
         {
-            sb.AppendLine("open skipped (pass open=true to open the workspace in T3 Code).");
+            sb.AppendLine($"open skipped (pass open=true to open the workspace in {profile.DisplayName}).");
             return ToolText(
-                $"{(passed ? "PASS" : "FAIL")}: T3 Code launcher.\n{sb.ToString().TrimEnd()}",
+                $"{(passed ? "PASS" : "FAIL")}: {profile.DisplayName} launcher.\n{sb.ToString().TrimEnd()}",
                 isError: !passed);
         }
 
@@ -1708,91 +1716,14 @@ internal static partial class DebugMcpServer
 
         var watch = Stopwatch.StartNew();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(90));
-        var result = await T3CodeDesktop.OpenWorkspaceAsync(workspace, cts.Token).ConfigureAwait(false);
+        var result = await T3CodeDesktop.OpenWorkspaceAsync(workspace, cts.Token, profile: profile).ConfigureAwait(false);
         passed &= result.Success;
         sb.AppendLine(
             $"{(result.Success ? "PASS" : "FAIL")}: open {workspace} in {watch.ElapsedMilliseconds} ms"
             + (result.Detail is { Length: > 0 } detail ? $" — {detail}" : ""));
 
         return ToolText(
-            $"{(passed ? "PASS" : "FAIL")}: T3 Code launcher.\n{sb.ToString().TrimEnd()}",
-            isError: !passed);
-    }
-
-    private sealed class GameBuddyDebugProbe(bool installed) : JeekTools.Agents.Windows.AgentProbeEnvironment
-    {
-        public override string Folder(Environment.SpecialFolder folder) => @"C:\Demo";
-        public override string? Variable(string name) => null;
-        public override bool Exists(string path) => installed && path == @"C:\Demo\Programs\GameBuddy\GameBuddy.exe";
-        public override IEnumerable<string> Files(string directory, string pattern) => [];
-        public override string? LinkTarget(string path, bool directory) => null;
-        public override string? FindProtocolHandler(string scheme) => null;
-        public override bool IsUriSchemeRegistered(string scheme) => false;
-    }
-
-    private static async Task<JsonObject> GameBuddyOpenCheckAsync(JsonObject args)
-    {
-        var sb = new StringBuilder();
-        var passed = true;
-
-        const string sample =
-            "[20:16:51.901] ERROR (#2): DesktopAppUnreachableError: Could not reach the GameBuddy desktop app.\n"
-            + "    at catch (file:///C:/x/binCli.mjs:9489:21)\n";
-        var summary = T3CodeDesktop.SummarizeError(sample);
-        var summaryOk = summary == "Could not reach the GameBuddy desktop app.";
-        passed &= summaryOk;
-        sb.AppendLine($"{(summaryOk ? "PASS" : "FAIL")}: error summary -> {summary ?? "(null)"}");
-
-        var probeRoot = Directory.CreateTempSubdirectory("jrm-gb-vis-");
-        try
-        {
-            var probeEnv = McpConfigCatalog.GlobalConfigEnvironment.Isolated(probeRoot.FullName);
-            var missingRuntime = WindowsAgents.Create(new GameBuddyDebugProbe(false));
-            var hiddenWhenMissing =
-                AgentCliCatalog.Discover(runtime: missingRuntime).All(p => p.Id != "gamebuddy")
-                && AgentMcpConfigCatalog.VisibleGlobalTargets(probeEnv, missingRuntime)
-                    .All(t => t.Id is not ("claude-gamebuddy" or "codex-gamebuddy"));
-            var installedRuntime = WindowsAgents.Create(new GameBuddyDebugProbe(true));
-            var shownWhenInstalled =
-                AgentCliCatalog.Discover(runtime: installedRuntime).Any(p => p.Id == "gamebuddy" && p.IsAvailable)
-                && AgentMcpConfigCatalog.VisibleGlobalTargets(probeEnv, installedRuntime)
-                    .Count(t => t.Id is "claude-gamebuddy" or "codex-gamebuddy") == 2;
-            var visibilityOk = hiddenWhenMissing && shownWhenInstalled;
-            passed &= visibilityOk;
-            sb.AppendLine($"{(visibilityOk ? "PASS" : "FAIL")}: visibility hiddenWhenMissing={hiddenWhenMissing} shownWhenInstalled={shownWhenInstalled}");
-        }
-        finally
-        {
-            try { probeRoot.Delete(true); }
-            catch { /* best-effort cleanup */ }
-        }
-
-        sb.AppendLine($"cli: {AgentCliLocator.Default.FindGameBuddyCli() ?? "(none)"}");
-        sb.AppendLine($"desktop: {AgentCliLocator.Default.FindGameBuddyDesktop() ?? "(none)"}");
-
-        if (args["open"]?.GetValue<bool>() != true)
-        {
-            sb.AppendLine("open skipped (pass open=true to open the workspace in GameBuddy).");
-            return ToolText(
-                $"{(passed ? "PASS" : "FAIL")}: GameBuddy launcher.\n{sb.ToString().TrimEnd()}",
-                isError: !passed);
-        }
-
-        var workspace = args["workspace"]?.GetValue<string>() is { Length: > 0 } requested
-            ? requested
-            : Path.Combine(AgentCliWorkspace.RootPath, "_application");
-        Directory.CreateDirectory(workspace);
-
-        var watch = Stopwatch.StartNew();
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(90));
-        var result = await T3CodeDesktop.OpenGameBuddyWorkspaceAsync(workspace, cts.Token).ConfigureAwait(false);
-        passed &= result.Success;
-        sb.AppendLine(
-            $"{(result.Success ? "PASS" : "FAIL")}: open {workspace} in {watch.ElapsedMilliseconds} ms"
-            + (result.Detail is { Length: > 0 } detail ? $" — {detail}" : ""));
-
-        return ToolText(
-            $"{(passed ? "PASS" : "FAIL")}: GameBuddy launcher.\n{sb.ToString().TrimEnd()}",
+            $"{(passed ? "PASS" : "FAIL")}: {profile.DisplayName} launcher.\n{sb.ToString().TrimEnd()}",
             isError: !passed);
     }
 
