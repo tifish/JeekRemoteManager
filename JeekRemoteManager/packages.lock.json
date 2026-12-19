@@ -59,9 +59,9 @@
       },
       "Jeek.Avalonia.Localization": {
         "type": "Direct",
-        "requested": "[12.2.0, )",
-        "resolved": "12.2.0",
-        "contentHash": "V/r+uxY2sC4I93gYqXBY/6xJqVj/NKpB6VSjpgy2AusoBccMEJQ+uN8EgqXzN37HnO+aFOTWCst1WvYa+1m0yg==",
+        "requested": "[12.3.0, )",
+        "resolved": "12.3.0",
+        "contentHash": "308PmIGQDERnnQjsS6jeUT+xijfmZ4CR8QT2BXPq8nWRjF3R2VXVa0QP8/7z6MCISp+JfMt7KhUfORC7VD5JNw==",
         "dependencies": {
           "Avalonia": "[12.0.0, 13.0.0)"
         }
