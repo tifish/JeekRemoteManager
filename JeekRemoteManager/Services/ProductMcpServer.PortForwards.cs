@@ -8,6 +8,7 @@ using Avalonia.Threading;
 using JeekRemoteManager.Models;
 using JeekRemoteManager.Views;
 using JeekTools;
+using JeekTools.Mcp;
 using Renci.SshNet;
 
 namespace JeekRemoteManager.Services;

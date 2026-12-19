@@ -1,7 +1,7 @@
 using System.IO.Pipes;
 using System.Text;
 using System.Text.Json.Nodes;
-using JeekTools;
+using JeekTools.Mcp;
 
 namespace JeekRemoteManager.Tests;
 

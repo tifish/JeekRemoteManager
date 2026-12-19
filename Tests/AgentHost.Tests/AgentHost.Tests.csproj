@@ -16,10 +16,13 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\JeekTools.NET\Agents\JeekTools.Agents.csproj" />
-    <ProjectReference Include="..\..\JeekTools.NET\Agents.Windows\JeekTools.Agents.Windows.csproj" />
-    <ProjectReference Include="..\..\JeekTools.NET\JeekTools.csproj" />
-    <ProjectReference Include="..\..\JeekTools.NET\Mcp.Adapter\JeekTools.Mcp.Adapter.csproj" />
+    <ProjectReference Include="..\..\JeekTools.NET\src\JeekTools.Core\JeekTools.Core.csproj" />
+    <ProjectReference Include="..\..\JeekTools.NET\src\JeekTools.Logging\JeekTools.Logging.csproj" />
+    <ProjectReference Include="..\..\JeekTools.NET\src\JeekTools.Windows\JeekTools.Windows.csproj" />
+    <ProjectReference Include="..\..\JeekTools.NET\src\JeekTools.Mcp\JeekTools.Mcp.csproj" />
+    <ProjectReference Include="..\..\JeekTools.NET\src\JeekTools.Mcp.Adapter\JeekTools.Mcp.Adapter.csproj" />
+    <ProjectReference Include="..\..\JeekTools.NET\src\JeekTools.Agents\JeekTools.Agents.csproj" />
+    <ProjectReference Include="..\..\JeekTools.NET\src\JeekTools.Agents.Windows\JeekTools.Agents.Windows.csproj" />
   </ItemGroup>
 
   <ItemGroup>

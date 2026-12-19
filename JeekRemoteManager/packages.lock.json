@@ -204,11 +204,6 @@
         "resolved": "2.7.0",
         "contentHash": "U+12df8UEWHgBi04YVf/Lgi2dy3SItlIYvHjjEVa/BngCQIzDCDRBk50DDByCfDvSbe5pRNFr3b7UrVK2kMcLw=="
       },
-      "DotNetRunCmd": {
-        "type": "Transitive",
-        "resolved": "2.2.2",
-        "contentHash": "/aMMx81J91H2utBzoqWQCn4r+wJq5qoBuLEVqA+QFV/igNs1AvO7CP39syhwQkqDuk/wVnpwEOkcnsuiz5JFdA=="
-      },
       "HarfBuzzSharp": {
         "type": "Transitive",
         "resolved": "8.3.1.3",
@@ -288,11 +283,6 @@
         "resolved": "8.0.0",
         "contentHash": "bXJEZrW9ny8vjMF1JV253WeLhpEVzFo1lyaZu1vQ4ZxWUlVvknZ/+ftFgVheLubb4eZPSwwxBeqS1JkCOjxd8g=="
       },
-      "Net.Codecrete.QrCodeGenerator": {
-        "type": "Transitive",
-        "resolved": "3.2.1",
-        "contentHash": "MLseDo4x2T8+7gbXDt5vLjC4b6v4SavtrwoM+adKjlicnTHAqII4zAWy8VL5D94oB3VA8qz7bvMyOxfVLJnARg=="
-      },
       "SkiaSharp": {
         "type": "Transitive",
         "resolved": "4.154.0",
@@ -357,15 +347,6 @@
         "resolved": "0.16.11",
         "contentHash": "OZfAVu88hl87BffQ+rlWCj/vLvAhhCK4QnFaoveeF/MY8SjHNSYBQ3qyUEWlPKNgBQGh1syXhCDg10vUnCsqkg=="
       },
-      "jeektools": {
-        "type": "Project",
-        "dependencies": {
-          "DotNetRunCmd": "[2.2.2, )",
-          "JeekTools.Sync": "[1.0.0, )",
-          "JeekTools.Update": "[1.0.0, )",
-          "ZLogger": "[2.6.2, )"
-        }
-      },
       "jeektools.agents": {
         "type": "Project",
         "dependencies": {
@@ -378,16 +359,37 @@
           "JeekTools.Agents": "[1.0.0, )"
         }
       },
-      "jeektools.mcp.adapter": {
+      "jeektools.core": {
         "type": "Project"
       },
-      "jeektools.sync": {
-        "type": "Project"
-      },
-      "jeektools.update": {
+      "jeektools.logging": {
         "type": "Project",
         "dependencies": {
-          "Net.Codecrete.QrCodeGenerator": "[3.2.1, )"
+          "JeekTools.Core": "[1.0.0, )",
+          "ZLogger": "[2.6.2, )"
+        }
+      },
+      "jeektools.mcp": {
+        "type": "Project",
+        "dependencies": {
+          "JeekTools.Core": "[1.0.0, )",
+          "JeekTools.Logging": "[1.0.0, )"
+        }
+      },
+      "jeektools.mcp.adapter": {
+        "type": "Project",
+        "dependencies": {
+          "JeekTools.Mcp": "[1.0.0, )"
+        }
+      },
+      "jeektools.update": {
+        "type": "Project"
+      },
+      "jeektools.windows": {
+        "type": "Project",
+        "dependencies": {
+          "JeekTools.Core": "[1.0.0, )",
+          "JeekTools.Logging": "[1.0.0, )"
         }
       }
     },

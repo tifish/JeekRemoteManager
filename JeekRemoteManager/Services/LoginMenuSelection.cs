@@ -1,4 +1,4 @@
-using JeekTools.Agents.Windows.Terminal;
+using JeekTools.Agents.Terminal;
 using System.Text;
 using System.Text.RegularExpressions;
 

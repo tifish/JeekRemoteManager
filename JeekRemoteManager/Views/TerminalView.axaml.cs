@@ -1,3 +1,4 @@
+using JeekTools.Agents.Terminal;
 using JeekTools.Agents.Windows.Terminal;
 using System;
 using System.Collections.Generic;

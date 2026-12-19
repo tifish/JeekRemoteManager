@@ -265,8 +265,9 @@ public class WindowsAgentTests
         Assert.Equal(AgentLaunchStatus.Cancelled, (await pending).Status);
         launcher.Result = new(TaskCreationOptions.RunContinuationsAsynchronously);
         launcher.Result.SetResult(new(AgentLaunchStatus.ExternalOpened));
-        await controller.StartAsync(request);
-        Assert.True(controller.IsRunning);
+        var opened = await controller.StartAsync(request);
+        Assert.Equal(AgentLaunchStatus.ExternalOpened, opened.Status);
+        Assert.False(controller.IsRunning);
         Assert.Null(controller.Session);
         await controller.StopAsync();
         Assert.False(controller.IsRunning);

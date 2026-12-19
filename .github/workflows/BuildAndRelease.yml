@@ -129,7 +129,7 @@ jobs:
       - name: Write manifest
         shell: bash
         run: |
-          last=$(python3 JeekTools.NET/Update/scripts/write-update-manifest.py read-commit \
+          last=$(python3 JeekTools.NET/tools/release/scripts/write-update-manifest.py read-commit \
             --url "https://github.com/tifish/JeekRemoteManager/releases/download/latest/latest.json" \
             --url "https://cnb.cool/tifish-dev/JeekRemoteManager/-/releases/download/latest/latest.json" || true)
           if [ -n "$last" ] && git cat-file -e "${last}^{commit}" 2>/dev/null && [ "$last" != "${{ github.sha }}" ]; then
@@ -138,7 +138,7 @@ jobs:
             range="-20"
           fi
           git log --no-merges --pretty='- %s' $range > release-notes.md
-          python3 JeekTools.NET/Update/scripts/write-update-manifest.py write \
+          python3 JeekTools.NET/tools/release/scripts/write-update-manifest.py write \
             --version "$VERSION" \
             --display-version "$DISPLAY_VERSION" \
             --tag latest \
@@ -172,7 +172,7 @@ jobs:
           CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
           CNB_REPO: tifish-dev/JeekRemoteManager
         run: |
-          python3 JeekTools.NET/Update/scripts/sync-cnb-release.py \
+          python3 JeekTools.NET/tools/release/scripts/sync-cnb-release.py \
             --skip-if-no-token \
             --skip-metadata-if-exists \
             --tag latest \

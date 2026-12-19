@@ -1,4 +1,4 @@
-using JeekTools.Agents.Windows.Terminal;
+using JeekTools.Agents.Terminal;
 using System;
 using System.IO;
 using System.Linq;

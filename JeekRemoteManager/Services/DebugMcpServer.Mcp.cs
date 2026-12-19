@@ -25,6 +25,7 @@ using JeekRemoteManager.Controls;
 using JeekRemoteManager.Models;
 using JeekRemoteManager.ViewModels;
 using JeekTools;
+using JeekTools.Mcp;
 using JeekRemoteManager.Views;
 using Microsoft.Extensions.Logging;
 using Renci.SshNet;

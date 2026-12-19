@@ -467,7 +467,7 @@ public sealed partial class AgentCliPanelViewModel : ViewModelBase, IAsyncDispos
         if (_disposed || IsInstalling || DebugSuppressLaunch)
             return Task.CompletedTask;
         // Already have a live session for the current selection — do not bounce it.
-        if (_controller.IsRunning)
+        if (IsRunning || _controller.IsRunning)
             return Task.CompletedTask;
         if (!CanStartSelectedProvider())
         {
@@ -625,7 +625,7 @@ public sealed partial class AgentCliPanelViewModel : ViewModelBase, IAsyncDispos
             var result = await _controller.StartAsync(request);
             if (_disposed || result.Status == AgentLaunchStatus.Cancelled || !ReferenceEquals(_controller.Selection, request))
                 return;
-            IsRunning = _controller.IsRunning;
+            IsRunning = _controller.IsRunning || result.Status == AgentLaunchStatus.ExternalOpened;
             RefreshStatusFromProvider();
             if (result.Status == AgentLaunchStatus.Failed)
                 StatusText = L("AiCliStartFailed", result.Message ?? L("AiCliDesktopLaunchFailed", provider.Label));

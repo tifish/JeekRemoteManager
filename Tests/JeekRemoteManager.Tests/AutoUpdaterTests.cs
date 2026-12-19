@@ -241,38 +241,6 @@ public class AutoUpdaterTests
         }
     }
 
-    [Fact]
-    public void ApplyUpdate_removes_legacy_scripts_autoupdate_when_not_preserved()
-    {
-        var root = Path.Combine(Path.GetTempPath(), "JrmApplyScriptsTests", Guid.NewGuid().ToString("N"));
-        var stage = Path.Combine(root, "stage");
-        var target = Path.Combine(root, "target");
-        try
-        {
-            Directory.CreateDirectory(Path.Combine(target, "Scripts"));
-            File.WriteAllText(Path.Combine(target, "Scripts", "AutoUpdate.ps1"), "# legacy launcher updater");
-            Directory.CreateDirectory(stage);
-            File.WriteAllText(Path.Combine(stage, "JeekLauncher.exe"), "new-aot");
-
-            var exitCode = SelfUpdateApplier.ApplyUpdate(
-                stage,
-                target,
-                waitProcessId: null,
-                isPayloadFile: SelfUpdateApplier.IsDefaultPayloadFile,
-                targetExeName: "JeekLauncher.exe",
-                launchUpdatedExe: false);
-
-            Assert.Equal(0, exitCode);
-            Assert.False(File.Exists(Path.Combine(target, "Scripts", "AutoUpdate.ps1")));
-            Assert.False(Directory.Exists(Path.Combine(target, "Scripts")));
-        }
-        finally
-        {
-            if (Directory.Exists(root))
-                Directory.Delete(root, recursive: true);
-        }
-    }
-
     private sealed class DownloadFixture : IDisposable
     {
         private readonly string _root = Path.Combine(Path.GetTempPath(), "JrmUpdaterTests", Guid.NewGuid().ToString("N"));

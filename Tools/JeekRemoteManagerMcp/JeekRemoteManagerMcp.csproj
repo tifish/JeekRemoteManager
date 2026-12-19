@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net10.0-windows</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>JeekRemoteManagerMcp</AssemblyName>
@@ -24,7 +24,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\JeekTools.NET\Mcp.Adapter\JeekTools.Mcp.Adapter.csproj" />
+    <ProjectReference Include="..\..\JeekTools.NET\src\JeekTools.Mcp.Adapter\JeekTools.Mcp.Adapter.csproj" />
     <Compile Include="..\..\JeekRemoteManager\Services\JrmMcpIdentity.cs" Link="JrmMcpIdentity.cs" />
     <!-- Tool schemas, so the adapter can list the tools while the app is not running. -->
     <Compile Include="..\..\JeekRemoteManager\Services\ProductMcpContract.cs" Link="ProductMcpContract.cs" />

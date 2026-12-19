@@ -23,6 +23,7 @@ using JeekRemoteManager.Controls;
 using JeekRemoteManager.Models;
 using JeekRemoteManager.ViewModels;
 using JeekTools;
+using JeekTools.Mcp;
 using JeekTools.Update;
 using JeekRemoteManager.Views;
 using Microsoft.Extensions.Logging;

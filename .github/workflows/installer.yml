@@ -83,7 +83,7 @@ jobs:
           CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
           CNB_REPO: tifish-dev/JeekRemoteManager
         run: |
-          python3 JeekTools.NET/Update/scripts/sync-cnb-release.py \
+          python3 JeekTools.NET/tools/release/scripts/sync-cnb-release.py \
             --skip-if-no-token \
             --skip-metadata-if-exists \
             --tag latest \

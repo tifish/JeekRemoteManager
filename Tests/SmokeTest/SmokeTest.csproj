@@ -8,8 +8,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\JeekTools.NET\Agents\JeekTools.Agents.csproj" />
-    <ProjectReference Include="..\..\JeekTools.NET\Agents.Windows\JeekTools.Agents.Windows.csproj" />
+    <ProjectReference Include="..\..\JeekTools.NET\src\JeekTools.Agents\JeekTools.Agents.csproj" />
+    <ProjectReference Include="..\..\JeekTools.NET\src\JeekTools.Agents.Windows\JeekTools.Agents.Windows.csproj" />
     <ProjectReference Include="..\..\JeekRemoteManager\JeekRemoteManager.csproj" />
   </ItemGroup>
 

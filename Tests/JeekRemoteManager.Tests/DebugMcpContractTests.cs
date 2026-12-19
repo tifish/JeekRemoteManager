@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using JeekRemoteManager.Services;
 using JeekTools;
+using JeekTools.Mcp;
 
 namespace JeekRemoteManager.Tests;
 
