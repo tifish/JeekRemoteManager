@@ -32,6 +32,7 @@
 
   <ItemGroup>
     <AvaloniaResource Include="Assets\**" />
+    <AdditionalFiles Include="..\bin\Data\Languages.tab" Link="Data\Languages.tab" />
   </ItemGroup>
 
   <ItemGroup>
