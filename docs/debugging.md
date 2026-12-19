@@ -1,6 +1,6 @@
 # 调试设施与测试
 
-涉及 `Services/DebugMcpServer.cs`、`DebugMcpContract.cs`、`DebugInstanceContext.cs`、`Tests/SmokeTest/Program.cs`，以及 `AGENTS.md` 里的迭代流程。
+涉及 `Services/DebugMcpServer.cs`、`DebugMcpContract.cs`、`DebugInstanceContext.cs`、`Tests/SmokeTest/Program.cs`。
 
 ## 为什么要有 Debug MCP
 
@@ -60,23 +60,7 @@
 
 Reality shell 套件还可用 `python Tests/Scripts/test_xray_reality.py --xray <官方发行包中的 xray.exe>` 验证（Windows 需要 Git Bash，可用 `--shell` 指定路径）。测试隔离系统路径并替代 systemd、下载和防火墙操作，通过真实 Xray 核心校验脚本生成的配置，覆盖链接互通、IPv6、多上游、备份及失败路径；不代表已验证真实 Linux 安装或端到端代理流量。运行中的内置套件发现使用 Debug MCP 的 `builtin_scripts_snapshot`。
 
-**注意**：`dotnet run` 跑 SmokeTest 会重新构建 `JeekRemoteManager`，所以必须先停掉运行中的应用（见 [构建与发布](build-release.md)）。
-
-## 迭代流程
-
-`AGENTS.md` 里定义的循环：
-
-1. 改完功能/修完缺陷 → 把需要的测试接口加进 Debug MCP。
-2. 以 **Debug** 构建并启动（`Run.cmd` 或不带 `-c Release` 的 `dotnet build`）。
-3. 若本 worktree 的程序在跑，**只杀可执行路径匹配本 worktree 的那个进程**，其它 worktree 的 Debug 实例保留。
-4. 停掉应用后，**一并清掉残留的 `JeekRemoteManagerMcp.exe` 适配器**。每个适配器占一个命名管道实例，攒多了应用会记录 "All pipe instances are busy"，后续 Debug MCP 调用超时。
-5. 用本 worktree 的 `JeekRemoteManagerDebugMcp.cmd` 测试，有问题就修，直到通过。
-
-## 读代码和日志都不够的时候
-
-- **netcoredbg** 对 Debug 构建下断点、单步、看变量：用 stdin 喂命令脚本，通过 Debug MCP 把程序驱动到断点。
-- **dotnet-dump** 分析挂起和崩溃。
-- 两者都**只附加到本 worktree 的进程**，会话要带超时，用完必须 detach。
+**注意**：`dotnet run` 跑 SmokeTest 会重新构建 `JeekRemoteManager`，所以必须先停掉运行中的应用（见 [构建与发布](build-release.md)），并清理残留的 `JeekRemoteManagerMcp.exe` 适配器进程。
 
 ## 环境变量
 

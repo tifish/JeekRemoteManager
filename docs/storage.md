@@ -27,28 +27,22 @@
   - **自动保存例外。** 编辑器写回的是树里已就地更新的那个 `Connection`，走 `SaveEdit`：写前指纹等于 `KnownSignature`（树此前已同步），且写后与写前的差异只落在本次写的那个文件上，才采用写后指纹，监视器到期比对一致即跳过重载。改名、或写入前后出现任何其他差异，仍置空走重读。多选批量编辑走 `SaveEdits`，遵循同一约束：仅当差异全部落在本次写入的这批文件上时才采纳写后指纹，从而保留树的多选状态。跳过重载后"最近使用"里的独立副本由 `RefreshRecentCopiesOf`（或批量刷新）单独重建，否则从那里启动会用旧数据。
   - 仍会发生的重建（改名、外部改动）若重新选中的是同一文件且内容与正在编辑的一致（`ConnectionStore.ContentEquals`），编辑器只改挂到新节点上，不重建；重建期间 TreeView 短暂回推的 null 选中也被忽略。否则用户正在输入的框会失去焦点。回归检查是 Debug MCP 的 `editor_reload_focus_check`。
 
-## 设置：按漫游行为分层
+## 本机与漫游数据清单
 
-`SettingsService` 建在 JeekTools 的 `SettingsStorage`（路径方案）和 `JsonSettingsFile`（合并/写入）之上。
+`SettingsService` 复用 `JeekTools` 的 `SettingsStorage` 与 `JsonSettingsFile`：
 
-- **机器本地设置**永远在 `%LOCALAPPDATA%\JeekRemoteManager\Config`：面板布局尺寸、编辑器路径、AI 运行模式这些跟机器绑的东西。
-- **漫游偏好**在活动存储位置的 `Config` 文件夹里，和连接、脚本数据放在一起。
-
-存储位置有三种：AppData（默认）、便携（可执行文件旁的 `Config` 文件夹）、自定义目录。**可执行文件旁存在 `Config` 文件夹时强制便携模式**，不管保存的设置说什么——这样把整个目录拷到 U 盘就能用。
+- **机器本地数据**（`%LOCALAPPDATA%\JeekRemoteManager\Config` 及同级目录）：面板布局尺寸、编辑器路径、AI 运行模式、生成的 `AgentWorkspaces`、连接本地历史等。
+- **可漫游数据**（活动 `Config` 目录）：通用偏好、`Connections\` 连接树、`SshMfaProfiles\`、用户脚本套件与可选的 `Agents.json`。
 
 ### AI Agent 覆盖配置
 
 活动配置根下的可选文件 [`Agents.json`](ai-agents.md#配置与扩展) 随整个 Config 目录迁移，便携模式使用程序旁的 Config。JRM 只读取用户覆盖层，缺失时使用公共库默认配置。文件能指定本地程序、安装命令和全局写入位置，只应使用可信来源。生成的 AgentWorkspaces 始终保留在机器本地。
 
-### 三方合并
+### 三方合并与迁移注意点
 
-多个实例可能同时在跑，`JsonSettingsFile` 用跨进程锁写入并做三方合并：只有 baseline 与 local 之间有差异的属性才覆盖盘上的值。这样两个实例各改各的设置不会互相抹掉。
-
-**baseline 必须克隆。** `Settings` 会从合并结果重建，未克隆的 baseline 会与它共享 `List`/`Dictionary` 实例；下一次保存就会拿这些集合和它们自己比较，看不出变化，于是静默丢掉用户的修改。这个坑在代码里出现了三次，都加了注释。
-
-### 一次性迁移
-
-有些键从漫游文件搬到了机器本地文件。启动时做一次单向采纳：机器文件尚未定义的已迁移键，从漫游文件里取过来，用户的现有值不丢。迁移后 baseline 停在迁移前的盘上状态，让紧接着的保存把采纳到的值通过合并写出去。
+- **`baseline` 必须克隆**：`Settings` 会从合并结果重建，未克隆的 `baseline` 会与它共享 `List`/`Dictionary` 实例，导致下次保存比较不出差异而静默丢弃修改。
+- **一次性单向迁移**：部分旧键从漫游文件搬到机器本地文件；启动时对机器文件尚未定义的已迁移键从漫游文件单向采纳，且 `baseline` 保持迁移前盘上状态，确保紧接着的保存把采纳值合并写盘。
+- **目录迁移保留身份**：跨存储模式迁移（`SettingsService.MoveConfigRoot`）完整保留连接文件中的 `ConnectionId`（与普通复制连接生成新 ID 不同）。
 
 ## 远程脚本存储
 
@@ -61,12 +55,3 @@
 三个导入器（FinalShell、SecureCRT、Xshell）共享同一个形状：递归遍历源目录，保留相对文件夹布局，同名文件夹合并进已有文件夹，重名连接由 `ConnectionStore.Save` 自动加后缀。
 
 各自的存储格式差异和密码处理见 [凭据保护](secrets.md)。
-
-## 存储位置迁移
-
-`SettingsService.MoveConfigRoot` 支持在三种存储位置之间搬家。两条保护：
-
-- **拒绝把一棵树拷贝/移动进它自己或它的子树**（会无限递归）。
-- 优先尝试同卷目录重命名（快）；跨卷时 `Directory.Move` 会失败，回退到递归复制 + 删除。
-
-迁移时连接文件里的 `ConnectionId` 会被一起带过去（而普通的"复制连接"会换新 id）。

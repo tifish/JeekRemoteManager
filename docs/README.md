@@ -21,7 +21,7 @@
 | [MCP 架构](mcp.md) | 统一单管道、命名管道传输、实例 id、固定适配器、产品工具铁律 |
 | [AI Agent 集成](ai-agents.md) | 工作区、各家 MCP 配置差异、项目链接、agent 定位、远程命令执行 |
 | [应用外壳](ui-shell.md) | 单实例与托盘、标签页与会话编号、automation peer 泄漏、面板偏好、本地化 |
-| [构建、发布与自动更新](build-release.md) | 版本号策略、两个构建脚本、适配器随构建发布、CI、自动更新、安装 |
+| [构建、发布与自动更新](build-release.md) | 三个构建/发布脚本、适配器随构建发布、CI、自动更新与安装 |
 | [调试设施与测试](debugging.md) | Debug MCP 探针、为测试暴露的接口、SmokeTest、迭代流程 |
 
 ## 写作约定
