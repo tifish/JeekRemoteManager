@@ -4,7 +4,7 @@
 
 面向 Windows 的 **一站式远程连接与 AI 原生运维工作台**：在一个清晰的目录树里集中管理 SSH、RDP、VNC 与本地 WSL，内置多标签 SSH 终端、SFTP 远程直编、实时服务器监控、堡垒机/TOTP 自动登录，并深度集成主流 AI Agent 与 MCP 接口。
 
-**下载**：[Windows 一键安装脚本 (install.cmd)](https://cnb.cool/tifish-dev/JeekRemoteManager/-/releases/download/latest/install.cmd) | [Windows 桌面版 (zip)](https://cnb.cool/tifish-dev/JeekRemoteManager/-/releases/download/latest/JeekRemoteManager-win-x64.zip)
+**下载**：[Windows 一键安装 (install.cmd)](https://cnb.cool/tifish-dev/JeekRemoteManager/-/releases/download/latest/install.cmd) | [Windows 便携版 (zip)](https://cnb.cool/tifish-dev/JeekRemoteManager/-/releases/download/latest/JeekRemoteManager-win-x64.zip)
 
 ## 核心特色
 

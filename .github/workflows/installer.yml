@@ -43,7 +43,7 @@ jobs:
           assert b"\n" not in data.replace(b"\r\n", b""), "install.cmd contains bare LF line endings"
 
           text = data.decode("utf-8")
-          marker = "# --- JEEK_INSTALL_PS1 ---"
+          marker = "\r\n#<<<PS_START>>>\r\n"
           idx = text.index(marker)
           header = text[:idx]
           assert header.isascii(), "Batch header before PowerShell payload must be pure ASCII"

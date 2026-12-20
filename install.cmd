@@ -1,26 +1,64 @@
 @echo off
-setlocal
-set "JEEK_INSTALL_SCRIPT=%~f0"
-where powershell.exe >nul 2>&1
-if errorlevel 1 (
-    echo Windows PowerShell ^(powershell.exe^) is required to run this installer.
-    echo.
-    pause
-    exit /b 1
+setlocal DisableDelayedExpansion
+set "__PS_SELF=%~f0"
+set "__PS_ARGC=0"
+:__ps_arg_loop
+if [%1]==[] goto :__ps_arg_done
+set "__PS_CUR=%~1"
+call set "__PS_ARG_%%__PS_ARGC%%=%%__PS_CUR%%"
+set /a __PS_ARGC+=1
+shift
+goto :__ps_arg_loop
+:__ps_arg_done
+set "__PS_CUR="
+set "__PS_SLASH_C=0"
+setlocal EnableDelayedExpansion
+set "_CMD=!cmdcmdline:"=!"
+if /i not "!_CMD!"=="!_CMD:/c =!" (endlocal & set "__PS_SLASH_C=1") else (endlocal)
+(
+    "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command "$s=[IO.File]::ReadAllText($env:__PS_SELF,[Text.Encoding]::UTF8) -split '(?m)^#<<<PS_START>>>\r?\n',2; if($s.Count -lt 2){[Console]::Error.WriteLine('Missing #<<<PS_START>>> marker'); exit 1}; & ([scriptblock]::Create($s[1]))"
+    call exit /b %%errorlevel%%
 )
-powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "$s = [System.IO.File]::ReadAllText($env:JEEK_INSTALL_SCRIPT, [System.Text.Encoding]::UTF8); $m = '# --- JEEK_' + 'INSTALL_PS1 ---'; $i = $s.IndexOf($m); if ($i -lt 0) { throw 'Installer payload not found.' }; & ([ScriptBlock]::Create($s.Substring($i)))" #JEEK_ARGS# %*
-exit /b %ERRORLEVEL%
-
-# --- JEEK_INSTALL_PS1 ---
+#<<<PS_START>>>
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+$OutputEncoding = [Text.UTF8Encoding]::new($false)
 
-# Parse CLI arguments passed after #JEEK_ARGS# via Windows CommandLineToArgvW.
-$rawArgs = @()
-$cmdArgs = [Environment]::GetCommandLineArgs()
-$markerIdx = [Array]::IndexOf($cmdArgs, '#JEEK_ARGS#')
-if ($markerIdx -ge 0 -and ($markerIdx + 1) -lt $cmdArgs.Length) {
-    $rawArgs = @($cmdArgs[($markerIdx + 1)..($cmdArgs.Length - 1)])
+$ScriptPath = [IO.Path]::GetFullPath($env:__PS_SELF)
+$ScriptDir = [IO.Path]::GetDirectoryName($ScriptPath)
+$IsSlashC = ($env:__PS_SLASH_C -eq '1')
+$argc = 0
+[void][int]::TryParse($env:__PS_ARGC, [ref]$argc)
+
+$argList = New-Object System.Collections.Generic.List[string]
+for ($i = 0; $i -lt $argc; $i++) {
+    $envName = "__PS_ARG_$i"
+    $val = [Environment]::GetEnvironmentVariable($envName, 'Process')
+    if ($null -eq $val) { $val = '' }
+    $argList.Add($val)
+    [Environment]::SetEnvironmentVariable($envName, $null, 'Process')
+}
+[Environment]::SetEnvironmentVariable('__PS_SELF', $null, 'Process')
+[Environment]::SetEnvironmentVariable('__PS_ARGC', $null, 'Process')
+[Environment]::SetEnvironmentVariable('__PS_SLASH_C', $null, 'Process')
+[string[]]$rawArgs = $argList.ToArray()
+
+function Test-DoubleClickLaunch {
+    if (-not $IsSlashC) { return $false }
+    if ([Console]::IsInputRedirected -or [Console]::IsOutputRedirected) { return $false }
+    try {
+        if (-not ('Win32.ConsoleHelper' -as [type])) {
+            Add-Type -Namespace Win32 -Name ConsoleHelper -MemberDefinition @'
+[DllImport("kernel32.dll", SetLastError = true)]
+public static extern uint GetConsoleProcessList(uint[] processList, uint processCount);
+'@
+        }
+        $pids = New-Object uint32[] 16
+        $count = [Win32.ConsoleHelper]::GetConsoleProcessList($pids, [uint32]$pids.Length)
+        return ($count -gt 0 -and $count -le 2)
+    } catch {
+        return $false
+    }
 }
 
 $AppName = 'JeekRemoteManager'
@@ -100,7 +138,7 @@ if ($SourceMode -notin @('auto', 'cnb', 'github')) {
     throw (T "无效的下载源参数: $SourceMode（可选: auto, cnb, github）" "Invalid source mode: $SourceMode (valid: auto, cnb, github)")
 }
 
-$IsInteractive = -not [Console]::IsInputRedirected -and -not $NoPause
+$IsInteractive = (Test-DoubleClickLaunch) -and -not $NoPause
 $IsOutputRedirected = [Console]::IsOutputRedirected
 if (-not $IsOutputRedirected) {
     try { $Host.UI.RawUI.WindowTitle = T "$DisplayName 安装程序" "$DisplayName Installer" } catch {}
