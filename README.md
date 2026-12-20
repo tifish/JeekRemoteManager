@@ -1,6 +1,6 @@
 # Jeek Remote Manager
 
-English | [简体中文](README.zh-CN.md)
+English | [简体中文](README.zh.md)
 
 A **Windows remote connection & AI-native ops workstation**: manage SSH, RDP, VNC, and local WSL connections in one clean folder tree, with a tabbed SSH terminal, SFTP remote editing, live server monitoring, bastion/TOTP automation, and deep AI Agent / MCP integration.
 
