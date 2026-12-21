@@ -94,7 +94,7 @@ AI 面板的选项菜单既能在资源管理器中打开工作区，也能复�
 
 - 提交进版本库的文件里**不能出现用户名**。所以 MCP 条目启动的是项目旁边的一个可移植 `JeekRemoteManagerMcp.cmd`，它在运行时展开 `%LocalAppData%`。同理，`AGENTS.md` 块里的工作区路径也写成 `%LocalAppData%\...` 而不是展开的 `C:\Users\...`。
 - **Release 不带 `--instance`**，这样提交的文件能和用户安装的应用对话；**Debug 带 `--instance`**，这样在该文件夹上打开的 agent 到达的是写配置的那个 worktree，而不是另一个正在跑的实例。
-- **TOML 块永远重新追加到文件末尾**：TOML 的表头会捕获它后面的所有键，我们的表绝不能坐在属于项目自己的裸键上方。
+- **TOML 块永远重新追加到文件末尾**：TOML 的表头会捕获它后面的所有键，我们的表绝不能坐在属于项目自己的裸键上方。写入和移除时除匹配注释标记块外，也会按表名清理被客户端重写后失去标记的同名 `[mcp_servers.<name>]`（及其子表），避免表头重复导致 TOML 解析失败。
 - MCP 服务器名**按连接加后缀**（`vps/bwg (2)` → `vps-bwg-2`），这样多个 JRM 标签页可以链接进同一个项目而不撞名。
 - **拒绝把产品 MCP 配置写进 JeekRemoteManager 自己的 worktree**（靠根目录的 `JeekRemoteManagerDebugMcp.cmd` 识别）——那些文件夹已经有 Debug MCP 了。
 
