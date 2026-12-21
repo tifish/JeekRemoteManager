@@ -74,8 +74,22 @@ public sealed class AgentProjectLinkTests : IDisposable
         var providers = AgentCliCatalog.Discover();
         AssertSortedAndUnique(providers.Select(p => p.Label));
         Assert.Distinct(providers.Select(p => p.Id), StringComparer.OrdinalIgnoreCase);
-        Assert.Equal(AgentRegistryConfig.Defaults.Providers.Select(p => p.Id).Order(),
-            providers.Select(p => p.Id).Order());
+
+        var defaultProviders = AgentRegistryConfig.Defaults.Providers;
+        var hiddenWhenUnavailableIds = defaultProviders
+            .Where(p => p.HideWhenUnavailable == true)
+            .Select(p => p.Id)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var requiredDefaultIds = defaultProviders
+            .Where(p => p.HideWhenUnavailable != true)
+            .Select(p => p.Id)
+            .Order();
+        Assert.Equal(requiredDefaultIds,
+            providers.Where(p => !hiddenWhenUnavailableIds.Contains(p.Id)).Select(p => p.Id).Order());
+        Assert.All(
+            providers.Where(p => hiddenWhenUnavailableIds.Contains(p.Id)),
+            p => Assert.True(p.IsAvailable));
+
         Assert.DoesNotContain(providers, p => p.Label is "Cursor CLI" or "Gemini CLI" or "OMP" or "VS Code" or "Zed");
         AssertSortedAndUnique(AgentMcpConfigCatalog.All.Select(t => t.Label));
         Assert.DoesNotContain(AgentMcpConfigCatalog.All, t =>
