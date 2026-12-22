@@ -79,6 +79,7 @@ jobs:
       - name: Sync install.cmd to CNB
         if: env.PUBLISH == 'true'
         continue-on-error: true
+        timeout-minutes: 8
         env:
           CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
           CNB_REPO: tifish-dev/JeekRemoteManager
