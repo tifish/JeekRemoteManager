@@ -29,3 +29,5 @@
 ## 开发
 
 基于 .NET 10 + Avalonia 开发（仅支持 Windows），设计文档见 [docs/README.md](docs/README.md)，开发规范见 [AGENTS.md](AGENTS.md)。运行 `Run.cmd` 启动 Debug 版。
+
+许可证：[Apache-2.0](LICENSE)

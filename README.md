@@ -29,3 +29,5 @@ A **Windows remote connection & AI-native ops workstation**: manage SSH, RDP, VN
 ## Development
 
 Built with .NET 10 + Avalonia (Windows only). See [docs/README.md](docs/README.md) and [AGENTS.md](AGENTS.md). Run `Run.cmd` for Debug development.
+
+License: [Apache-2.0](LICENSE)
