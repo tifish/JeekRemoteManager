@@ -3,7 +3,7 @@
     <!-- Application-wide chrome styles so MainWindow and code-built dialogs match.
          Keep compact controls at 28 DIP and regular controls at 32 DIP. -->
     <Style Selector=":is(Window)">
-        <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI, Inter, Microsoft YaHei UI" />
+        <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI" />
         <Setter Property="FontSize" Value="13" />
         <Setter Property="Background" Value="{DynamicResource AppBackgroundBrush}" />
         <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />

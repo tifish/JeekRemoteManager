@@ -379,6 +379,8 @@ public partial class App : Application
             if (window.IsVisible && window.WindowState != WindowState.Minimized)
             {
                 window.Hide();
+                if (window is MainWindow mainToTrim)
+                    mainToTrim.TrimMemoryForBackground();
             }
             else
             {

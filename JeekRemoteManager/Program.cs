@@ -157,7 +157,6 @@ internal static class Program
     public static AppBuilder BuildAvaloniaApp()
         => AppBuilder.Configure<App>()
             .UsePlatformDetect()
-            .WithInterFont()
             // Cap Skia's GPU resource cache (default ~28 MiB) so idle/tray sessions
             // do not hold excessive texture/glyph atlases.
             .With(new SkiaOptions
@@ -168,6 +167,7 @@ internal static class Program
             // before the platform's generic fallback when matching missing codepoints.
             .With(new FontManagerOptions
             {
+                DefaultFamilyName = "Microsoft YaHei UI",
                 FontFallbacks =
                 [
                     new FontFallback { FontFamily = new FontFamily("Microsoft YaHei UI") },
