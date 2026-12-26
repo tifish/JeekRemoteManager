@@ -1205,8 +1205,13 @@ public partial class MainWindow
 
         var vm = _globalAgentViewModel;
         _globalAgentViewModel = null;
-        if (_globalAgentPanel is not null)
-            _globalAgentPanel.DataContext = null;
+        if (_globalAgentPanel is { } panel)
+        {
+            panel.CloseRequested -= OnGlobalAgentCloseRequested;
+            panel.ReleaseResources();
+            GlobalAgentHost.Child = null;
+            _globalAgentPanel = null;
+        }
         if (vm is not null)
             await vm.DisposeAsync();
     }
@@ -1256,7 +1261,10 @@ public partial class MainWindow
             ClearTerminalTabDragState();
 
         if (tab.Content is TerminalView view)
+        {
             view.Close();
+            _closedTerminalTabsSinceTrim = true;
+        }
 
         RightTabs.Items.Remove(tab);
         // Localized controls subscribe to the application-wide localizer. If the
@@ -1383,12 +1391,52 @@ public partial class MainWindow
     }
 
     private TerminalView? _activeTerminal;
+    private bool _closedTerminalTabsSinceTrim;
+    private int _backgroundTrimGeneration;
+
+    /// <summary>
+    /// Drops cached shaped-text runs across all open terminals when the window hides to the
+    /// tray, then schedules a gentle background GC so buffers freed by closed tabs are
+    /// returned to the OS while the app sits idle in the tray.
+    /// </summary>
+    internal void TrimMemoryForBackground()
+    {
+        _globalAgentPanel?.ClearRenderCache();
+        if (RightTabs is not null)
+        {
+            foreach (var item in RightTabs.Items)
+            {
+                if (item is TabItem { Content: TerminalView view })
+                    view.ClearRenderCaches();
+            }
+        }
+
+        var closedTabs = _closedTerminalTabsSinceTrim;
+        _closedTerminalTabsSinceTrim = false;
+        var generation = Interlocked.Increment(ref _backgroundTrimGeneration);
+
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(500).ConfigureAwait(false);
+            if (Volatile.Read(ref _backgroundTrimGeneration) != generation)
+                return;
+
+            var stillHidden = await Dispatcher.UIThread.InvokeAsync(() => !IsVisible);
+            if (!stillHidden || Volatile.Read(ref _backgroundTrimGeneration) != generation)
+                return;
+
+            var mode = closedTabs ? GCCollectionMode.Forced : GCCollectionMode.Optimized;
+            GC.Collect(GC.MaxGeneration, mode, blocking: false, compacting: closedTabs);
+        });
+    }
 
     private void UpdateTerminalTabActivation()
     {
         var next = IsVisible && WindowState != WindowState.Minimized
             ? (RightTabs?.SelectedItem as TabItem)?.Content as TerminalView
             : null;
+        if (IsVisible)
+            Interlocked.Increment(ref _backgroundTrimGeneration);
         if (ReferenceEquals(_activeTerminal, next))
             return;
         _activeTerminal?.SetTabActive(false);

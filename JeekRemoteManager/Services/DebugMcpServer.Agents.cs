@@ -124,11 +124,15 @@ internal static partial class DebugMcpServer
                 var closeTask = firstView.CloseAiPanelAsync();
                 var detached = !firstView.IsAiPanelOpen
                                && firstView.AiViewModel is null
-                               && firstView.DebugAiPanel.DataContext is null;
+                               && firstView.DebugAiPanelOrNull is null;
 
                 secondTab = main.DebugCreateTerminalTabForLifecycleProbe();
                 var secondView = (TerminalView)secondTab.Content!;
-                var freshTabClosed = !secondView.IsAiPanelOpen && secondView.AiViewModel is null;
+                var freshTabClosed = !secondView.IsAiPanelOpen
+                                     && secondView.AiViewModel is null
+                                     && !secondView.HasAiPanel
+                                     && !secondView.HasFileBrowserPanel
+                                     && !secondView.HasMonitorPanel;
                 return (closeTask, detached, freshTabClosed);
             });
 
@@ -330,8 +334,8 @@ internal static partial class DebugMcpServer
 
                 vm.SelectedRunModeOption = external;
                 close = view.CloseAiPanelAsync();
-                Check("closing from the bar returns the panel to the side host",
-                    !view.IsAiPanelCompact && InHost("AiPanelHost"));
+                Check("closing from the bar tears down the bar and releases the panel",
+                    !view.IsAiPanelCompact && !view.HasAiPanel && view.DebugAiPanelOrNull is null);
 
                 return checks;
             });

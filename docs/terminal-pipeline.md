@@ -87,9 +87,10 @@ SSH 通道在终端订阅后按顺序读取 `ShellStream` 已缓冲的数据。�
 涉及 `Services/TerminalAppearance.cs`。三项都是漫游设置，在设置对话框的"终端"卡片里改。
 
 - **配色是应用级资源。** SvcSystems.UI.Terminal 渲染时按 `SvcSystems.UI.TerminalColorN`、`TerminalCaretBrush`、`TerminalSelectionBrush` 这些键查资源，所以配色写进 `Application.Resources` 就能同时作用于所有终端（主 shell 和 AI 面板）。`App.axaml` 不再定义这套调色板，默认配色和其它配色一样由代码在启动时写入，只有一份来源。
-- **切换配色必须清控件的渲染缓存。** 控件把每段文字连同解析好的画刷一起缓存，只有字体变化才清缓存；不清的话背景会变、已缓存的文字还是旧颜色。控件没有公开接口，`RefreshRendering` 通过反射调用 `ClearFormattedTextCache` 并重绘内部 surface。库升级若改了这两个成员名，`CanClearRenderCache` 会变成 false，Debug MCP 的 `terminal_appearance_check` 会报出来。
+- **等宽字体探测绕过 Avalonia 的 `GlyphTypeface` 缓存。** Avalonia 12 在构造 `GlyphTypeface` 时会把 TrueType 的整张 `glyf` 表拷贝到托管 LOH `byte[]` 并永久保存在 `SystemFontCollection._glyphTypefaceCache` 中；用 `FontManager.Current.TryGetGlyphTypeface` 遍历全系统字体一次即可常驻数百 MB。`TerminalAppearance.MonospaceFamilies` 直接通过 `SkiaSharp.SKFontManager.Default` 配合 `using` 释放的 `SKTypeface`/`SKFont` 检测等宽属性，零托管堆常驻。
+- **切换配色必须清控件的渲染缓存。** 控件把每段文字连同解析好的画刷一起缓存，只有字体变化才清缓存；不清的话背景会变、已缓存的文字还是旧颜色。控件没有公开接口，`ClearRenderCache` / `RefreshRendering` 通过反射调用 `ClearFormattedTextCache` 并重绘内部 surface。库升级若改了这两个成员名，`CanClearRenderCache` 会变成 false，Debug MCP 的 `terminal_appearance_check` 会报出来。标签切到后台、窗口隐藏到托盘或标签关闭时也会调用 `ClearRenderCache`，避免非可见终端长期持有上万条 `FormattedText`。
 - **只提供深色配色。** 控件没有独立的默认前景/背景：背景用调色板 0 号，默认文字用 15 号。浅色配色只能把 ANSI "黑色"设成浅色，会让所有用黑色输出的程序看不见字。
-- **回滚行数只对新标签页生效。** XTerm.NET 在创建缓冲区时按 `TerminalOptions.Scrollback` 定长，之后改不了；所以 `TerminalView` 通过构造参数接收它。字体和配色立即作用于已打开的终端。
+- **回滚行数只对新标签页生效（默认 5000 行）。** XTerm.NET 在创建缓冲区时按 `TerminalOptions.Scrollback` 定长，之后改不了；所以 `TerminalView` 通过构造参数接收它。字体和配色立即作用于已打开的终端。
 
 ## 终端内查找
 
@@ -103,13 +104,14 @@ Ctrl+Shift+F 打开查找栏（普通的 Ctrl+F 属于远端：readline 的前�
 
 - **记录的是解码后的文本，不是原始字节。** 挂在 `DrainTerminalOutputFrame` 解码之后，所以已经按会话编码转成了 Unicode，GBK 服务器的日志也是正常的 UTF-8 文本。
 - **去掉转义序列。** `AnsiTextStripper` 是有状态的，跨包切开的 CSI/OSC 也能去干净；`\r\n` 变 `\n`，单独的 `\r`（进度条重绘）丢掉，免得一个进度条刷出几百行。应用自己插进终端的提示行（`FeedLine`）不进日志。
-- **UI 线程只追加到缓冲流**，每秒一次的定时器在后台刷盘，停止或关标签页时收尾并写结束标记。
+- **UI 线程只追加到带字符预算上限（默认 4M chars）的队列**，绝不阻塞 UI；若输出长期远超落盘速度则丢弃超额块并写入省略提示。每秒一次的定时器在后台刷盘，停止或关标签页时收尾并写结束标记。
 - **放在机器本地，不跟随便携数据。** 日志可能包含服务器打印的任何东西。没有自动清理，由用户自己管理。
 
 回归检查是 Debug MCP 的 `terminal_session_log_check`。
 
 ## 关闭标签页
 
+- **关闭时立即清空渲染缓存与 XTerm 行缓冲。** `XTerm.Terminal.Dispose()` 不会清空 `Buffer.Lines`；主窗口隐藏在托盘期间若经由 MCP 批量开关终端，Avalonia 渲染器在窗口重新可见前不会排空脏可视列表。`TerminalView.Close` 立即调用 `ClearRenderCache`、解除 `Term.Model` 并执行 `TerminalScrollbackReset.Release(_model)`，让几十 MB 的 `BufferCell[]` 立即脱离引用可被 GC 回收。
 - **传输层的拆除不在 UI 线程上做。** 关闭 SSH shell 通道要等服务器回 close，释放最后一个客户端引用会断开连接，ConPTY 的 `ClosePseudoConsole` 也会阻塞。`TerminalView.Close` 只在 UI 线程上摘掉引用，然后把这些交给后台线程（同一任务里先关通道、再释放客户端）。否则"关闭其他/关闭所有"一次关几十个标签，窗口就会卡住同样多个往返。重连时的 `DisposeTransport()` 仍然是同步的：新通道不能和还没关掉的旧通道抢通道配额。
 - **批量关闭只切换一次选中项。** 先把选中项直接设到最终要留下的标签，再移除其余标签；自动化 peer 的刷新要遍历所有剩下的标签，所以只在最后做一次。逐个关闭会让 `TabControl` 一路回退到每个即将关闭的标签上，每次都要挂载、布局并聚焦一个马上就要销毁的终端。
 

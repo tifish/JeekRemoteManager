@@ -298,6 +298,8 @@ public partial class App : Application
 
         e.Cancel = true;
         window.Hide();
+        if (window is MainWindow main)
+            main.TrimMemoryForBackground();
     }
 
     private void OnTrayIconClicked(object? sender, EventArgs e) => ToggleMainWindow();

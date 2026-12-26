@@ -5,6 +5,7 @@ using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using SkiaSharp;
 using SvcSystems.UI.Terminal;
 
 namespace JeekRemoteManager.Services;
@@ -32,7 +33,7 @@ public static class TerminalAppearance
 {
     public const string DefaultFontFamily = "Cascadia Mono";
     public const string DefaultSchemeName = "Default";
-    public const int DefaultScrollbackLines = 10000;
+    public const int DefaultScrollbackLines = 5000;
 
     public static readonly int[] ScrollbackChoices = [1000, 5000, 10000, 50000, 100000];
 
@@ -93,33 +94,54 @@ public static class TerminalAppearance
     /// <summary>
     /// Installed font families a terminal can use: fixed pitch per the font's own flag, or
     /// failing that, with equal advances for a spread of narrow and wide Latin glyphs (some
-    /// CJK mono fonts do not set the flag). Scanned once per process.
+    /// CJK mono fonts do not set the flag). Scanned once per process via Skia directly so we
+    /// never populate Avalonia's permanent <c>GlyphTypeface</c> cache (which copies each
+    /// system font's full <c>glyf</c> table into managed LOH arrays).
     /// </summary>
-    public static IReadOnlyList<string> MonospaceFamilies => _monospaceFamilies ??= FontManager.Current.SystemFonts
-        .Select(family => family.Name)
-        .Distinct(StringComparer.OrdinalIgnoreCase)
-        .Where(IsMonospace)
-        .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
-        .ToArray();
+    public static IReadOnlyList<string> MonospaceFamilies => _monospaceFamilies ??= ScanMonospaceFamilies();
 
-    private static bool IsMonospace(string familyName)
+    private static string[] ScanMonospaceFamilies()
+    {
+        var fontManager = SKFontManager.Default;
+        return fontManager.FontFamilies
+            .Where(name => !string.IsNullOrWhiteSpace(name))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Where(name => IsMonospace(fontManager, name))
+            .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+    }
+
+    private static bool IsMonospace(SKFontManager fontManager, string familyName)
     {
         try
         {
-            if (!FontManager.Current.TryGetGlyphTypeface(new Typeface(familyName), out var typeface))
+            using var typeface = fontManager.MatchFamily(familyName);
+            if (typeface is null)
                 return false;
-            if (typeface.Metrics.IsFixedPitch)
+            if (typeface.IsFixedPitch)
                 return true;
 
-            ushort? width = null;
-            foreach (var ch in "iWM0.")
+            using var font = new SKFont(typeface, 16f);
+            Span<ushort> glyphs = stackalloc ushort[5];
+            font.GetGlyphs("iWM0.".AsSpan(), glyphs);
+            for (var i = 0; i < glyphs.Length; i++)
             {
-                if (!typeface.CharacterToGlyphMap.TryGetGlyph(ch, out var glyph)
-                    || !typeface.TryGetHorizontalGlyphAdvance(glyph, out var advance)
-                    || (width is { } w && w != advance))
+                if (glyphs[i] == 0)
                     return false;
-                width = advance;
             }
+
+            Span<float> widths = stackalloc float[5];
+            font.GetGlyphWidths(glyphs, widths, Span<SKRect>.Empty);
+            var expected = widths[0];
+            if (expected <= 0f)
+                return false;
+
+            for (var i = 1; i < widths.Length; i++)
+            {
+                if (MathF.Abs(widths[i] - expected) > 0.01f)
+                    return false;
+            }
+
             return true;
         }
         catch (Exception)
@@ -172,6 +194,14 @@ public static class TerminalAppearance
     }
 
     /// <summary>
+    /// Drops cached <see cref="FormattedText"/> runs held by <paramref name="control"/> without
+    /// requesting an immediate repaint. Safe to call when a tab moves to the background, hides
+    /// to the tray, or closes so invisible terminals do not retain megabytes of shaped text.
+    /// </summary>
+    public static void ClearRenderCache(TerminalControl control) =>
+        TerminalControlReflection.ClearFormattedTextCache?.Invoke(control, null);
+
+    /// <summary>
     /// Repaints a terminal after its palette resources changed. The control caches each
     /// formatted text run together with its resolved brush and only drops that cache on a
     /// font change, so without this the old colors stay on screen until the text changes.
@@ -180,7 +210,7 @@ public static class TerminalAppearance
     /// </summary>
     public static void RefreshRendering(TerminalControl control)
     {
-        TerminalControlReflection.ClearFormattedTextCache?.Invoke(control, null);
+        ClearRenderCache(control);
         (TerminalControlReflection.SurfaceField?.GetValue(control) as Visual)?.InvalidateVisual();
         control.InvalidateVisual();
     }

@@ -158,6 +158,12 @@ internal static class Program
         => AppBuilder.Configure<App>()
             .UsePlatformDetect()
             .WithInterFont()
+            // Cap Skia's GPU resource cache (default ~28 MiB) so idle/tray sessions
+            // do not hold excessive texture/glyph atlases.
+            .With(new SkiaOptions
+            {
+                MaxGpuResourceSizeBytes = 16 * 1024 * 1024,
+            })
             // Cascadia Mono (terminal default) has no CJK glyphs; prefer system CJK faces
             // before the platform's generic fallback when matching missing codepoints.
             .With(new FontManagerOptions

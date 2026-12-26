@@ -36,9 +36,7 @@
                     Grid.RowSpan="3"
                     IsVisible="False"
                     BorderBrush="{DynamicResource BorderBrushSoft}"
-                    BorderThickness="0,0,1,0">
-                <views:AgentCliPanelView x:Name="AiPanel" />
-            </Border>
+                    BorderThickness="0,0,1,0" />
 
             <GridSplitter x:Name="AiSplitter"
                           Grid.Column="1"
@@ -128,9 +126,7 @@
                     Grid.Row="2"
                     IsVisible="False"
                     BorderBrush="{DynamicResource BorderBrushSoft}"
-                    BorderThickness="0,1,0,0">
-                <views:FileBrowserView x:Name="FileBrowser" />
-            </Border>
+                    BorderThickness="0,1,0,0" />
 
             <GridSplitter x:Name="MonitorSplitter"
                           Grid.Column="3"
@@ -146,9 +142,7 @@
                     Grid.RowSpan="3"
                     IsVisible="False"
                     BorderBrush="{DynamicResource BorderBrushSoft}"
-                    BorderThickness="1,0,0,0">
-                <views:ServerMonitorView x:Name="MonitorPanel" />
-            </Border>
+                    BorderThickness="1,0,0,0" />
 
             <Border x:Name="ScriptPanelOverlay"
                     Grid.Column="0"

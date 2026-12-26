@@ -48,4 +48,28 @@ public sealed class TerminalSessionTests
         Assert.Contains("hello world\n", finalContent);
         Assert.Contains("# session log ended", finalContent);
     }
+
+    [Fact]
+    public void TerminalSessionLog_bounds_pending_chars_and_still_flushes()
+    {
+        using var temp = new TestDirectory();
+        string logPath;
+        long dropped;
+        // Tiny budget so a single burst immediately exercises the non-blocking drop path.
+        using (var log = TerminalSessionLog.Create("burst-host", temp.Path, maxPendingChars: 2048))
+        {
+            logPath = log.Path;
+            var payload = new string('a', 1500) + "\r\n";
+            for (var i = 0; i < 64; i++)
+                log.Write(payload);
+
+            log.Flush();
+            dropped = log.DroppedChunkCount;
+        }
+
+        var content = File.ReadAllText(logPath);
+        Assert.True(dropped > 0, "Expected excess chunks beyond maxPendingChars to be dropped.");
+        Assert.Contains("output chunks omitted due to backlog", content);
+        Assert.Contains("# session log ended", content);
+    }
 }

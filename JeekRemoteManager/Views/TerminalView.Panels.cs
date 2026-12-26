@@ -30,8 +30,45 @@ namespace JeekRemoteManager.Views;
 /// <summary>Side panels of a terminal tab: AI assistant, file browser and server monitor.</summary>
 public partial class TerminalView
 {
+    private AgentCliPanelView EnsureAiPanel()
+    {
+        if (_aiPanel is not null)
+            return _aiPanel;
+
+        var panel = new AgentCliPanelView();
+        panel.CloseRequested += (_, _) => ToggleAiPanel();
+        panel.SetFontFamily(Term.FontFamily);
+        panel.SetFontSize(Term.FontSize);
+        _aiPanel = panel;
+        return panel;
+    }
+
+    private FileBrowserView EnsureFileBrowser()
+    {
+        if (_fileBrowser is not null)
+            return _fileBrowser;
+
+        var panel = new FileBrowserView();
+        panel.CloseRequested += (_, _) => ToggleFileBrowserPanel();
+        FileBrowserHost.Child = panel;
+        _fileBrowser = panel;
+        return panel;
+    }
+
+    private ServerMonitorView EnsureMonitorPanel()
+    {
+        if (_monitorPanel is not null)
+            return _monitorPanel;
+
+        var panel = new ServerMonitorView();
+        panel.CloseRequested += (_, _) => ToggleMonitorPanel();
+        MonitorPanelHost.Child = panel;
+        _monitorPanel = panel;
+        return panel;
+    }
+
     /// <summary>Shows or hides the AI agent CLI side panel for this terminal, creating its
-    /// per-connection MCP server and panel view-model on first open.</summary>
+    /// per-connection MCP server, visual panel and view-model on first open.</summary>
     public void ToggleAiPanel()
     {
         if (AiPanelHost.IsVisible)
@@ -40,8 +77,9 @@ public partial class TerminalView
             return;
         }
 
+        var aiPanel = EnsureAiPanel();
         if (_aiViewModel is null)
-            _aiViewModel = CreateAgentCliPanelViewModel();
+            _aiViewModel = CreateAgentCliPanelViewModel(aiPanel);
 
         AiPanelHost.IsVisible = true;
         ApplyAiPanelLayout();
@@ -49,19 +87,19 @@ public partial class TerminalView
 
         // Match the main terminal font, then remeasure ConPTY against the opened column.
         var aiVm = _aiViewModel;
-        AiPanel.SetFontSize(Term.FontSize);
+        aiPanel.SetFontSize(Term.FontSize);
         Dispatcher.UIThread.Post(async () =>
         {
             try
             {
-                if (_disposed || !AiPanelHost.IsVisible || !ReferenceEquals(_aiViewModel, aiVm))
+                if (_disposed || !AiPanelHost.IsVisible || !ReferenceEquals(_aiViewModel, aiVm) || !ReferenceEquals(_aiPanel, aiPanel))
                     return;
 
-                AiPanel.NotifyHostLayoutChanged();
+                aiPanel.NotifyHostLayoutChanged();
                 // Auto-start the agent CLI so opening the panel is enough.
                 await aiVm.EnsureStartedAsync();
-                if (!_disposed && AiPanelHost.IsVisible && ReferenceEquals(_aiViewModel, aiVm) && !IsLoginManualInputPending)
-                    AiPanel.FocusCliTerminal();
+                if (!_disposed && AiPanelHost.IsVisible && ReferenceEquals(_aiViewModel, aiVm) && ReferenceEquals(_aiPanel, aiPanel) && !IsLoginManualInputPending)
+                    aiPanel.FocusCliTerminal();
             }
             catch
             {
@@ -72,8 +110,8 @@ public partial class TerminalView
             FocusTerminal();
     }
 
-    /// <summary>Closes the AI panel and releases its process/session instead of
-    /// keeping a hidden third-party CLI alive in the background.</summary>
+    /// <summary>Closes the AI panel and releases its process/session and embedded terminal
+    /// buffers instead of keeping a hidden third-party CLI or scrollback alive.</summary>
     public Task CloseAiPanelAsync()
     {
         var ai = _aiViewModel;
@@ -82,7 +120,14 @@ public partial class TerminalView
 
         AiPanelHost.IsVisible = false;
         _aiViewModel = null;
-        AiPanel.DataContext = null;
+        if (_aiPanel is { } aiPanel)
+        {
+            aiPanel.ReleaseResources();
+            AiPanelHost.Child = null;
+            AiBarHost.Child = null;
+            _aiPanel = null;
+            ReleaseLocalValueBindings(aiPanel);
+        }
         ApplyAiPanelLayout();
         PanelStateChanged?.Invoke(this, EventArgs.Empty);
         FocusTerminal();
@@ -120,7 +165,7 @@ public partial class TerminalView
             FileBrowserRow.MinHeight = 120;
             FileBrowserRow.Height = new GridLength(_fileBrowserHeight, GridUnitType.Pixel);
             // Focus the list so typing locates files instead of reaching the shell.
-            Dispatcher.UIThread.Post(() => FileBrowser.FocusList(), DispatcherPriority.Background);
+            Dispatcher.UIThread.Post(() => _fileBrowser?.FocusList(), DispatcherPriority.Background);
             _ = LoadFileBrowserAndRefocusAsync(_fileBrowserViewModel);
         }
         else
@@ -129,8 +174,8 @@ public partial class TerminalView
             // Collapse the row so it leaves no gap.
             FileBrowserRow.MinHeight = 0;
             FileBrowserRow.Height = new GridLength(0, GridUnitType.Pixel);
-            if (IsSshTerminalHidden)
-                Dispatcher.UIThread.Post(() => AiPanel.FocusCliTerminal(), DispatcherPriority.Background);
+            if (IsSshTerminalHidden && _aiPanel is { } aiPanel)
+                Dispatcher.UIThread.Post(() => aiPanel.FocusCliTerminal(), DispatcherPriority.Background);
             else
                 FocusTerminal();
         }
@@ -157,7 +202,7 @@ public partial class TerminalView
         if (focused is Avalonia.Visual visual && Term.IsVisualAncestorOf(visual))
             return;
 
-        FileBrowser.FocusList();
+        _fileBrowser?.FocusList();
     }
 
     private FileBrowserViewModel CreateFileBrowserViewModel()
@@ -200,7 +245,7 @@ public partial class TerminalView
             },
             label,
             () => (DataContext as MainWindowViewModel)?.FileBrowserEditorPath);
-        FileBrowser.DataContext = vm;
+        EnsureFileBrowser().DataContext = vm;
         return vm;
     }
 
@@ -269,6 +314,8 @@ public partial class TerminalView
     {
         _tabActive = isActive;
         ApplyMonitorSamplingState();
+        if (!isActive)
+            ClearRenderCaches();
     }
 
     /// <summary>Whether monitor sampling is currently paused, exposed for Debug MCP.</summary>
@@ -332,7 +379,7 @@ public partial class TerminalView
             host,
             BastionSessionPool,
             connection);
-        MonitorPanel.DataContext = vm;
+        EnsureMonitorPanel().DataContext = vm;
         return vm;
     }
 
@@ -361,11 +408,14 @@ public partial class TerminalView
 
         // One panel instance moves between the side column and the bar, so switching modes
         // keeps its state. AiPanelHost stays visible as the open flag, empty while compact.
-        var host = compact ? AiBarHost : AiPanelHost;
-        if (!ReferenceEquals(host.Child, AiPanel))
+        if (_aiPanel is { } aiPanel)
         {
-            (compact ? AiPanelHost : AiBarHost).Child = null;
-            host.Child = AiPanel;
+            var host = compact ? AiBarHost : AiPanelHost;
+            if (!ReferenceEquals(host.Child, aiPanel))
+            {
+                (compact ? AiPanelHost : AiBarHost).Child = null;
+                host.Child = aiPanel;
+            }
         }
         AiBarHost.IsVisible = compact;
         AiPanelHost.BorderThickness = compact ? default : new Thickness(0, 0, 1, 0);
@@ -380,8 +430,8 @@ public partial class TerminalView
 
         AiSplitter.IsVisible = show && !compact && !hideSshTerminal;
 
-        if (show)
-            Dispatcher.UIThread.Post(() => AiPanel.NotifyHostLayoutChanged(), DispatcherPriority.Loaded);
+        if (show && _aiPanel is { } visibleAiPanel)
+            Dispatcher.UIThread.Post(() => visibleAiPanel.NotifyHostLayoutChanged(), DispatcherPriority.Loaded);
 
         if (!show || compact)
         {
@@ -430,7 +480,7 @@ public partial class TerminalView
             vm.AiPanelWidth = _aiPanelWidth;
     }
 
-    private AgentCliPanelViewModel CreateAgentCliPanelViewModel()
+    private AgentCliPanelViewModel CreateAgentCliPanelViewModel(AgentCliPanelView aiPanel)
     {
 
         // Durable workspace mirrors the connection tree path (e.g. Connections/vps/bwg.json
@@ -502,7 +552,7 @@ public partial class TerminalView
                 ownerVm.SetAiRunModeForKind(vm.SelectedProvider, vm.RunMode);
         };
 
-        AiPanel.DataContext = vm;
+        aiPanel.DataContext = vm;
         return vm;
     }
 

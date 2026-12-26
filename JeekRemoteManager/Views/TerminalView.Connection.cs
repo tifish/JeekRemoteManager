@@ -1582,7 +1582,7 @@ public partial class TerminalView
             ApplyAiPanelLayout();
             if (IsLoginManualInputPending)
                 FocusTerminal();
-            else if (IsSshTerminalHidden)
-                Dispatcher.UIThread.Post(() => AiPanel.FocusCliTerminal(), DispatcherPriority.Background);
+            else if (IsSshTerminalHidden && _aiPanel is { } aiPanel)
+                Dispatcher.UIThread.Post(() => aiPanel.FocusCliTerminal(), DispatcherPriority.Background);
         }, DispatcherPriority.Background);
 }

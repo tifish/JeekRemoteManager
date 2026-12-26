@@ -371,6 +371,27 @@ public partial class AgentCliPanelView : UserControl
     /// <summary>Repaints the CLI terminal after the color scheme resources changed.</summary>
     public void RefreshTerminalColors() => TerminalAppearance.RefreshRendering(CliTerm);
 
+    /// <summary>Drops cached shaped-text runs without repainting.</summary>
+    public void ClearRenderCache() => TerminalAppearance.ClearRenderCache(CliTerm);
+
+    /// <summary>
+    /// Releases timers, output buffers, render caches and the XTerm scrollback buffer when
+    /// the panel is torn down. Safe to call multiple times.
+    /// </summary>
+    public void ReleaseResources()
+    {
+        _resizeSettleTimer.Stop();
+        _outputFrameTimer.Stop();
+        _sessionOutputBuffer.Clear();
+        _dimColorFilter.Reset();
+        _utf8Assembler.Reset();
+        UnhookSession();
+        DataContext = null;
+        TerminalAppearance.ClearRenderCache(CliTerm);
+        CliTerm.ClearValue(TerminalControl.ModelProperty);
+        TerminalScrollbackReset.Release(_model);
+    }
+
     public double TerminalFontSize => CliTerm.FontSize;
 
     private void OnDataContextChanged(object? sender, EventArgs e)

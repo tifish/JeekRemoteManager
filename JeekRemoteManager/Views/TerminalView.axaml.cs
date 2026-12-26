@@ -189,10 +189,13 @@ public partial class TerminalView : UserControl
     private Timer? _resizeOutputFlushTimer;
     private long _resizeOutputDeadlineTicks;
     private string? _pendingKeyboardCopyText;
+    private AgentCliPanelView? _aiPanel;
     private AgentCliPanelViewModel? _aiViewModel;
     private double _aiPanelWidth = 380;
+    private FileBrowserView? _fileBrowser;
     private FileBrowserViewModel? _fileBrowserViewModel;
     private double _fileBrowserHeight = 260;
+    private ServerMonitorView? _monitorPanel;
     private ServerMonitorViewModel? _monitorViewModel;
     private DispatcherTimer? _monitorSuspendTimer;
     private bool _tabActive = true;
@@ -388,10 +391,6 @@ public partial class TerminalView : UserControl
         AiSplitter.DragCompleted += (_, _) => PersistAiPanelWidth();
         FileSplitter.DragCompleted += (_, _) => PersistFileBrowserHeight();
         MonitorSplitter.DragCompleted += (_, _) => PersistMonitorPanelWidth();
-        // The panels are only visible while open, so toggling from their close buttons hides them.
-        MonitorPanel.CloseRequested += (_, _) => ToggleMonitorPanel();
-        AiPanel.CloseRequested += (_, _) => ToggleAiPanel();
-        FileBrowser.CloseRequested += (_, _) => ToggleFileBrowserPanel();
 
         _model.UserInput += (_, e) =>
         {
@@ -773,10 +772,12 @@ public partial class TerminalView : UserControl
     /// This catches Loaded handlers that override the per-tab restored focus.</summary>
     internal void DebugPrepareLoadedFocusCompetitor()
     {
+        var aiPanel = EnsureAiPanel();
+        AiPanelHost.Child = aiPanel;
         AiPanelHost.IsVisible = true;
         AiColumn.MinWidth = 220;
         AiColumn.Width = new GridLength(220, GridUnitType.Pixel);
-        AiPanel.DebugShowCliTerminalForTabFocusProbe();
+        aiPanel.DebugShowCliTerminalForTabFocusProbe();
     }
 
     private static string DescribeFocusTarget(IInputElement? target) => target switch
@@ -823,29 +824,37 @@ public partial class TerminalView : UserControl
 
     /// <summary>AI ConPTY pump diagnostics for Debug MCP (null when panel never opened).</summary>
     public string? DebugAiOutputStats =>
-        _aiViewModel is null ? null : AiPanel.DebugOutputStats;
+        _aiViewModel is null || _aiPanel is null ? null : _aiPanel.DebugOutputStats;
 
     /// <summary>Plain text in the AI CLI viewport exposed for Debug MCP verification.</summary>
     public string? DebugAiVisibleText =>
-        _aiViewModel is null ? null : AiPanel.DebugVisibleText;
+        _aiViewModel is null || _aiPanel is null ? null : _aiPanel.DebugVisibleText;
 
     /// <summary>Raises a function key from the AI header through the real panel key route.</summary>
     public bool DebugPressAiFunctionKeyFromHeader(int functionKeyNumber) =>
-        _aiViewModel is not null && AiPanel.DebugPressFunctionKeyFromHeader(functionKeyNumber);
+        _aiViewModel is not null && _aiPanel is not null && _aiPanel.DebugPressFunctionKeyFromHeader(functionKeyNumber);
 
     /// <summary>Raises the real Ctrl+C route on the AI CLI terminal for Debug MCP.</summary>
     public string? DebugPressAiCtrlC(bool selectVisibleText) =>
-        _aiViewModel is null ? null : AiPanel.DebugPressCtrlCOnCli(selectVisibleText);
+        _aiViewModel is null || _aiPanel is null ? null : _aiPanel.DebugPressCtrlCOnCli(selectVisibleText);
+
+    /// <summary>The lazily-created embedded AI panel, or null when never opened / already closed.</summary>
+    internal AgentCliPanelView? DebugAiPanelOrNull => _aiPanel;
+
+    /// <summary>Whether each lazily-created side panel has been instantiated, for Debug MCP / tests.</summary>
+    internal bool HasAiPanel => _aiPanel is not null;
+    internal bool HasFileBrowserPanel => _fileBrowser is not null;
+    internal bool HasMonitorPanel => _monitorPanel is not null;
 
     /// <summary>Direct AI panel access for self-contained Debug MCP checks.</summary>
-    internal AgentCliPanelView DebugAiPanel => AiPanel;
+    internal AgentCliPanelView DebugAiPanel => EnsureAiPanel();
 
     /// <summary>Rendered SSH terminal font size exposed for Debug MCP verification.</summary>
     internal double DebugTerminalFontSize => Term.FontSize;
 
     /// <summary>Rendered AI header height exposed for Debug MCP layout verification.</summary>
     public double? DebugAiHeaderHeight =>
-        _aiViewModel is null ? null : AiPanel.DebugHeaderHeight;
+        _aiViewModel is null || _aiPanel is null ? null : _aiPanel.DebugHeaderHeight;
 
     /// <summary>True while a login-command <c>#input</c> directive is waiting for Enter.</summary>
     public bool IsLoginManualInputPending => Volatile.Read(ref _loginManualInputTcs) is not null;
@@ -1121,19 +1130,26 @@ public partial class TerminalView : UserControl
         return false;
     }
 
-    /// <summary>Sets the terminal font family (main shell and AI CLI panel).</summary>
+    /// <summary>Sets the terminal font family (main shell and AI CLI panel if created).</summary>
     public void SetFontFamily(FontFamily family)
     {
         Term.FontFamily = family;
-        AiPanel.SetFontFamily(family);
+        _aiPanel?.SetFontFamily(family);
         Dispatcher.UIThread.Post(SyncWindowSize, DispatcherPriority.Background);
     }
 
-    /// <summary>Repaints both terminals after the color scheme resources changed.</summary>
+    /// <summary>Repaints open terminals after the color scheme resources changed.</summary>
     public void RefreshTerminalColors()
     {
         TerminalAppearance.RefreshRendering(Term);
-        AiPanel.RefreshTerminalColors();
+        _aiPanel?.RefreshTerminalColors();
+    }
+
+    /// <summary>Drops cached shaped-text runs for this tab's terminal(s) without repainting.</summary>
+    public void ClearRenderCaches()
+    {
+        TerminalAppearance.ClearRenderCache(Term);
+        _aiPanel?.ClearRenderCache();
     }
 
     /// <summary>Scrollback this tab was created with, for Debug MCP.</summary>
@@ -1145,11 +1161,11 @@ public partial class TerminalView : UserControl
     /// <summary>Font family of the main terminal, for Debug MCP.</summary>
     internal string DebugTerminalFontFamily => Term.FontFamily.Name;
 
-    /// <summary>Sets the terminal font size in points (main shell and AI CLI panel).</summary>
+    /// <summary>Sets the terminal font size in points (main shell and AI CLI panel if created).</summary>
     public void SetFontSize(double size)
     {
         Term.FontSize = size;
-        AiPanel.SetFontSize(size);
+        _aiPanel?.SetFontSize(size);
         // A font size change resizes the character cell, so the column/row geometry
         // changes too. Push the new size to the remote after the control re-measures
         // rather than relying on it raising SizeChanged for a font-only change.
@@ -1739,6 +1755,8 @@ public partial class TerminalView : UserControl
 
     private void FeedLine(string text)
     {
+        if (_disposed)
+            return;
         _model.Feed(text + "\r\n");
         RecordCursorRow();
     }
@@ -1840,11 +1858,42 @@ public partial class TerminalView : UserControl
 
         var ai = _aiViewModel;
         _aiViewModel = null;
-        AiPanel.DataContext = null;
         if (ai is not null)
             _ = ai.DisposeAsync();
 
+        var releaseRoots = new List<Control>(4) { this };
+        if (_aiPanel is { } aiPanel)
+        {
+            aiPanel.ReleaseResources();
+            AiPanelHost.Child = null;
+            AiBarHost.Child = null;
+            _aiPanel = null;
+            releaseRoots.Add(aiPanel);
+        }
+        if (_fileBrowser is { } fileBrowser)
+        {
+            fileBrowser.DataContext = null;
+            FileBrowserHost.Child = null;
+            _fileBrowser = null;
+            releaseRoots.Add(fileBrowser);
+        }
+        if (_monitorPanel is { } monitorPanel)
+        {
+            monitorPanel.DataContext = null;
+            MonitorPanelHost.Child = null;
+            _monitorPanel = null;
+            releaseRoots.Add(monitorPanel);
+        }
+
+        // Release shaped-text caches and scrollback buffers immediately so a closed tab
+        // cannot hold tens of megabytes even while the main window is hidden in the tray
+        // and Avalonia's renderer has not run a pass to drain its dirty-visual queue.
+        Term.ContextRequested -= OnTerminalContextRequested;
+        TerminalAppearance.ClearRenderCache(Term);
+        Term.ClearValue(TerminalControl.ModelProperty);
+        TerminalScrollbackReset.Release(_model);
+
         Jeek.Avalonia.Localization.Localizer.LanguageChanged -= OnLanguageChanged;
-        ReleaseLocalValueBindings(this, AiPanel, FileBrowser, MonitorPanel);
+        ReleaseLocalValueBindings(releaseRoots.ToArray());
     }
 }
