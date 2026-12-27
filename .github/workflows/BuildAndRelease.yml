@@ -151,12 +151,20 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           tag_name: latest
-          name: JeekRemoteManager 最新版
+          name: JeekRemoteManager Latest
           body: |
+            This release always tracks the latest stable build without accumulating historical versions.
+
+            - **Windows One-Click Installer**: Download and run `install.cmd` to automatically select the faster mirror (GitHub or Tencent CNB) and install.
+            - **Windows x64 Portable**: Download `JeekRemoteManager-win-x64.zip`, extract, and run `JeekRemoteManager.exe`.
+            - **China Mirror (Tencent CNB)**: <https://cnb.cool/tifish-dev/JeekRemoteManager/-/releases/tag/latest>
+
+            ---
+
             本发行版始终保留最新正式版本，不堆积历史版本。
 
             - **Windows 一键安装**：下载并运行 `install.cmd`，自动测速选择腾讯 CNB 或 GitHub 较快镜像下载安装。
-            - **Windows x64**：下载 `JeekRemoteManager-win-x64.zip` 解压运行 `JeekRemoteManager.exe`。
+            - **Windows x64 便携版**：下载 `JeekRemoteManager-win-x64.zip` 解压运行 `JeekRemoteManager.exe`。
             - **国内高速镜像（腾讯 CNB）**：<https://cnb.cool/tifish-dev/JeekRemoteManager/-/releases/tag/latest>
           files: |
             JeekRemoteManager-win-x64.zip
