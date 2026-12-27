@@ -71,7 +71,7 @@ public sealed class AgentProjectLinkTests : IDisposable
     [Fact]
     public void Supported_agents_exclude_removed_tools_and_are_sorted_alphabetically()
     {
-        var providers = AgentCliCatalog.Discover();
+        var providers = AgentCliCatalog.Discover(runtime: JeekTools.Agents.Windows.WindowsAgents.Create());
         AssertSortedAndUnique(providers.Select(p => p.Label));
         Assert.Distinct(providers.Select(p => p.Id), StringComparer.OrdinalIgnoreCase);
 

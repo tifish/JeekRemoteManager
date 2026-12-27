@@ -171,6 +171,7 @@ public static class AgentCliCatalog
                     snapshot.Where(info => info.Provider == provider.Descriptor).ToDictionary(i => i.Surface.Surface))))
             .Where(item => !item.Provider.HideWhenUnavailable || item.Descriptor.IsAvailable)
             .Select(item => item.Descriptor)
+            .OrderBy(item => item.Label, StringComparer.OrdinalIgnoreCase)
             .ToArray();
     }
 

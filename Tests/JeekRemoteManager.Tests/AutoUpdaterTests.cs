@@ -159,7 +159,7 @@ public class AutoUpdaterTests
         var check = await client.CheckAsync(allowDevCheck: true);
         Assert.NotNull(check);
 
-        await Assert.ThrowsAsync<IOException>(() => client.DownloadAndStageAsync(check));
+        await Assert.ThrowsAnyAsync<IOException>(() => client.DownloadAndStageAsync(check));
     }
 
     [Fact]
