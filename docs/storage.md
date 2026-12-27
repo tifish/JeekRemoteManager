@@ -36,7 +36,7 @@
 
 ### AI Agent 覆盖配置
 
-活动配置根下的可选文件 [`Agents.json`](ai-agents.md#配置与扩展) 随整个 Config 目录迁移，便携模式使用程序旁的 Config。JRM 只读取用户覆盖层，缺失时使用公共库默认配置。文件能指定本地程序、安装命令和全局写入位置，只应使用可信来源。生成的 AgentWorkspaces 始终保留在机器本地。
+AI Agent 的 ACP / CLI 配置默认由 `JeekTools.Agents` 统一管理并存放在跨应用共享目录 `%APPDATA%\JeekTools\Agents\`（可通过环境变量 `JEEKTOOLS_AGENTS_DIR` 重定向），每个 Agent 独立保存为 `<id>.json`（可选 `_settings.json` 存全局开关与 MCP 目标），仅改写内容变化的文件并忽略 `.sync-conflict-*` 冲突副本，便于在多台设备间同步（如 Syncthing）以及多款 JeekTools 应用并发读写；活动配置根下的可选 [`Agents.json`](ai-agents.md#配置与扩展) 仍作为应用级顶层覆盖层生效并随 Config 目录迁移。界面编辑只写入相对默认值的差量与自定义 Provider，恢复默认时自动删除对应文件。文件能指定本地程序、环境变量、安装命令和全局写入位置，只应使用可信来源。生成的 AgentWorkspaces 始终保留在机器本地。
 
 ### 三方合并与迁移注意点
 

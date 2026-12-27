@@ -104,6 +104,114 @@ internal static partial class DebugMcpServer
         finally { root.Delete(true); }
     }
 
+    private static async Task<JsonObject> AgentSharedConfigCheckAsync(JsonObject args)
+    {
+        var root = Directory.CreateTempSubdirectory("jrm-shared-agent-");
+        try
+        {
+            var sharedDir = Path.Combine(root.FullName, "JeekTools", "Agents");
+            var appPath = Path.Combine(root.FullName, "App", "Agents.json");
+            var store = SharedAgentConfigStore.Open(sharedDir);
+            var codexHome = Path.Combine(root.FullName, "CodexHome");
+            var initialProvider = args["provider"]?.GetValue<string>() ?? "codex";
+            var screenshotPath = args["screenshot_path"]?.GetValue<string>();
+
+            var (uiSaved, uiError, viewProvidersCount, selectedAfterLoad) = await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(async () =>
+            {
+                var (baseline, t3Ids) = WindowsAgents.LoadBaseline(discoverT3Acp: true);
+                var isZh = Localizer.Language?.StartsWith("zh", StringComparison.OrdinalIgnoreCase) == true;
+                var view = new JeekTools.Agents.Avalonia.AgentConfigView
+                {
+                    Strings = isZh ? JeekTools.Agents.Avalonia.AgentConfigStrings.ZhCn : JeekTools.Agents.Avalonia.AgentConfigStrings.English
+                };
+                view.Load(store, baseline, t3Ids, defaultDiscoverT3Acp: true, AgentCliCatalog.ResolveDetectedExecutablePath, initialProvider);
+
+                var codex = view.State!.Providers.Single(p => p.Id.Equals("codex", StringComparison.OrdinalIgnoreCase));
+                codex.Environment.Add(new EditableEnvironmentEntry { Key = "CODEX_HOME", Value = codexHome });
+                codex.Surfaces.Single(s => s.Surface == AgentSurface.Terminal).ExtraArguments.Add("--profile");
+                codex.Surfaces.Single(s => s.Surface == AgentSurface.Terminal).ExtraArguments.Add("shared-test");
+
+                var customAcp = view.State.AddCustomAcp("Probe ACP");
+                customAcp.Surfaces[0].Command = Environment.ProcessPath!;
+                customAcp.Surfaces[0].Arguments.Add("--probe-acp");
+                customAcp.Environment.Add(new EditableEnvironmentEntry { Key = "PROBE_TOKEN", Value = "ok" });
+
+                view.SelectProvider(view.State.Providers.FirstOrDefault(p => p.Id.Equals(initialProvider, StringComparison.OrdinalIgnoreCase)) ?? codex);
+
+                Window? previewWin = null;
+                try
+                {
+                    if (!string.IsNullOrWhiteSpace(screenshotPath))
+                    {
+                        previewWin = new Window
+                        {
+                            Title = view.Strings.DialogTitle,
+                            Width = 920,
+                            Height = 640,
+                            WindowStartupLocation = WindowStartupLocation.CenterScreen,
+                            Content = view
+                        };
+                        previewWin.Show();
+                        await Task.Delay(250);
+                        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(screenshotPath))!);
+                        var pixelSize = new Avalonia.PixelSize((int)Math.Ceiling(previewWin.Bounds.Width), (int)Math.Ceiling(previewWin.Bounds.Height));
+                        using var rtb = new Avalonia.Media.Imaging.RenderTargetBitmap(pixelSize, new Avalonia.Vector(96, 96));
+                        rtb.Render(previewWin);
+                        using var fs = File.Create(screenshotPath);
+                        rtb.Save(fs, Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);
+                    }
+
+                    var saved = view.TrySave(out var err);
+                    return (saved, err, view.State.Providers.Count, view.SelectedProvider?.Id ?? "");
+                }
+                finally
+                {
+                    previewWin?.Close();
+                }
+            });
+
+            var savedOverlay = store.Load();
+            var perAgentFilesOk = File.Exists(store.GetProviderFilePath("codex"))
+                && File.Exists(store.GetProviderFilePath("custom-acp"))
+                && !File.Exists(store.SettingsFilePath)
+                && Directory.GetFiles(sharedDir, "*.json").Length == 2;
+            var minimal = perAgentFilesOk
+                && savedOverlay.Providers.Length == 2
+                && savedOverlay.Providers.Any(p => p.Id == "codex" && p.Environment?.GetValueOrDefault("CODEX_HOME") == codexHome)
+                && savedOverlay.Providers.Any(p => p.Id == "custom-acp");
+
+            var runtime = AgentCliCatalog.LoadRuntime(appPath, _ => { }, discoverT3Acp: false, sharedStore: store);
+            var acpPlan = await runtime.PlanAsync(new AgentLaunchRequest("custom-acp", AgentLaunchMode.Acp, root.FullName));
+            var acpOk = acpPlan?.Command is { } acpCmd
+                && acpCmd.FileName == Environment.ProcessPath
+                && acpCmd.Arguments.SequenceEqual(["--probe-acp"])
+                && acpCmd.Environment?.GetValueOrDefault("PROBE_TOKEN") == "ok";
+
+            var codexGlobalPath = runtime.Targets.Globals.Single(t => t.Id == "codex").ResolvePath();
+            var mcpHomeOk = string.Equals(Path.GetFullPath(codexGlobalPath), Path.GetFullPath(Path.Combine(codexHome, "config.toml")), StringComparison.OrdinalIgnoreCase);
+
+            // Verify ConPTY child process receives configured CODEX_HOME.
+            var conPtyEnvOk = false;
+            using (var session = JeekTools.Agents.Windows.Terminal.ConPtySession.Start(
+                Path.Combine(Environment.SystemDirectory, "cmd.exe"),
+                ["/d", "/q", "/c", "echo %CODEX_HOME%>CON & exit /b 0"],
+                120, 25, root.FullName,
+                new Dictionary<string, string> { ["CODEX_HOME"] = codexHome }))
+            {
+                var done = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+                session.Exited += code => done.TrySetResult(code);
+                await done.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                conPtyEnvOk = session.GetRecentOutput(500).Contains(codexHome, StringComparison.OrdinalIgnoreCase);
+            }
+
+            var ok = uiSaved && minimal && acpOk && mcpHomeOk && conPtyEnvOk;
+            return ToolText(
+                $"{(ok ? "PASS" : "FAIL")} uiSaved={uiSaved} err={uiError ?? "none"} providers={viewProvidersCount} selected={selectedAfterLoad} perAgentFiles={perAgentFilesOk} minimalOverlay={minimal} customAcpPlan={acpOk} codexMcpHome={mcpHomeOk} conPtyEnv={conPtyEnvOk} defaultSharedDir={SharedAgentConfigStore.DefaultDirectory}",
+                isError: !ok);
+        }
+        finally { root.Delete(true); }
+    }
+
     private static async Task<JsonObject> AiPanelLifecycleCheckAsync()
     {
         TabItem? firstTab = null;
@@ -276,15 +384,18 @@ internal static partial class DebugMcpServer
                 // posted, so it sees this flag too.
                 vm.DebugSuppressLaunch = true;
 
+                static bool IsExternalMode(AgentCliRunMode m) =>
+                    m is not (AgentCliRunMode.Cli or AgentCliRunMode.Acp);
+
                 vm.SelectedProvider = vm.Providers.FirstOrDefault(p =>
                                           AgentCliCatalog.RunModesFor(p) is var modes
                                           && modes.Contains(AgentCliRunMode.Cli)
-                                          && modes.Any(m => m != AgentCliRunMode.Cli
+                                          && modes.Any(m => IsExternalMode(m)
                                                             && p.SurfaceFor(m)?.IsAvailable == true))
                                       ?? vm.Providers.FirstOrDefault(p =>
                                           AgentCliCatalog.RunModesFor(p) is var modes
                                           && modes.Contains(AgentCliRunMode.Cli)
-                                          && modes.Any(m => m != AgentCliRunMode.Cli))
+                                          && modes.Any(IsExternalMode))
                                       ?? throw new InvalidOperationException(
                                           "No agent offers both CLI and an external mode.");
                 AgentCliRunModeOption Option(Func<AgentCliRunMode, bool> match) =>
@@ -305,9 +416,9 @@ internal static partial class DebugMcpServer
                 Check("CLI can hide the SSH terminal", view.IsSshTerminalHidden && !view.IsTerminalAreaVisible);
 
                 var external = vm.RunModeOptions.FirstOrDefault(o =>
-                                   o.Mode != AgentCliRunMode.Cli
+                                   IsExternalMode(o.Mode)
                                    && vm.SelectedProvider.SurfaceFor(o.Mode)?.IsAvailable == true)
-                               ?? Option(m => m != AgentCliRunMode.Cli);
+                               ?? Option(IsExternalMode);
                 vm.SelectedRunModeOption = external;
                 main.UpdateLayout();
                 Check($"{external.Label} uses the compact bar",
@@ -536,16 +647,34 @@ internal static partial class DebugMcpServer
                     });
                     if (text == "opened")
                     {
-                        // Let the tab load before opening the AI panel (auto-starts the CLI).
+                        var requestedProvider = args["provider"]?.GetValue<string>();
+                        // Let the tab load before opening the AI panel (auto-starts the CLI/ACP).
                         await Task.Delay(200);
                         await OnUiAsync(() =>
                         {
                             _renderProbeView?.ToggleAiPanel();
+                            if (!string.IsNullOrWhiteSpace(requestedProvider)
+                                && _renderProbeView?.AiViewModel is { } vm
+                                && AgentCliDescriptor.Preferred(vm.Providers, requestedProvider) is { } match)
+                            {
+                                vm.SelectedProvider = match;
+                            }
                             return true;
                         });
                     }
 
                     return ToolText(text);
+                }
+
+            case "prompt":
+                {
+                    var promptText = args["prompt"]?.GetValue<string>() ?? "";
+                    if (string.IsNullOrWhiteSpace(promptText))
+                        throw new ArgumentException("prompt is required.");
+                    var session = await OnUiAsync(() => _renderProbeView?.AiViewModel?.EmbeddedAcpSession)
+                        ?? throw new InvalidOperationException("No active ACP session in probe tab.");
+                    var turn = await session.SendPromptAsync([JeekTools.Agents.Acp.AcpPromptContent.FromText(promptText)]);
+                    return ToolText($"stopReason={turn.StopReason} error={turn.ErrorMessage ?? ""} items={session.Snapshot.Items.Count}");
                 }
 
             case "close":
@@ -583,8 +712,14 @@ internal static partial class DebugMcpServer
                             return "not open";
                         var panel = _renderProbeView.DebugAiPanel;
                         var vm = _renderProbeView.AiViewModel;
-                        return $"provider={vm?.SelectedProvider.Label} running={vm?.IsRunning} "
-                               + $"status={vm?.StatusText}\ncapture={vm?.CaptureFilePath ?? "(off)"}\n"
+                        var acp = vm?.EmbeddedAcpSession?.Snapshot;
+                        var acpInfo = acp is null
+                            ? ""
+                            : $"\nacp: connected={acp.IsConnected} busy={acp.IsBusy} sessionId={acp.SessionId} "
+                              + $"title={acp.AgentTitle} configs={string.Join(",", acp.ConfigOptions.Select(c => $"{c.Id}={c.CurrentValue}({c.Options.Count})"))} "
+                              + $"commands={acp.AvailableCommands.Count} items={acp.Items.Count} usage={acp.Usage?.Used ?? 0}/{acp.Usage?.Size ?? 0}";
+                        return $"provider={vm?.SelectedProvider.Label} mode={vm?.RunMode} running={vm?.IsRunning} "
+                               + $"status={vm?.StatusText}{acpInfo}\ncapture={vm?.CaptureFilePath ?? "(off)"}\n"
                                + $"stats: {panel.DebugOutputStats}\n--- visible ---\n{panel.DebugVisibleText}";
                     }));
                 }

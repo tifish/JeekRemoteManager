@@ -24,6 +24,9 @@ public enum AgentCliRunMode
 
     /// <summary>Open the agent's desktop app on the workspace folder.</summary>
     Desktop = 2,
+
+    /// <summary>In-app native ACP chat panel.</summary>
+    Acp = 4,
 }
 
 /// <summary>In-memory view of all persisted application settings.</summary>

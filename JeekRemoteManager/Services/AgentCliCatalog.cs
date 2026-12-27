@@ -54,8 +54,23 @@ public static class AgentCliCatalog
     internal static readonly Dictionary<string, string?> LegacyLabels =
         AgentRegistryConfig.Defaults.Providers.ToDictionary(p => p.Id, p => p.DisplayName);
     private static readonly object Gate = new();
-    private static (string Path, DateTime Modified, long Size) _stamp;
+    private static (string Path, DateTime Modified, long Size, string SharedStamp, string T3Path, DateTime T3Modified, long T3Size) _stamp;
     private static AgentRuntime? _runtime;
+
+    /// <summary>Raised after the user saves shared AI agent configuration changes.</summary>
+    public static event Action? ConfigurationChanged;
+
+    public static DirectoryAgentConfigStore SharedStore => SharedAgentConfigStore.Open();
+
+    public static void InvalidateRuntime()
+    {
+        lock (Gate)
+        {
+            _runtime = null;
+            _stamp = default;
+        }
+        ConfigurationChanged?.Invoke();
+    }
 
     public static AgentRuntime Runtime
     {
@@ -64,23 +79,44 @@ public static class AgentCliCatalog
             lock (Gate)
             {
                 var file = new FileInfo(Path.Combine(DebugInstanceContext.Info.ConfigRoot, "Agents.json"));
-                var stamp = (file.FullName, file.LastWriteTimeUtc, file.Exists ? file.Length : -1L);
+                var sharedStore = SharedAgentConfigStore.Open();
+                var sharedStamp = sharedStore.GetStamp();
+                var t3 = T3CodeAcpDiscovery.GetSettingsStamp();
+                var stamp = (file.FullName, file.LastWriteTimeUtc, file.Exists ? file.Length : -1L,
+                    sharedStamp,
+                    t3.Path, t3.ModifiedUtc, t3.Size);
                 if (_runtime != null && stamp == _stamp) return _runtime;
                 _stamp = stamp;
                 return _runtime = LoadRuntime(file.FullName, ex =>
                     LogManager.CreateLogger(nameof(AgentCliCatalog)).ZLogWarning(ex,
-                        $"Cannot load {file.FullName}, using built-in agents."));
+                        $"Cannot load {file.FullName} or {sharedStore.DirectoryPath}, using built-in agents."),
+                    discoverT3Acp: true,
+                    sharedStore: sharedStore);
             }
         }
     }
 
-    internal static AgentRuntime LoadRuntime(string path, Action<Exception> report)
+    internal static AgentRuntime LoadRuntime(string path, Action<Exception> report,
+        bool discoverT3Acp = false, IAgentConfigStore? sharedStore = null)
     {
         try
         {
             var store = new JsonFileAgentConfigStore(path);
-            if (!File.Exists(store.FilePath)) return WindowsAgents.Create(piExtension: PiExtension);
-            var runtime = WindowsAgents.Create(piExtension: PiExtension, store: store);
+            var hasAppFile = File.Exists(store.FilePath);
+            var hasShared = sharedStore switch
+            {
+                DirectoryAgentConfigStore ds => ds.HasAnyFiles(),
+                JsonFileAgentConfigStore js => File.Exists(js.FilePath),
+                not null => true,
+                _ => false
+            };
+            if (!hasAppFile && !hasShared)
+                return WindowsAgents.Create(piExtension: PiExtension, discoverT3Acp: discoverT3Acp);
+            var runtime = WindowsAgents.Create(
+                piExtension: PiExtension,
+                store: hasAppFile ? store : null,
+                discoverT3Acp: discoverT3Acp,
+                sharedStore: hasShared ? sharedStore : null);
             // Reject invalid global templates before the dialog or writer starts resolving targets.
             foreach (var target in runtime.Targets.Globals)
                 _ = target.ResolvePaths();
@@ -90,7 +126,22 @@ public static class AgentCliCatalog
         catch (Exception ex)
         {
             report(ex);
-            return WindowsAgents.Create(piExtension: PiExtension);
+            return WindowsAgents.Create(piExtension: PiExtension, discoverT3Acp: discoverT3Acp);
+        }
+    }
+
+    public static string? ResolveDetectedExecutablePath(string providerId, string surfaceId)
+    {
+        try
+        {
+            var snapshot = Runtime.DiscoverAsync().GetAwaiter().GetResult();
+            return snapshot.FirstOrDefault(i =>
+                i.Provider.Id.Equals(providerId, StringComparison.OrdinalIgnoreCase)
+                && i.Surface.Id.Equals(surfaceId, StringComparison.OrdinalIgnoreCase))?.ExecutablePath;
+        }
+        catch
+        {
+            return null;
         }
     }
 
@@ -128,6 +179,7 @@ public static class AgentCliCatalog
         AgentCliRunMode.WindowsTerminal => AgentLaunchMode.ExternalTerminal,
         AgentCliRunMode.Desktop => AgentLaunchMode.Desktop,
         AgentCliRunMode.Ide => AgentLaunchMode.Ide,
+        AgentCliRunMode.Acp => AgentLaunchMode.Acp,
         _ => AgentLaunchMode.EmbeddedTerminal
     };
 
@@ -135,6 +187,7 @@ public static class AgentCliCatalog
     {
         AgentCliRunMode.Desktop => AgentSurface.Desktop,
         AgentCliRunMode.Ide => AgentSurface.Ide,
+        AgentCliRunMode.Acp => AgentSurface.Acp,
         _ => AgentSurface.Terminal
     };
 
@@ -153,6 +206,7 @@ public static class AgentCliCatalog
                 AgentLaunchMode.ExternalTerminal => AgentCliRunMode.WindowsTerminal,
                 AgentLaunchMode.Desktop => AgentCliRunMode.Desktop,
                 AgentLaunchMode.Ide => AgentCliRunMode.Ide,
+                AgentLaunchMode.Acp => AgentCliRunMode.Acp,
                 _ => AgentCliRunMode.Cli
             }).ToArray();
 

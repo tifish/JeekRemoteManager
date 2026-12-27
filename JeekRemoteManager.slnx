@@ -6,6 +6,7 @@
   <Project Path="JeekTools.NET/src/JeekTools.Mcp.Adapter/JeekTools.Mcp.Adapter.csproj" />
   <Project Path="JeekTools.NET/src/JeekTools.Update/JeekTools.Update.csproj" />
   <Project Path="JeekTools.NET/src/JeekTools.Agents/JeekTools.Agents.csproj" />
+  <Project Path="JeekTools.NET/src/JeekTools.Agents.Avalonia/JeekTools.Agents.Avalonia.csproj" />
   <Project Path="JeekTools.NET/src/JeekTools.Agents.Windows/JeekTools.Agents.Windows.csproj" />
   <Project Path="JeekRemoteManager/JeekRemoteManager.csproj" />
   <Project Path="Tools/JeekRemoteManagerMcp/JeekRemoteManagerMcp.csproj" />

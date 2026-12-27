@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using JeekTools.Agents;
+using JeekTools.Agents.Acp;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -30,7 +31,7 @@ public sealed partial class AgentCliPanelViewModel : ViewModelBase, IAsyncDispos
     private readonly Func<AgentCliDescriptor, AgentCliRunMode>? _resolvePreferredRunMode;
     private readonly Func<bool>? _getAutoOpenPanel;
     private readonly Action<bool>? _setAutoOpenPanel;
-    private readonly AgentRuntime _runtime = AgentCliCatalog.Runtime;
+    private AgentRuntime _runtime = AgentCliCatalog.Runtime;
     private readonly AgentSessionController _controller;
     private bool _disposed;
     private readonly object _captureGate = new();
@@ -117,6 +118,41 @@ public sealed partial class AgentCliPanelViewModel : ViewModelBase, IAsyncDispos
             ?? RunModeOptions[0];
 
         RefreshStatusFromProvider();
+        AgentCliCatalog.ConfigurationChanged += OnAgentConfigurationChanged;
+    }
+
+    private void OnAgentConfigurationChanged()
+    {
+        if (_disposed)
+            return;
+
+        void Reload()
+        {
+            if (_disposed)
+                return;
+            var currentId = SelectedProvider?.Id ?? "";
+            var wasRunning = IsRunning;
+            _runtime = AgentCliCatalog.Runtime;
+            _controller.UpdateRuntime(_runtime);
+
+            // Avoid restarting an already-running session just because the user updated settings;
+            // the refreshed provider list and updated config take effect immediately for new/restarted runs.
+            var previousSuppress = DebugSuppressLaunch;
+            if (wasRunning)
+                DebugSuppressLaunch = true;
+            try
+            {
+                RediscoverProviders(currentId);
+                RefreshStatusFromProvider();
+            }
+            finally
+            {
+                DebugSuppressLaunch = previousSuppress;
+            }
+        }
+
+        if (Avalonia.Threading.Dispatcher.UIThread.CheckAccess()) Reload();
+        else Avalonia.Threading.Dispatcher.UIThread.Post(Reload);
     }
 
     public ObservableCollection<AgentCliDescriptor> Providers { get; } = [];
@@ -189,13 +225,17 @@ public sealed partial class AgentCliPanelViewModel : ViewModelBase, IAsyncDispos
         OnPropertyChanged(nameof(ExternalHintText));
         RefreshStatusFromProvider();
         OnPropertyChanged(nameof(StatusToolTip));
+        LocalizationRefreshed?.Invoke();
     }
+
+    public event Action? LocalizationRefreshed;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowInstallPrompt))]
     [NotifyPropertyChangedFor(nameof(ShowInstallActionButton))]
     [NotifyPropertyChangedFor(nameof(ShowStartButton))]
     [NotifyPropertyChangedFor(nameof(ShowEmbeddedTerminal))]
+    [NotifyPropertyChangedFor(nameof(ShowEmbeddedAcp))]
     [NotifyPropertyChangedFor(nameof(ShowExternalHint))]
     [NotifyPropertyChangedFor(nameof(ShowHeaderInstallIcon))]
     [NotifyPropertyChangedFor(nameof(ShowCompactInstallButton))]
@@ -236,16 +276,22 @@ public sealed partial class AgentCliPanelViewModel : ViewModelBase, IAsyncDispos
     public string InstallHelpText =>
         L(SelectedSurface?.CanAutoInstall == true ? "AiCliInstallHint" : "AiCliDownloadHint");
 
+    private bool IsEmbeddedMode => RunMode is AgentCliRunMode.Cli or AgentCliRunMode.Acp;
+
     /// <summary>Embedded ConPTY surface (CLI mode only; hidden while the install prompt is up).</summary>
     public bool ShowEmbeddedTerminal =>
         !ShowInstallPrompt && RunMode == AgentCliRunMode.Cli;
 
+    /// <summary>Embedded native ACP chat surface (ACP mode only; hidden while the install prompt is up).</summary>
+    public bool ShowEmbeddedAcp =>
+        !ShowInstallPrompt && RunMode == AgentCliRunMode.Acp;
+
     /// <summary>Placeholder when the agent runs outside the side panel (WT / Desktop / IDE).</summary>
     public bool ShowExternalHint =>
-        !ShowInstallPrompt && RunMode != AgentCliRunMode.Cli;
+        !ShowInstallPrompt && !IsEmbeddedMode;
 
     /// <summary>Header-bar-only layout: an external surface in a host that allows it.</summary>
-    public bool IsCompact => _compactWhenExternal && RunMode != AgentCliRunMode.Cli;
+    public bool IsCompact => _compactWhenExternal && !IsEmbeddedMode;
 
     /// <summary>Install prompt, embedded terminal or external hint below the header.</summary>
     public bool ShowPanelBody => !IsCompact;
@@ -276,6 +322,9 @@ public sealed partial class AgentCliPanelViewModel : ViewModelBase, IAsyncDispos
 
     /// <summary>Raised when the embedded ConPTY session should be wired to a terminal control.</summary>
     public event Action<IAgentTerminalSession>? SessionStarted;
+
+    /// <summary>Raised when an embedded ACP session should be wired to the native chat view.</summary>
+    public event Action<IAgentAcpSession>? AcpSessionStarted;
 
     /// <summary>
     /// Raised when the embedded session ends. <paramref name="replaced"/> is true when a new
@@ -333,6 +382,7 @@ public sealed partial class AgentCliPanelViewModel : ViewModelBase, IAsyncDispos
         OnPropertyChanged(nameof(ShowInstallActionButton));
         OnPropertyChanged(nameof(ShowStartButton));
         OnPropertyChanged(nameof(ShowEmbeddedTerminal));
+        OnPropertyChanged(nameof(ShowEmbeddedAcp));
         OnPropertyChanged(nameof(ShowExternalHint));
         OnPropertyChanged(nameof(ExternalHintText));
         OnPropertyChanged(nameof(IsCompact));
@@ -350,6 +400,7 @@ public sealed partial class AgentCliPanelViewModel : ViewModelBase, IAsyncDispos
         AgentCliRunMode.WindowsTerminal => "Windows Terminal",
         AgentCliRunMode.Desktop => "Desktop",
         AgentCliRunMode.Ide => "IDE",
+        AgentCliRunMode.Acp => "ACP",
         _ => "CLI",
     };
 
@@ -428,6 +479,7 @@ public sealed partial class AgentCliPanelViewModel : ViewModelBase, IAsyncDispos
                     AgentCliRunMode.WindowsTerminal => L("AiCliRunningExternal", SelectedProvider.Label),
                     AgentCliRunMode.Desktop => L("AiCliRunningDesktop", SelectedProvider.Label),
                     AgentCliRunMode.Ide => L("AiCliRunningIde", SelectedProvider.Label),
+                    AgentCliRunMode.Acp => L("AiCliRunningAcp", SelectedProvider.Label),
                     _ => L("AiCliRunning", SelectedProvider.Label),
                 }
                 : L("AiCliReady", SelectedProvider.Label);
@@ -482,11 +534,18 @@ public sealed partial class AgentCliPanelViewModel : ViewModelBase, IAsyncDispos
     public bool IsCurrentSession(IAgentTerminalSession session) =>
         session is not null && ReferenceEquals(_controller.Session, session);
 
+    /// <summary>True when <paramref name="session"/> is still the active embedded ACP session.</summary>
+    public bool IsCurrentAcpSession(IAgentAcpSession session) =>
+        session is not null && ReferenceEquals(_controller.AcpSession, session);
+
     /// <summary>
     /// Active embedded ConPTY, if any. Used by the view to re-attach after TabControl
     /// unloads/reloads the AI panel without stopping the CLI process.
     /// </summary>
     public IAgentTerminalSession? EmbeddedSession => _controller.Session;
+
+    /// <summary>Active embedded ACP session, if any.</summary>
+    public IAgentAcpSession? EmbeddedAcpSession => _controller.AcpSession;
 
     private bool CanInstall() =>
         !IsInstalling
@@ -592,6 +651,8 @@ public sealed partial class AgentCliPanelViewModel : ViewModelBase, IAsyncDispos
             Providers.Add(d);
 
         var fresh = Providers.Skip(oldCount).ToList();
+        if (fresh.Count == 0)
+            fresh.Add(new(AgentCliKind.Custom, "—", new Dictionary<AgentSurface, AgentProviderInfo>()));
         SelectedProvider = fresh.FirstOrDefault(p => p.Id == preferKind)
             ?? fresh.FirstOrDefault(p => p.IsAvailable)
             ?? fresh[0];
@@ -621,6 +682,8 @@ public sealed partial class AgentCliPanelViewModel : ViewModelBase, IAsyncDispos
             {
                 try { PrepareWorkspace?.Invoke(); }
                 catch { /* Workspace refresh remains best-effort. */ }
+                if (mode == AgentCliRunMode.Acp)
+                    StatusText = L("AiCliConnectingAcp", provider.Label);
             }
             var result = await _controller.StartAsync(request);
             if (_disposed || result.Status == AgentLaunchStatus.Cancelled || !ReferenceEquals(_controller.Selection, request))
@@ -635,6 +698,10 @@ public sealed partial class AgentCliPanelViewModel : ViewModelBase, IAsyncDispos
             {
                 StartRawCaptureIfEnabled(session);
                 SessionStarted?.Invoke(session);
+            }
+            if (result.AcpSession is { } acpSession && IsCurrentAcpSession(acpSession))
+            {
+                AcpSessionStarted?.Invoke(acpSession);
             }
             NotifyLayoutFlags();
         }
@@ -830,7 +897,7 @@ public sealed partial class AgentCliPanelViewModel : ViewModelBase, IAsyncDispos
     /// <summary>Writes user keystrokes into the embedded ConPTY.</summary>
     public void WriteToSession(byte[] data) => _controller.Session?.Write(data);
 
-    public bool HasEmbeddedSession => _controller.Session is not null;
+    public bool HasEmbeddedSession => _controller.Session is not null || _controller.AcpSession is not null;
 
     public bool IsDisposed => _disposed;
 
@@ -839,6 +906,7 @@ public sealed partial class AgentCliPanelViewModel : ViewModelBase, IAsyncDispos
         if (_disposed)
             return;
         _disposed = true;
+        AgentCliCatalog.ConfigurationChanged -= OnAgentConfigurationChanged;
         await _controller.DisposeAsync();
         _controller.Stopped -= OnStopped;
     }

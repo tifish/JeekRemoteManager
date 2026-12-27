@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:JeekRemoteManager.ViewModels"
              xmlns:views="using:JeekRemoteManager.Views"
+             xmlns:acp="using:JeekTools.Agents.Avalonia"
              xmlns:l="using:Jeek.Avalonia.Localization"
              x:Class="JeekRemoteManager.Views.AgentCliPanelView"
              x:DataType="vm:AgentCliPanelViewModel">
@@ -16,7 +17,7 @@
                 <ComboBox Grid.Column="0"
                           Classes="compact-combo"
                           MinWidth="92"
-                          MaxWidth="124"
+                          MaxWidth="156"
                           ItemsSource="{Binding Providers}"
                           SelectedItem="{Binding SelectedProvider}"
                           ToolTip.Tip="{l:Localize AiProvider}">
@@ -109,6 +110,10 @@
                                           Click="OnWriteToProjectClick"
                                           IsVisible="{Binding ShowConnectionOptions}"
                                           ToolTip.Tip="{l:Localize AiLinkProjectHint}" />
+                                <Separator />
+                                <MenuItem Header="{l:Localize AiConfigureAgents}"
+                                          Click="OnConfigureAgentsClick"
+                                          ToolTip.Tip="{l:Localize AiConfigureAgentsHint}" />
                             </MenuFlyout>
                         </Button.Flyout>
                     </Button>
@@ -168,6 +173,10 @@
                                         ClipToBounds="True"
                                         RightClickAction="ContextMenu"
                                         IsVisible="{Binding ShowEmbeddedTerminal}" />
+            <acp:AcpChatView x:Name="AcpChat"
+                             HorizontalAlignment="Stretch"
+                             VerticalAlignment="Stretch"
+                             IsVisible="{Binding ShowEmbeddedAcp}" />
             <Border Margin="16"
                     IsVisible="{Binding ShowExternalHint}"
                     VerticalAlignment="Center"

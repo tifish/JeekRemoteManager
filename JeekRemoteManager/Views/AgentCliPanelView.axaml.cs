@@ -14,6 +14,8 @@ using Avalonia.Threading;
 using Jeek.Avalonia.Localization;
 using JeekRemoteManager.Services;
 using JeekRemoteManager.ViewModels;
+using JeekTools.Agents.Acp;
+using JeekTools.Agents.Avalonia;
 using SvcSystems.UI.Terminal;
 using XTerm.Buffer;
 
@@ -85,6 +87,7 @@ public partial class AgentCliPanelView : UserControl
 
         CliTerm.Model = _model;
         CliTerm.FontSize = 14;
+        SyncAcpStrings();
         TerminalTextInputMethodClient.Attach(CliTerm);
         CliTerm.HostHistoryScrolled += NoteUserHostScroll;
 
@@ -353,18 +356,48 @@ public partial class AgentCliPanelView : UserControl
         _ = McpProjectLinkDialog.ShowConnectionAsync(owner, _vm, settings);
     }
 
+    private async void OnConfigureAgentsClick(object? sender, RoutedEventArgs e)
+    {
+        if (TopLevel.GetTopLevel(this) is not Window owner)
+            return;
+
+        await ShowAgentConfigDialogAsync(owner, _vm?.SelectedProvider?.Id);
+    }
+
+    internal static async Task<bool> ShowAgentConfigDialogAsync(Window owner, string? initialProviderId = null)
+    {
+        var isZh = Localizer.Language?.StartsWith("zh", StringComparison.OrdinalIgnoreCase) == true;
+        var (baseline, t3Ids) = JeekTools.Agents.Windows.WindowsAgents.LoadBaseline(discoverT3Acp: true);
+        var saved = await AgentConfigDialog.ShowAsync(
+            owner,
+            store: AgentCliCatalog.SharedStore,
+            baseline: baseline,
+            t3ProviderIds: t3Ids,
+            defaultDiscoverT3Acp: true,
+            resolveDetectedPath: AgentCliCatalog.ResolveDetectedExecutablePath,
+            strings: isZh ? AgentConfigStrings.ZhCn : AgentConfigStrings.English,
+            initialProviderId: initialProviderId);
+
+        if (saved)
+            AgentCliCatalog.InvalidateRuntime();
+
+        return saved;
+    }
+
     private void OnCloseClick(object? sender, RoutedEventArgs e) =>
         CloseRequested?.Invoke(this, EventArgs.Empty);
 
     public void SetFontSize(double size)
     {
         CliTerm.FontSize = size;
+        AcpChat.ChatFontSize = Math.Clamp(size - 1, 11, 20);
         Dispatcher.UIThread.Post(SyncViewportToConPty, DispatcherPriority.Render);
     }
 
     public void SetFontFamily(FontFamily family)
     {
         CliTerm.FontFamily = family;
+        AcpChat.MonoFontFamily = family;
         Dispatcher.UIThread.Post(SyncViewportToConPty, DispatcherPriority.Render);
     }
 
@@ -386,6 +419,7 @@ public partial class AgentCliPanelView : UserControl
         _dimColorFilter.Reset();
         _utf8Assembler.Reset();
         UnhookSession();
+        AcpChat.ReleaseResources();
         DataContext = null;
         TerminalAppearance.ClearRenderCache(CliTerm);
         CliTerm.ClearValue(TerminalControl.ModelProperty);
@@ -399,9 +433,12 @@ public partial class AgentCliPanelView : UserControl
         if (_vm is not null)
         {
             _vm.SessionStarted -= OnSessionStarted;
+            _vm.AcpSessionStarted -= OnAcpSessionStarted;
             _vm.SessionStopped -= OnSessionStopped;
+            _vm.LocalizationRefreshed -= SyncAcpStrings;
             _vm.GetViewportSize = null;
             UnhookSession();
+            AcpChat.AttachSession(null);
         }
 
         _vm = DataContext as AgentCliPanelViewModel;
@@ -410,7 +447,18 @@ public partial class AgentCliPanelView : UserControl
 
         _vm.GetViewportSize = ReadViewportSize;
         _vm.SessionStarted += OnSessionStarted;
+        _vm.AcpSessionStarted += OnAcpSessionStarted;
         _vm.SessionStopped += OnSessionStopped;
+        _vm.LocalizationRefreshed += SyncAcpStrings;
+        SyncAcpStrings();
+        if (_vm.EmbeddedAcpSession is { } acpSession)
+            AcpChat.AttachSession(acpSession);
+    }
+
+    private void SyncAcpStrings()
+    {
+        var isZh = Localizer.Language?.StartsWith("zh", StringComparison.OrdinalIgnoreCase) == true;
+        AcpChat.Strings = isZh ? AcpChatStrings.ZhCn : AcpChatStrings.English;
     }
 
     private (int Cols, int Rows) ReadViewportSize()
@@ -571,7 +619,18 @@ public partial class AgentCliPanelView : UserControl
         {
             if (_vm is null || !_vm.IsCurrentSession(session))
                 return;
+            AcpChat.AttachSession(null);
             AttachLiveSession(session, clearDisplay: true);
+        });
+
+    private void OnAcpSessionStarted(IAgentAcpSession session) =>
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_vm is null || !_vm.IsCurrentAcpSession(session))
+                return;
+            UnhookSession();
+            AcpChat.AttachSession(session);
+            AcpChat.FocusInput();
         });
 
     private void OnSessionStopped(bool replaced, string? exitDetail)
@@ -584,6 +643,8 @@ public partial class AgentCliPanelView : UserControl
             // Ignore delayed stop callbacks once a newer live session is already attached.
             if (_liveSession is { } currentLive && _vm.IsCurrentSession(currentLive))
                 return;
+            if (_vm.EmbeddedAcpSession is null)
+                AcpChat.AttachSession(null);
 
             _resizeSettleTimer.Stop();
             // Drain any packets still buffered for this generation before we unhook.
@@ -625,6 +686,9 @@ public partial class AgentCliPanelView : UserControl
 
     private void TryReattachEmbeddedSession()
     {
+        if (_vm?.EmbeddedAcpSession is { } acpSession)
+            AcpChat.AttachSession(acpSession);
+
         if (_vm?.EmbeddedSession is not { } session)
             return;
 
@@ -933,7 +997,9 @@ public partial class AgentCliPanelView : UserControl
     public void FocusCliTerminal() =>
         Dispatcher.UIThread.Post(() =>
         {
-            if (CliTerm.IsVisible)
+            if (AcpChat.IsVisible)
+                AcpChat.FocusInput();
+            else if (CliTerm.IsVisible)
                 CliTerm.Focus();
         }, DispatcherPriority.Input);
 

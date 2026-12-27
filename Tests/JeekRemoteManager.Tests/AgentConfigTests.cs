@@ -249,4 +249,107 @@ public class AgentConfigTests : IDisposable
         Assert.Contains(installedGlobals, t => t.Id == "claude-private");
         Assert.Contains(installedGlobals, t => t.Id == "codex-private");
     }
+
+    private sealed class AcpFileProbe(bool scriptExists) : AgentProbeEnvironment
+    {
+        public override string Folder(Environment.SpecialFolder folder) => @"C:\Custom";
+        public override string? Variable(string name) => null;
+        public override bool Exists(string path) =>
+            path == @"C:\Custom\node.exe"
+            || (scriptExists && path == @"C:\Custom\bridge.mjs");
+        public override IEnumerable<string> Files(string directory, string pattern) => [];
+        public override string? LinkTarget(string path, bool directory) => null;
+        public override string? FindProtocolHandler(string scheme) => null;
+        public override bool IsUriSchemeRegistered(string scheme) => false;
+    }
+
+    [Fact]
+    public async Task AcpSurfaceRespectsRequiredFilesAndMapsToAcpRunMode()
+    {
+        var overlay = AgentRegistryConfig.Parse("""
+            {
+              "Providers": [{
+                "Id": "nexus-demo",
+                "DisplayName": "Nexus Demo",
+                "HideWhenUnavailable": true,
+                "Surfaces": [{
+                  "Id": "acp",
+                  "Surface": "Acp",
+                  "Probe": {
+                    "Paths": ["%LOCALAPPDATA%/node.exe"],
+                    "RequiredFiles": ["%LOCALAPPDATA%/bridge.mjs"]
+                  },
+                  "Launch": {
+                    "Arguments": ["C:\\Custom\\bridge.mjs", "agy"]
+                  }
+                }]
+              }]
+            }
+            """);
+
+        var missing = AgentCliCatalog.Discover(runtime: WindowsAgents.Create(new AcpFileProbe(false), config: overlay));
+        Assert.DoesNotContain(missing, p => p.Id == "nexus-demo");
+
+        var runtime = WindowsAgents.Create(new AcpFileProbe(true), config: overlay);
+        var available = AgentCliCatalog.Discover(runtime: runtime);
+        var nexus = available.Single(p => p.Id == "nexus-demo");
+        Assert.Equal([AgentCliRunMode.Acp], AgentCliCatalog.RunModesFor(nexus));
+        Assert.Equal(AgentLaunchMode.Acp, AgentCliCatalog.Mode(AgentCliRunMode.Acp));
+        Assert.Equal(AgentSurface.Acp, AgentCliCatalog.SurfaceKindFor(AgentCliRunMode.Acp));
+
+        var plan = await runtime.PlanAsync(new AgentLaunchRequest("nexus-demo", AgentLaunchMode.Acp, _root.FullName));
+        Assert.Equal(@"C:\Custom\node.exe", plan?.Command?.FileName);
+        Assert.Equal([@"C:\Custom\bridge.mjs", "agy"], plan?.Command?.Arguments);
+    }
+
+    [Fact]
+    public void SettingsService_preserves_acp_run_mode()
+    {
+        var root = _root.FullName;
+        var machinePath = Path.Combine(root, "machine.json");
+        var roamingPath = Path.Combine(root, "roaming.json");
+        File.WriteAllText(machinePath, """{"AiRunMode":4,"AiGrokRunMode":4}""");
+        File.WriteAllText(roamingPath, "{}");
+
+        var service = new SettingsService(machinePath, roamingPath);
+        Assert.Equal(AgentCliRunMode.Acp, service.Settings.AiRunMode);
+        Assert.Equal(AgentCliRunMode.Acp, service.Settings.AiGrokRunMode);
+    }
+
+    [Fact]
+    public void SharedAgentConfigEditorPreservesTargetsAndValidatesCustomEntries()
+    {
+        var existing = new AgentRegistryConfig
+        {
+            ProjectTargets = [new("custom-proj", Path: ".custom/mcp.json")],
+            GlobalTargets = [new("custom-glob", Path: "%USERPROFILE%/custom.json")]
+        };
+        var state = AgentConfigEditorState.Load(AgentRegistryConfig.Defaults, existing);
+
+        var badAcp = state.AddCustomAcp("Missing Command ACP");
+        var errors = state.Validate();
+        Assert.Contains(errors, e => e.Kind == AgentConfigValidationErrorKind.MissingCustomCommand && e.ProviderId == badAcp.Id);
+
+        badAcp.Surfaces[0].Command = "node";
+        badAcp.Surfaces[0].Arguments.Add("server.mjs");
+
+        // Adding an ACP surface onto built-in Claude
+        var claude = state.Providers.Single(p => p.Id == "claude");
+        var claudeAcp = state.AddAcpSurface(claude);
+        Assert.NotNull(claudeAcp);
+        claudeAcp!.Command = "npx";
+        claudeAcp.Arguments.AddRange(["-y", "@agentclientprotocol/claude-agent-acp"]);
+        claude.Environment.Add(new EditableEnvironmentEntry { Key = "CLAUDE_CONFIG_DIR", Value = @"D:\ClaudeConfig" });
+
+        Assert.Empty(state.Validate());
+        var overlay = state.BuildOverlay();
+        Assert.Single(overlay.ProjectTargets);
+        Assert.Single(overlay.GlobalTargets);
+        Assert.Equal(2, overlay.Providers.Length);
+        Assert.Contains(overlay.Providers, p => p.Id == "claude" && p.Environment?["CLAUDE_CONFIG_DIR"] == @"D:\ClaudeConfig");
+        Assert.Contains(overlay.Providers, p => p.Id == badAcp.Id);
+
+        // Default shared directory lives under ApplicationData/JeekTools/Agents when env var is unset.
+        Assert.EndsWith(Path.Combine("JeekTools", "Agents"), SharedAgentConfigStore.DefaultDirectory, StringComparison.OrdinalIgnoreCase);
+    }
 }

@@ -485,6 +485,8 @@ AiCliDownloadFailed	Could not open the {0} download page.{2}{1}	无法打开 {0}
 AiCliRunMode	Run mode	运行模式
 AiCliReady	{0} is ready.	{0} 已就绪。
 AiCliRunning	{0} is running in the side panel.	{0} 正在侧栏中运行。
+AiCliRunningAcp	{0} (ACP) is connected.	{0}（ACP）已连接。
+AiCliConnectingAcp	Connecting to {0} (ACP)…	正在连接 {0}（ACP）…
 AiCliRunningExternal	{0} is running in Windows Terminal.	{0} 正在 Windows Terminal 中运行。
 AiCliRunningDesktop	{0} opened in the desktop app.	{0} 已在桌面应用中打开。
 AiCliStartFailed	Failed to start CLI: {0}	启动 CLI 失败：{0}
@@ -606,3 +608,8 @@ StatusMultiEditFailed	Could not update selected connections: {0}	无法更新所
 StatusMultiEditReset	Reverted uncommitted batch edits.	已还原未应用的批量修改。
 DialogPickZmodemDownloadFolder	Select ZMODEM download folder	选择 ZMODEM 下载文件夹
 DialogPickZmodemUploadFiles	Select ZMODEM upload files	选择 ZMODEM 上传文件
+AiConfigureAgents	Configure AI Agents…	配置 AI Agent…
+AiConfigureAgentsHint	Configure shared ACP & CLI agents, paths, arguments, and environment variables (e.g. CODEX_HOME)	配置跨应用共享的 ACP 与 CLI Agent、路径、参数及环境变量（如 CODEX_HOME）
+SettingsAiAgentsSection	AI Agents (Shared)	AI Agent（跨应用共享）
+SettingsAiAgentsHint	Configure ACP and CLI agents, executable overrides, arguments, and environment variables (such as CODEX_HOME). Stored as one file per agent for multi-device sync:	配置 ACP 与 CLI Agent、可执行路径、启动参数与环境变量（如 CODEX_HOME），按每个 Agent 独立文件存放在共享目录，便于多应用共用与多设备同步：
+SettingsAiAgentsConfigure	Configure Agents…	配置 Agent…

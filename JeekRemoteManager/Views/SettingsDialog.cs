@@ -469,6 +469,50 @@ internal static class SettingsDialog
             Localizer.Get("SettingsUpdatesSection"),
             updatesGrid);
 
+        var configureAgentsButton = new Button
+        {
+            Name = "SettingsConfigureAgentsButton",
+            Content = Localizer.Get("SettingsAiAgentsConfigure"),
+            VerticalAlignment = VerticalAlignment.Center,
+            MinWidth = 132,
+        };
+        var sharedAgentsPathText = new TextBlock
+        {
+            Text = JeekTools.Agents.SharedAgentConfigStore.DefaultDirectory,
+            Classes = { "hint", "mono" },
+            TextWrapping = TextWrapping.Wrap,
+        };
+        ToolTip.SetTip(sharedAgentsPathText, sharedAgentsPathText.Text);
+        var aiAgentsRow = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+            ColumnSpacing = 16,
+            Children =
+            {
+                new StackPanel
+                {
+                    Spacing = 4,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Children =
+                    {
+                        new TextBlock
+                        {
+                            Text = Localizer.Get("SettingsAiAgentsHint"),
+                            Classes = { "hint" },
+                            TextWrapping = TextWrapping.Wrap,
+                        },
+                        sharedAgentsPathText,
+                    },
+                },
+            },
+        };
+        Grid.SetColumn(configureAgentsButton, 1);
+        aiAgentsRow.Children.Add(configureAgentsButton);
+        var aiAgentsCard = BuildSettingsCard(
+            "SettingsAiAgentsCard", "\uE99A",
+            Localizer.Get("SettingsAiAgentsSection"),
+            aiAgentsRow);
+
         var header = new Border
         {
             Name = "SettingsDialogHeader",
@@ -504,7 +548,7 @@ internal static class SettingsDialog
             {
                 Margin = new Avalonia.Thickness(24, 16, 24, 20),
                 Spacing = 12,
-                Children = { appearanceCard, terminalCard, filesCard, securityCard, updatesCard },
+                Children = { appearanceCard, terminalCard, aiAgentsCard, filesCard, securityCard, updatesCard },
             },
         };
 
@@ -546,6 +590,18 @@ internal static class SettingsDialog
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             CanResize = true,
             Content = dialogLayout,
+        };
+
+        configureAgentsButton.Click += async (_, _) =>
+        {
+            try
+            {
+                await AgentCliPanelView.ShowAgentConfigDialogAsync(dialog);
+            }
+            catch
+            {
+                // Best-effort dialog open.
+            }
         };
 
         changePassword.Click += async (_, _) =>

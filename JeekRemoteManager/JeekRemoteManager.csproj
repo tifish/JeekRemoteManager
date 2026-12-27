@@ -62,6 +62,7 @@
     <ProjectReference Include="..\JeekTools.NET\src\JeekTools.Mcp\JeekTools.Mcp.csproj" />
     <ProjectReference Include="..\JeekTools.NET\src\JeekTools.Mcp.Adapter\JeekTools.Mcp.Adapter.csproj" />
     <ProjectReference Include="..\JeekTools.NET\src\JeekTools.Agents\JeekTools.Agents.csproj" />
+    <ProjectReference Include="..\JeekTools.NET\src\JeekTools.Agents.Avalonia\JeekTools.Agents.Avalonia.csproj" />
     <ProjectReference Include="..\JeekTools.NET\src\JeekTools.Agents.Windows\JeekTools.Agents.Windows.csproj" />
     <ProjectReference Include="..\JeekTools.NET\src\JeekTools.Update\JeekTools.Update.csproj" />
   </ItemGroup>

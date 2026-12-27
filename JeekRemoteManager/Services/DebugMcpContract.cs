@@ -205,6 +205,13 @@ public static class DebugMcpContract
             new()),
         Tool("agent_config_override_check",
             "Verify agent defaults, file overlays, discovery, custom MCP writes and invalid JSON fallback in isolation.", new()),
+        Tool("agent_shared_config_check",
+            "Verify shared JeekTools per-agent config directory UI, per-agent file writes (CODEX_HOME + custom ACP/CLI), layering, and ConPTY env propagation in isolation without touching the user's real shared Agents directory.",
+            new()
+            {
+                ["provider"] = Prop("string", "Optional provider ID to select when rendering the isolated config preview (default codex)."),
+                ["screenshot_path"] = Prop("string", "Optional PNG path to capture the isolated AgentConfigView window for layout inspection.")
+            }),
         Tool("agent_cli_locate_check",
             "Report every AI panel surface as installed, reachable through a registered protocol or an official web launcher, installable in a visible external console, or downloadable from a website; optionally resolve one path through the locator's link resolution.",
             new() { ["path"] = Prop("string", "Optional file path to run through ResolveRealPath.") }),
@@ -296,8 +303,13 @@ public static class DebugMcpContract
                 ["login_commands"] = Prop("string", "Optional login-command text overriding the scenario's script."),
             }),
         Tool("ai_render_probe",
-            "Persistent AI-panel rendering probe: action 'open' adds a local terminal tab with the embedded agent CLI started, 'status' reports feed/scroll state plus visible viewport text, 'hide' closes and disposes the AI runtime while keeping the tab, and 'close' removes the tab.",
-            new() { ["action"] = Prop("string", "open | status | hide | close (default status).") }),
+            "Persistent AI-panel rendering probe: action 'open' adds a local terminal tab with the embedded agent CLI/ACP started (optional provider id/label), 'prompt' sends a message to an active ACP session, 'status' reports feed/scroll/ACP state plus visible viewport text, 'hide' closes and disposes the AI runtime while keeping the tab, and 'close' removes the tab.",
+            new()
+            {
+                ["action"] = Prop("string", "open | prompt | status | hide | close (default status)."),
+                ["provider"] = Prop("string", "Optional provider id or label to select on open."),
+                ["prompt"] = Prop("string", "Prompt text to send when action=prompt.")
+            }),
         Tool("product_mcp_check",
             "Drives the product MCP surface over its own pipe: create a throwaway connection, verify passwords are write-only, exercise session reuse, new tabs, listing, moving and closing, in-session addressing and command forwarding, then delete the connection.",
             new()),

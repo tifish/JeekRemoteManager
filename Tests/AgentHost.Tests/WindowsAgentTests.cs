@@ -90,7 +90,7 @@ public class WindowsAgentTests
         var runtime = WindowsAgents.Create(probe, clock: clock);
         var first = await runtime.DiscoverAsync();
         Assert.Equal(10, runtime.Catalog.Providers.Count());
-        Assert.Equal(17, first.Count);
+        Assert.Equal(19, first.Count);
         AgentProviderInfo Desktop(string id) => first.Single(i => i.Provider.Id == id && i.Surface.Surface == AgentSurface.Desktop);
         Assert.Equal(AgentAvailability.ProtocolRegistered, Desktop("claude").Availability);
         Assert.Null(Desktop("claude").ExecutablePath);
@@ -338,5 +338,114 @@ public class WindowsAgentTests
         var result = await exited.Task.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal(7, result.Item1);
         Assert.Equal("startup-error", result.Item2);
+    }
+
+    [Fact]
+    public async Task SharedStoreLayersEnvCommandAndExtraArgsIntoPlansAndConPty()
+    {
+        var root = Directory.CreateTempSubdirectory("jeek-shared-agents-");
+        try
+        {
+            var sharedDir = Path.Combine(root.FullName, "shared", "Agents");
+            var appFile = Path.Combine(root.FullName, "app", "Agents.json");
+            var codexHome = Path.Combine(root.FullName, "MyCodex");
+            var customCodex = Path.Combine(root.FullName, "custom-codex.exe");
+            File.WriteAllText(customCodex, "");
+
+            var sharedStore = SharedAgentConfigStore.Open(sharedDir);
+            var editor = AgentConfigEditorState.Load(AgentRegistryConfig.Defaults, sharedStore.Load());
+            var codex = editor.Providers.Single(p => p.Id == "codex");
+            codex.Environment.Add(new EditableEnvironmentEntry { Key = "CODEX_HOME", Value = codexHome });
+            var codexCli = codex.Surfaces.Single(s => s.Surface == AgentSurface.Terminal);
+            codexCli.Command = customCodex;
+            codexCli.ExtraArguments.AddRange(["--profile", "work"]);
+
+            var customAcp = editor.AddCustomAcp("Team ACP");
+            customAcp.Surfaces[0].Command = customCodex;
+            customAcp.Surfaces[0].Arguments.AddRange(["serve", "--stdio"]);
+            customAcp.Environment.Add(new EditableEnvironmentEntry { Key = "ACP_MODE", Value = "team" });
+
+            Assert.Empty(editor.Validate());
+            var overlay = editor.BuildOverlay();
+            Assert.Equal(2, overlay.Providers.Length);
+            sharedStore.Save(overlay);
+
+            // Verify one file per agent + no spurious _settings.json + untouched file keeps timestamp on next save.
+            var codexFile = sharedStore.GetProviderFilePath("codex");
+            var acpFile = sharedStore.GetProviderFilePath("custom-acp");
+            Assert.True(File.Exists(codexFile));
+            Assert.True(File.Exists(acpFile));
+            Assert.False(File.Exists(sharedStore.SettingsFilePath));
+            var preservedTime = new DateTime(2025, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+            File.SetLastWriteTimeUtc(acpFile, preservedTime);
+            // Syncthing conflict copies must be ignored on load and preserved on save.
+            var conflictCopy = Path.Combine(sharedDir, "codex.sync-conflict-20260101-120000-ABC.json");
+            File.WriteAllText(conflictCopy, "{ broken");
+            var stampBefore = sharedStore.GetStamp();
+
+            // Re-saving after editing only Codex leaves custom-acp.json mtime untouched for sync.
+            codex.Environment.Add(new EditableEnvironmentEntry { Key = "EXTRA_VAR", Value = "1" });
+            sharedStore.Save(editor.BuildOverlay());
+            Assert.Equal(preservedTime, File.GetLastWriteTimeUtc(acpFile));
+            Assert.True(File.Exists(conflictCopy));
+            Assert.NotEqual(stampBefore, sharedStore.GetStamp());
+
+            // App-level store overrides a second variable while preserving shared CODEX_HOME.
+            var appStore = new JsonFileAgentConfigStore(appFile);
+            appStore.Save(new AgentRegistryConfig
+            {
+                Providers = [new("codex", Environment: new Dictionary<string, string> { ["OPENAI_BASE_URL"] = "https://example.invalid" })]
+            });
+
+            var probe = new IsolatedProbe { Paths = [customCodex] };
+            var runtime = WindowsAgents.Create(probe, store: appStore, sharedStore: sharedStore);
+
+            var codexPlan = await runtime.PlanAsync(new AgentLaunchRequest("codex", AgentLaunchMode.EmbeddedTerminal, root.FullName));
+            Assert.NotNull(codexPlan?.Command);
+            Assert.Equal(customCodex, codexPlan!.Command!.FileName);
+            Assert.Contains("--no-alt-screen", codexPlan.Command.Arguments);
+            Assert.Contains("--profile", codexPlan.Command.Arguments);
+            Assert.Contains("work", codexPlan.Command.Arguments);
+            Assert.Equal(codexHome, codexPlan.Command.Environment?["CODEX_HOME"]);
+            Assert.Equal("https://example.invalid", codexPlan.Command.Environment?["OPENAI_BASE_URL"]);
+
+            var acpPlan = await runtime.PlanAsync(new AgentLaunchRequest("custom-acp", AgentLaunchMode.Acp, root.FullName));
+            Assert.NotNull(acpPlan?.Command);
+            Assert.Equal(customCodex, acpPlan!.Command!.FileName);
+            Assert.Equal(["serve", "--stdio"], acpPlan.Command.Arguments);
+            Assert.Equal("team", acpPlan.Command.Environment?["ACP_MODE"]);
+
+            // Global MCP target resolves %CODEX_HOME% from configured provider environment.
+            var codexGlobalPath = runtime.Targets.Globals.Single(t => t.Id == "codex")
+                .ResolvePath(McpConfigCatalog.GlobalConfigEnvironment.Isolated(root.FullName));
+            Assert.Equal(Path.GetFullPath(Path.Combine(codexHome, "config.toml")), Path.GetFullPath(codexGlobalPath));
+
+            // External terminal PowerShell env command properly sets CODEX_HOME.
+            var psCmd = WindowsAgentLauncher.BuildPowerShellEnvCommand(codexPlan.Command);
+            Assert.Contains("CODEX_HOME", psCmd);
+            Assert.Contains(codexHome, psCmd);
+
+            // ConPTY actually passes CODEX_HOME to the spawned child process.
+            using var session = ConPtySession.Start(
+                Path.Combine(Environment.SystemDirectory, "cmd.exe"),
+                ["/d", "/q", "/c", "echo %CODEX_HOME%>CON & exit /b 0"],
+                120, 25, root.FullName,
+                new Dictionary<string, string> { ["CODEX_HOME"] = codexHome });
+            var exited = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+            session.Exited += code => exited.TrySetResult(code);
+            Assert.Equal(0, await exited.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+            Assert.Contains(codexHome, session.GetRecentOutput(500), StringComparison.OrdinalIgnoreCase);
+
+            // Resetting Codex restores it to default, omits it from overlay, and deletes codex.json on save.
+            var reloaded = AgentConfigEditorState.Load(AgentRegistryConfig.Defaults, sharedStore.Load());
+            Assert.True(reloaded.ResetProvider(reloaded.Providers.Single(p => p.Id == "codex")));
+            var afterReset = reloaded.BuildOverlay();
+            Assert.DoesNotContain(afterReset.Providers, p => p.Id == "codex");
+            Assert.Contains(afterReset.Providers, p => p.Id == "custom-acp");
+            sharedStore.Save(afterReset);
+            Assert.False(File.Exists(codexFile));
+            Assert.True(File.Exists(acpFile));
+        }
+        finally { root.Delete(true); }
     }
 }
