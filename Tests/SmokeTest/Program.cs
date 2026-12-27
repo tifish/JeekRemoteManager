@@ -1784,6 +1784,7 @@ try
                 AgentCliRunMode.Cli,
                 AgentCliRunMode.WindowsTerminal,
                 AgentCliRunMode.Desktop,
+                AgentCliRunMode.Acp,
             ])
         && AgentCliCatalog.RunModesFor(AgentCliKind.Grok)
             .SequenceEqual([
@@ -1792,7 +1793,7 @@ try
                 AgentCliRunMode.Desktop,
             ])
         && AgentCliCatalog.RunModesFor(AgentCliKind.OpenCode)
-            .SequenceEqual([AgentCliRunMode.Cli, AgentCliRunMode.WindowsTerminal])
+            .SequenceEqual([AgentCliRunMode.Cli, AgentCliRunMode.WindowsTerminal, AgentCliRunMode.Acp])
         && preferredAgentInstallActions.All(pair =>
             AgentCliInstaller.GetInstallCommandSummary(pair.Key.Kind, pair.Key.Surface)
                 == pair.Value)
