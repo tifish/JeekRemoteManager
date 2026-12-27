@@ -181,6 +181,7 @@ public static class AgentCliCatalog
         AgentCliRunMode.Desktop => AgentLaunchMode.Desktop,
         AgentCliRunMode.Ide => AgentLaunchMode.Ide,
         AgentCliRunMode.Acp => AgentLaunchMode.Acp,
+        AgentCliRunMode.Api => AgentLaunchMode.Api,
         _ => AgentLaunchMode.EmbeddedTerminal
     };
 
@@ -189,6 +190,7 @@ public static class AgentCliCatalog
         AgentCliRunMode.Desktop => AgentSurface.Desktop,
         AgentCliRunMode.Ide => AgentSurface.Ide,
         AgentCliRunMode.Acp => AgentSurface.Acp,
+        AgentCliRunMode.Api => AgentSurface.Api,
         _ => AgentSurface.Terminal
     };
 
@@ -208,6 +210,7 @@ public static class AgentCliCatalog
                 AgentLaunchMode.Desktop => AgentCliRunMode.Desktop,
                 AgentLaunchMode.Ide => AgentCliRunMode.Ide,
                 AgentLaunchMode.Acp => AgentCliRunMode.Acp,
+                AgentLaunchMode.Api => AgentCliRunMode.Api,
                 _ => AgentCliRunMode.Cli
             }).ToArray();
 

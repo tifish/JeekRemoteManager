@@ -276,7 +276,7 @@ public sealed partial class AgentCliPanelViewModel : ViewModelBase, IAsyncDispos
     public string InstallHelpText =>
         L(SelectedSurface?.CanAutoInstall == true ? "AiCliInstallHint" : "AiCliDownloadHint");
 
-    private bool IsEmbeddedMode => RunMode is AgentCliRunMode.Cli or AgentCliRunMode.Acp;
+    private bool IsEmbeddedMode => RunMode is AgentCliRunMode.Cli or AgentCliRunMode.Acp or AgentCliRunMode.Api;
 
     /// <summary>Embedded ConPTY surface (CLI mode only; hidden while the install prompt is up).</summary>
     public bool ShowEmbeddedTerminal =>
@@ -284,7 +284,7 @@ public sealed partial class AgentCliPanelViewModel : ViewModelBase, IAsyncDispos
 
     /// <summary>Embedded native ACP chat surface (ACP mode only; hidden while the install prompt is up).</summary>
     public bool ShowEmbeddedAcp =>
-        !ShowInstallPrompt && RunMode == AgentCliRunMode.Acp;
+        !ShowInstallPrompt && RunMode is AgentCliRunMode.Acp or AgentCliRunMode.Api;
 
     /// <summary>Placeholder when the agent runs outside the side panel (WT / Desktop / IDE).</summary>
     public bool ShowExternalHint =>
@@ -401,6 +401,7 @@ public sealed partial class AgentCliPanelViewModel : ViewModelBase, IAsyncDispos
         AgentCliRunMode.Desktop => "Desktop",
         AgentCliRunMode.Ide => "IDE",
         AgentCliRunMode.Acp => "ACP",
+        AgentCliRunMode.Api => "API",
         _ => "CLI",
     };
 
@@ -480,6 +481,7 @@ public sealed partial class AgentCliPanelViewModel : ViewModelBase, IAsyncDispos
                     AgentCliRunMode.Desktop => L("AiCliRunningDesktop", SelectedProvider.Label),
                     AgentCliRunMode.Ide => L("AiCliRunningIde", SelectedProvider.Label),
                     AgentCliRunMode.Acp => L("AiCliRunningAcp", SelectedProvider.Label),
+                    AgentCliRunMode.Api => L("AiCliRunningAcp", SelectedProvider.Label),
                     _ => L("AiCliRunning", SelectedProvider.Label),
                 }
                 : L("AiCliReady", SelectedProvider.Label);
@@ -682,7 +684,7 @@ public sealed partial class AgentCliPanelViewModel : ViewModelBase, IAsyncDispos
             {
                 try { PrepareWorkspace?.Invoke(); }
                 catch { /* Workspace refresh remains best-effort. */ }
-                if (mode == AgentCliRunMode.Acp)
+                if (mode is AgentCliRunMode.Acp or AgentCliRunMode.Api)
                     StatusText = L("AiCliConnectingAcp", provider.Label);
             }
             var result = await _controller.StartAsync(request);

@@ -352,4 +352,18 @@ public class AgentConfigTests : IDisposable
         // Default shared directory lives under ApplicationData/JeekTools/Agents when env var is unset.
         Assert.EndsWith(Path.Combine("JeekTools", "Agents"), SharedAgentConfigStore.DefaultDirectory, StringComparison.OrdinalIgnoreCase);
     }
+
+    [Fact]
+    public void SettingsService_preserves_api_run_mode()
+    {
+        var root = _root.FullName;
+        var machinePath = Path.Combine(root, "machine.json");
+        var roamingPath = Path.Combine(root, "roaming.json");
+        File.WriteAllText(machinePath, """{"AiRunMode":5,"AiGrokRunMode":5}""");
+        File.WriteAllText(roamingPath, "{}");
+
+        var service = new SettingsService(machinePath, roamingPath);
+        Assert.Equal(AgentCliRunMode.Api, service.Settings.AiRunMode);
+        Assert.Equal(AgentCliRunMode.Api, service.Settings.AiGrokRunMode);
+    }
 }

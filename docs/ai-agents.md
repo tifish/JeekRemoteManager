@@ -4,10 +4,10 @@
 
 ## 公共接口与宿主边界
 
-- `JeekTools.Agents`（net10.0）定义工作区、MCP 配置、显式注册的 `AgentCatalog`、`AgentRuntime`、无 UI 的 `AgentSessionController`、跨应用共享配置存储与最小差量编辑模型（`SharedAgentConfigStore`、`AgentConfigEditorState`），以及零反射、Native AOT 兼容的 ACP 协议客户端与状态机（`Acp/`：`IAcpTransport`、`StdioAcpTransport`、`AcpClient`、`AcpSession`、`IAgentAcpSession`）。宿主通过 `DiscoverAsync(forceRefresh)`、`GetInstallPlanAsync`、`PlanAsync` 和 `OpenAsync` 分开探测、预览和启动。
-- `JeekTools.Agents.Avalonia`（net10.0）提供可复用的原生 ACP 聊天控件 `AcpChatView`（含 AOT 安全 Markdown 渲染、折叠思考/工具卡片、计划条、动态模型/模式选择、斜杠命令补全与权限审批条）与 `AcpChatStrings`，以及可复用的共享 AI Agent 配置界面 `AgentConfigView` / `AgentConfigDialog` / `AgentConfigStrings`（支持新增/编辑自定义 ACP 与 CLI、覆盖内置可执行路径、追加附加参数、配置环境变量如 `CODEX_HOME` 等），供多个 Avalonia 桌面应用共用。
+- `JeekTools.Agents`（net10.0）定义工作区、MCP 配置、显式注册的 `AgentCatalog`、`AgentRuntime`、无 UI 的 `AgentSessionController`、跨应用共享配置存储与最小差量编辑模型（`SharedAgentConfigStore`、`AgentConfigEditorState`）、零反射 Native AOT 兼容的 ACP 协议客户端与状态机（`Acp/`：`IAcpTransport`、`StdioAcpTransport`、`AcpClient`、`AcpSession`、`IAgentAcpSession`），以及直连 API Key 的 LLM 会话引擎（`Api/`：`ApiAgentSession`、`LlmApiClient`、`McpStdioClient`，支持 OpenAI 兼容与 Anthropic SSE 流式协议、思考流、工作区 `AGENTS.md` 自动注入、模型切换与多轮 MCP 工具调用循环）。宿主通过 `DiscoverAsync(forceRefresh)`、`GetInstallPlanAsync`、`PlanAsync` 和 `OpenAsync` 分开探测、预览和启动。
+- `JeekTools.Agents.Avalonia`（net10.0）提供可复用的原生聊天控件 `AcpChatView`（同时承接 ACP 与直连 API 会话，含 AOT 安全 Markdown 渲染、折叠思考/工具卡片、计划条、动态模型/模式选择、斜杠命令补全与权限审批条）与 `AcpChatStrings`，以及可复用的共享 AI Agent 配置界面 `AgentConfigView` / `AgentConfigDialog` / `AgentConfigStrings`（支持新增/编辑自定义 API / ACP / CLI、内置 OpenAI / DeepSeek / Anthropic / Ollama 快捷预设、覆盖内置可执行路径、追加附加参数、配置环境变量如 `CODEX_HOME` 等），供多个 Avalonia 桌面应用共用。
 - `JeekTools.Agents.Windows`（net10.0-windows）只依赖 Agents。`WindowsAgents.Create` 按配置注册 Provider，可注入 `AgentProbeEnvironment`，并支持 `discoverT3Acp: true` 自动发现 `%T3CODE_HOME%/userdata/settings.json` 中启用的本地 `acpRegistry` 实例（受 `Agents.json` 覆盖）。每个目录独立缓存 5 秒。每个 surface 分别返回 Installed、ProtocolRegistered、WebLauncher、InstallerAvailable（Codex CLI 可打开桌面安装器）或 Missing。缺失时仍可查询命令或下载页。
-- `WindowsAgentLauncher` 支持嵌入终端、外部终端、桌面、IDE 与嵌入 ACP（`AgentLaunchMode.Acp`，经 `session/new` 直接注入当前连接的 `mcpServers` 并按许可策略自动放行本连接 MCP 工具）。T3 Code 及其兼容桌面宿主使用 Desktop 模式。资源管理器和复制路径分别使用 `OpenFolder` 和 `WorkspacePath`，剪贴板由 UI 写入。
+- `WindowsAgentLauncher` 支持嵌入终端、外部终端、桌面、IDE、嵌入 ACP（`AgentLaunchMode.Acp`，经 `session/new` 直接注入当前连接的 `mcpServers`）与直连 API（`AgentLaunchMode.Api`，经 `ApiAgentSession` + `McpStdioClient` 直接调用 OpenAI 兼容或 Anthropic 接口并执行本连接 MCP 工具，按许可策略自动放行）。T3 Code 及其兼容桌面宿主使用 Desktop 模式。资源管理器和复制路径分别使用 `OpenFolder` 和 `WorkspacePath`，剪贴板由 UI 写入。
 - JRM 的 `AgentCliCatalog` 映射持久化模式和工具许可，`IAgentRemoteTools` 保留远程业务接口。面板负责本地化、工作区刷新、诊断录制、终端绑定与 ACP 聊天视图绑定。WSL、本地终端与嵌入式 CLI 共用 `JeekTools.Agents.Windows.Terminal.ConPtySession`。
 
 ## 配置与扩展

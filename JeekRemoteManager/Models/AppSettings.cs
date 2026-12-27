@@ -27,6 +27,9 @@ public enum AgentCliRunMode
 
     /// <summary>In-app native ACP chat panel.</summary>
     Acp = 4,
+
+    /// <summary>In-app direct API-key LLM chat panel (OpenAI-compatible / Anthropic).</summary>
+    Api = 5,
 }
 
 /// <summary>In-memory view of all persisted application settings.</summary>

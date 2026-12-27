@@ -136,6 +136,12 @@ internal static partial class DebugMcpServer
                 customAcp.Surfaces[0].Arguments.Add("--probe-acp");
                 customAcp.Environment.Add(new EditableEnvironmentEntry { Key = "PROBE_TOKEN", Value = "ok" });
 
+                var customApi = view.State.AddCustomApi("Probe API");
+                customApi.Surfaces[0].Api!.BaseUrl = "https://api.deepseek.com/v1";
+                customApi.Surfaces[0].Api!.ApiKeyEnv = "DEEPSEEK_API_KEY";
+                customApi.Surfaces[0].Api!.Model = "deepseek-chat";
+                customApi.Surfaces[0].Api!.Models.Add("deepseek-reasoner");
+
                 view.SelectProvider(view.State.Providers.FirstOrDefault(p => p.Id.Equals(initialProvider, StringComparison.OrdinalIgnoreCase)) ?? codex);
 
                 Window? previewWin = null;
@@ -173,12 +179,14 @@ internal static partial class DebugMcpServer
             var savedOverlay = store.Load();
             var perAgentFilesOk = File.Exists(store.GetProviderFilePath("codex"))
                 && File.Exists(store.GetProviderFilePath("custom-acp"))
+                && File.Exists(store.GetProviderFilePath("custom-api"))
                 && !File.Exists(store.SettingsFilePath)
-                && Directory.GetFiles(sharedDir, "*.json").Length == 2;
+                && Directory.GetFiles(sharedDir, "*.json").Length == 3;
             var minimal = perAgentFilesOk
-                && savedOverlay.Providers.Length == 2
+                && savedOverlay.Providers.Length == 3
                 && savedOverlay.Providers.Any(p => p.Id == "codex" && p.Environment?.GetValueOrDefault("CODEX_HOME") == codexHome)
-                && savedOverlay.Providers.Any(p => p.Id == "custom-acp");
+                && savedOverlay.Providers.Any(p => p.Id == "custom-acp")
+                && savedOverlay.Providers.Any(p => p.Id == "custom-api");
 
             var runtime = AgentCliCatalog.LoadRuntime(appPath, _ => { }, discoverT3Acp: false, sharedStore: store);
             var acpPlan = await runtime.PlanAsync(new AgentLaunchRequest("custom-acp", AgentLaunchMode.Acp, root.FullName));
@@ -385,7 +393,7 @@ internal static partial class DebugMcpServer
                 vm.DebugSuppressLaunch = true;
 
                 static bool IsExternalMode(AgentCliRunMode m) =>
-                    m is not (AgentCliRunMode.Cli or AgentCliRunMode.Acp);
+                    m is not (AgentCliRunMode.Cli or AgentCliRunMode.Acp or AgentCliRunMode.Api);
 
                 vm.SelectedProvider = vm.Providers.FirstOrDefault(p =>
                                           AgentCliCatalog.RunModesFor(p) is var modes
