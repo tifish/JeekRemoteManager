@@ -36,17 +36,17 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Avalonia" Version="12.2.1" />
-    <PackageReference Include="Avalonia.Desktop" Version="12.2.1" />
-    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.1" />
+    <PackageReference Include="Avalonia" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
-    <PackageReference Include="Google.Protobuf" Version="3.36.2" />
+    <PackageReference Include="Google.Protobuf" Version="3.37.1" />
     <PackageReference Include="Jeek.Avalonia.Localization" Version="12.7.0" />
-    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="11.0.0" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="11.0.1" />
     <PackageReference Include="SSH.NET" Version="2026.0.1" />
     <PackageReference Include="SshNet.Agent" Version="2026.0.0" />
-    <PackageReference Include="SvcSystems.UI.Terminal" Version="2.3.5" />
-    <PackageReference Include="XTerm.NET" Version="3.0.3" />
+    <PackageReference Include="SvcSystems.UI.Terminal" Version="2.3.8" />
+    <PackageReference Include="XTerm.NET" Version="3.0.7" />
     <PackageReference Include="ZXing.Net.Bindings.SkiaSharp" Version="0.16.25" />
   </ItemGroup>
 
